@@ -380,13 +380,11 @@ impl Net {
                 }
             }
         }
-        // Report uploads that happened after the server was away.
+        // Report the shots uploaded in this run ("N shots synced").
         let empty = self.shared.queue.lock().map(|q| q.is_empty()).unwrap_or(false);
         if empty && self.synced_run > 0 {
             let n = std::mem::take(&mut self.synced_run);
-            if n > 1 {
-                self.send(NetEvent::Input(Input::Synced(n)));
-            }
+            self.send(NetEvent::Input(Input::Synced(n)));
         }
     }
 

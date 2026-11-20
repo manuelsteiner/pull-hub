@@ -1,6 +1,7 @@
 //! PULL hub firmware: wiring between the hardware, the hub logic
 //! (`pull_core::hub`) and the view (`pull_ui`). See README for the console.
 
+mod ble;
 mod board;
 mod console;
 mod display;
@@ -36,6 +37,7 @@ struct App {
     settings: Settings,
     ui: Sender<UiCommand>,
     valve_tx: Sender<ValveEvent>,
+    ble: Sender<ble::BleCmd>,
     status: SystemStatus,
     battery: Option<u8>,
 }
@@ -70,15 +72,17 @@ fn main() {
     reed::start(valve_tx.clone(), wake == Wake::Reed);
     let (console_tx, console_rx) = channel();
     console::start(console_tx);
+    let (input_tx, input_rx) = channel();
+    let ble = ble::start(input_tx.clone());
 
     let mut seed = [0u8; 8];
     // SAFETY: fills the buffer from the hardware RNG.
     unsafe { sys::esp_fill_random(seed.as_mut_ptr().cast(), seed.len()) };
     let hub = Hub::new(HubConfig::default(), seed);
     let status = SystemStatus { firmware: env!("CARGO_PKG_VERSION").into(), server_host: String::new(), ..Default::default() };
-    let mut app = App { hub, board, settings, ui, valve_tx, status, battery: None };
+    let mut app = App { hub, board, settings, ui, valve_tx, ble, status, battery: None };
     app.boot(wake);
-    app.run(valve_rx, ui_events, console_rx);
+    app.run(valve_rx, ui_events, console_rx, input_rx);
 }
 
 impl App {
@@ -104,6 +108,9 @@ impl App {
                 let _ = self.ui.send(c);
             }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
+            Action::SetStopperGoal(g) => {
+                let _ = self.ble.send(ble::BleCmd::SetGoal(g));
+            }
             Action::DeepSleep => self.sleep(),
             Action::PowerOff => {
                 info!("power off");
@@ -156,7 +163,7 @@ impl App {
         }
     }
 
-    fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>) {
+    fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>, inputs: Receiver<Input>) {
         let mut next_tick = now_ms();
         let mut next_pmu = now_ms() + PMU_POLL_MS;
         loop {
@@ -170,6 +177,10 @@ impl App {
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => panic!("UI thread ended"),
                 }
+            }
+            // From the BLE (and later network) threads.
+            while let Ok(i) = inputs.try_recv() {
+                self.input(i);
             }
             while let Ok(line) = console_rx.try_recv() {
                 self.console(&line);

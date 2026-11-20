@@ -30,6 +30,8 @@ pull-ui = { path = "../ui" }
 log = "0.4"
 esp-idf-svc = { version = "0.53", features = ["critical-section", "embassy-time-driver", "embassy-sync"] }
 embassy-time = { version = "0.5", features = ["generic-queue-8"] }
+# NimBLE client for the ShotStopper (same esp-idf-svc 0.53).
+esp32-nimble = "=0.13.0"
 
 [build-dependencies]
 embuild = "0.33.5"

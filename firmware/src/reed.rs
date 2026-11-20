@@ -32,7 +32,6 @@ pub fn start(tx: Sender<ValveEvent>, woke_on_reed: bool) {
                     pull_up_en: sys::gpio_pullup_t_GPIO_PULLUP_ENABLE,
                     pull_down_en: sys::gpio_pulldown_t_GPIO_PULLDOWN_DISABLE,
                     intr_type: sys::gpio_int_type_t_GPIO_INTR_DISABLE,
-                    ..Default::default()
                 };
                 sys::gpio_config(&cfg);
             }

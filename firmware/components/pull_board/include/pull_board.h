@@ -32,6 +32,9 @@ bool pull_touch_read(uint16_t *x, uint16_t *y);
 /* Low-power mode before deep sleep. */
 esp_err_t pull_touch_sleep(void);
 
+/* Mount LittleFS from partition `label` at `base` (formatted if blank). */
+esp_err_t pull_fs_mount(const char *base, const char *label);
+
 #ifdef __cplusplus
 }
 #endif

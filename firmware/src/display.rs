@@ -20,6 +20,8 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
         let rc = unsafe { sys::board::pull_display_init(v2, LINES as i32) };
         if rc != sys::ESP_OK {
             error!("display init failed: {rc}");
+        } else {
+            crate::ota::DISPLAY_OK.store(true, std::sync::atomic::Ordering::SeqCst);
         }
         // SAFETY: the bus handle stays valid for the program's lifetime (Board keeps it).
         let rc = unsafe { sys::board::pull_touch_init(bus as *mut _, v2) };

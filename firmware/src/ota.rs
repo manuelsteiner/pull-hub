@@ -1,0 +1,109 @@
+//! Over-the-air updates (milestone 8) with automatic rollback.
+//!
+//! - Download in the background while idle (`net`), into the other OTA slot,
+//!   verify size and SHA-256, `esp_ota_end` without changing the boot slot.
+//! - Install when going to sleep (or on "Install now"): set the boot slot and
+//!   restart. The new image boots in PENDING_VERIFY and runs a self-test:
+//!   display, Wi-Fi and BLE must come up within 90 s, then it marks itself
+//!   valid. Otherwise it marks itself invalid and the bootloader rolls back.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use esp_idf_svc::ota::EspOta;
+use esp_idf_svc::sys::{self, EspError};
+use log::{info, warn};
+use sha2::{Digest, Sha256};
+
+use crate::settings::Settings;
+
+pub const READY_VERSION: &str = "ota_ready";
+pub const AFTER_INSTALL: &str = "ota_after";
+pub const UPDATED_TO: &str = "updated_to";
+pub const SELF_TEST_MS: u64 = 90_000;
+
+/// Set by the subsystems the self-test waits for.
+pub static DISPLAY_OK: AtomicBool = AtomicBool::new(false);
+pub static WIFI_OK: AtomicBool = AtomicBool::new(false);
+pub static BLE_OK: AtomicBool = AtomicBool::new(false);
+
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The running image has not been confirmed yet (first boot after an update).
+pub fn pending_verify() -> bool {
+    let mut state: sys::esp_ota_img_states_t = 0;
+    // SAFETY: plain ESP-IDF queries.
+    unsafe {
+        let running = sys::esp_ota_get_running_partition();
+        sys::esp_ota_get_state_partition(running, &mut state) == sys::ESP_OK
+            && state == sys::esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+    }
+}
+
+pub fn self_test_passed() -> bool {
+    DISPLAY_OK.load(Ordering::SeqCst) && WIFI_OK.load(Ordering::SeqCst) && BLE_OK.load(Ordering::SeqCst)
+}
+
+pub fn mark_valid() {
+    match EspOta::new().and_then(|mut o| o.mark_running_slot_valid()) {
+        Ok(()) => info!("OTA: image {} marked valid", version()),
+        Err(e) => warn!("OTA: mark valid failed: {e}"),
+    }
+}
+
+pub fn rollback() -> ! {
+    warn!("OTA: self-test failed, rolling back");
+    // SAFETY: plain ESP-IDF call; reboots into the previous image.
+    unsafe { sys::esp_ota_mark_app_invalid_rollback_and_reboot() };
+    // Only returns if there is no previous image to roll back to.
+    unsafe { sys::esp_restart() }
+}
+
+/// Write `body` (the app image) into the update slot and verify it. `busy`
+/// aborts the download (a shot started). Does not change the boot slot.
+pub fn download(mut body: impl FnMut(&mut [u8]) -> Result<usize, String>, size: u64, sha256_hex: &str, busy: &AtomicBool) -> Result<(), String> {
+    let mut ota = EspOta::new().map_err(|e| e.to_string())?;
+    let mut update = ota.initiate_update().map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 4096];
+    let mut total = 0u64;
+    loop {
+        if busy.load(Ordering::SeqCst) {
+            return Err("aborted: hub busy".into()); // dropping `update` aborts it
+        }
+        let n = body(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        update.write(&buf[..n]).map_err(|e| e.to_string())?;
+        total += n as u64;
+    }
+    let digest = hasher.finalize();
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    if total != size || !hex.eq_ignore_ascii_case(sha256_hex) {
+        return Err(format!("image check failed: {total} bytes (want {size}), sha256 {hex}"));
+    }
+    update.finish().map_err(|e| e.to_string())?;
+    info!("OTA: {total} bytes written and verified");
+    Ok(())
+}
+
+/// Activate the downloaded image and restart into its self-test.
+/// `after`: "sleep" (installed while going to sleep) or "wake" (Install now).
+pub fn install(settings: &mut Settings, after: &str) -> Result<(), EspError> {
+    // SAFETY: plain ESP-IDF calls on the partition table.
+    unsafe {
+        let next = sys::esp_ota_get_next_update_partition(core::ptr::null());
+        if next.is_null() {
+            return Err(EspError::from_infallible::<{ sys::ESP_ERR_NOT_FOUND }>());
+        }
+        sys::esp!(sys::esp_ota_set_boot_partition(next))?;
+    }
+    settings.set_str(AFTER_INSTALL, after);
+    settings.remove(READY_VERSION);
+    info!("OTA: installing, restart ({after} afterwards)");
+    // SAFETY: plain ESP-IDF call.
+    unsafe { sys::esp_restart() }
+}

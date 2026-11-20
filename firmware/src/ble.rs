@@ -50,6 +50,7 @@ pub fn start(inputs: Sender<Input>) -> Sender<BleCmd> {
 
 fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>) {
     let device = BLEDevice::take();
+    crate::ota::BLE_OK.store(true, Ordering::SeqCst);
     let mut client_state = StopperClient::new();
     let mut pending_goal: Option<u8> = None;
     loop {
@@ -131,7 +132,7 @@ async fn session(
     }
 
     while alive.load(Ordering::SeqCst) {
-        for op in ops.drain(..).collect::<Vec<_>>() {
+        for op in std::mem::take(&mut ops) {
             let (c, kind) = match &op {
                 BleOp::Read(c) => (*c, "read"),
                 BleOp::Subscribe(c) => (*c, "subscribe"),

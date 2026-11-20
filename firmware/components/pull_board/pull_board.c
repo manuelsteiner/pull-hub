@@ -10,6 +10,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "esp_littlefs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -158,4 +159,15 @@ esp_err_t pull_touch_sleep(void)
 {
     if (!s_touch) return ESP_ERR_INVALID_STATE;
     return esp_lcd_touch_enter_sleep(s_touch);
+}
+
+esp_err_t pull_fs_mount(const char *base, const char *label)
+{
+    const esp_vfs_littlefs_conf_t conf = {
+        .base_path = base,
+        .partition_label = label,
+        .format_if_mount_failed = true,
+        .dont_mount = false,
+    };
+    return esp_vfs_littlefs_register(&conf);
 }

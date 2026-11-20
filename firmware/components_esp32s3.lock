@@ -65,11 +65,22 @@ dependencies:
     source:
       type: idf
     version: 5.5.6
+  joltwallet/littlefs:
+    component_hash: e1a0f4a6adf821759cb34703a91107bbdce5d7ff6f4728f40ab012bb87842974
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.23.1
 direct_dependencies:
 - espressif/esp_lcd_co5300
 - espressif/esp_lcd_touch_cst816s
 - espressif/esp_lcd_touch_ft5x06
 - idf
-manifest_hash: 30e61cdcfb20eb30567b96fe9e783a282d951f1a15ed337caf01484a150dde14
+- joltwallet/littlefs
+manifest_hash: f3ac53d5e1cf2a76a84a66b60e108b31c1e4f3e1115f5950fd8c451201eff20e
 target: esp32s3
 version: 2.0.0

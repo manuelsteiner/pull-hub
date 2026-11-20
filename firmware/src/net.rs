@@ -1,0 +1,622 @@
+//! Wi-Fi, the hub API and the setup hotspot (milestone 7), in one thread.
+//!
+//! - Station mode with credentials from NVS (copied from `secrets.rs` on the
+//!   first boot), reconnecting every 10 s; SNTP for the wall clock.
+//! - `GET /hub/state` on connect, on every SSE `state` event (own thread on
+//!   `GET /hub/events`) and every 5 minutes: beans, phone pick, time zone.
+//! - The offline queue is uploaded in order; responses map to ack, reject,
+//!   retry or "token wrong" as in docs/hub-api.md.
+//! - OTA: when idle, `GET /hub/firmware`; a newer image is downloaded and
+//!   verified in the background (see `ota`).
+//! - Setup: access point "PULL-setup" (WPA2, random password shown as QR),
+//!   captive DNS and the form; saving stores the new settings in NVS.
+
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use embedded_svc::http::client::Client;
+use embedded_svc::http::{Headers, Method};
+use embedded_svc::io::Write;
+use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::modem::Modem;
+use esp_idf_svc::http::client::{Configuration as HttpCfg, EspHttpConnection};
+use esp_idf_svc::http::server::{Configuration as ServerCfg, EspHttpServer};
+use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use esp_idf_svc::sntp::{EspSntp, SyncStatus};
+use esp_idf_svc::sys;
+use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiEvent};
+use log::{info, warn};
+use pull_core::api::{self, HubState, Outcome};
+use pull_core::hub::{HotspotEvent, Input};
+use pull_core::setup;
+
+use crate::ota;
+use crate::reed::now_ms;
+use crate::settings::Settings;
+use crate::store::{self, SharedQueue};
+
+pub const KEY_SSID: &str = "wifi_ssid";
+pub const KEY_PASS: &str = "wifi_pass";
+pub const KEY_SERVER: &str = "server";
+pub const KEY_TOKEN: &str = "token";
+
+const HOTSPOT_SSID: &str = "PULL-setup";
+const STATE_EVERY_MS: u64 = 5 * 60_000;
+const FIRMWARE_EVERY_MS: u64 = 6 * 3_600_000;
+const RECONNECT_MS: u64 = 10_000;
+
+/// From the main loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetCmd {
+    StartHotspot,
+    StopHotspot,
+}
+
+/// To the main loop: hub inputs and facts for the Info page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NetEvent {
+    Input(Input),
+    Wifi { ssid: Option<String>, rssi: i8, ip: Option<String> },
+    Server { host: String, error: Option<String> },
+    UpdateReady(String),
+}
+
+#[derive(Debug, Clone, Default)]
+struct Creds {
+    ssid: String,
+    pass: String,
+    server: String,
+    token: String,
+}
+
+impl Creds {
+    fn load(s: &Settings) -> Creds {
+        Creds {
+            ssid: s.get_str(KEY_SSID).unwrap_or_default(),
+            pass: s.get_str(KEY_PASS).unwrap_or_default(),
+            server: s.get_str(KEY_SERVER).unwrap_or_default(),
+            token: s.get_str(KEY_TOKEN).unwrap_or_default(),
+        }
+    }
+}
+
+/// On the first boot, copy `secrets.rs` into NVS.
+pub fn seed_from_secrets(s: &mut Settings) {
+    mod secrets {
+        include!(concat!(env!("OUT_DIR"), "/secrets.rs"));
+    }
+    if s.get_str(KEY_SSID).is_some() || secrets::WIFI_SSID.is_empty() {
+        return;
+    }
+    info!("first boot: Wi-Fi and server settings from secrets.rs");
+    s.set_str(KEY_SSID, secrets::WIFI_SSID);
+    s.set_str(KEY_PASS, secrets::WIFI_PASSWORD);
+    s.set_str(KEY_SERVER, secrets::SERVER_URL);
+    s.set_str(KEY_TOKEN, secrets::HUB_TOKEN);
+}
+
+pub struct Shared {
+    pub queue: SharedQueue,
+    /// A shot is running: no OTA download, no hotspot changes.
+    pub busy: AtomicBool,
+}
+
+pub fn start(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPartition, shared: Arc<Shared>, events: Sender<NetEvent>) -> Sender<NetCmd> {
+    let (tx, rx) = channel();
+    thread::Builder::new()
+        .name("net".into())
+        .stack_size(16 * 1024)
+        .spawn(move || {
+            if let Err(e) = run(modem, sysloop, nvs, shared, events, rx) {
+                warn!("net thread ended: {e}");
+            }
+        })
+        .expect("spawn net thread");
+    tx
+}
+
+fn http_cfg(timeout: Duration) -> HttpCfg<'static> {
+    HttpCfg {
+        timeout: Some(timeout),
+        buffer_size: Some(2048),
+        crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
+        ..Default::default()
+    }
+}
+
+/// One request; returns the status and the (small) body.
+fn call(creds: &Creds, method: Method, path: &str, body: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+    let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(15))).map_err(|e| e.to_string())?;
+    let mut client = Client::wrap(conn);
+    let url = format!("{}{}", creds.server, path);
+    let auth = format!("Bearer {}", creds.token);
+    let len = body.map(|b| b.len().to_string());
+    let mut headers = vec![("Authorization", auth.as_str()), ("X-Firmware-Version", ota::version())];
+    if let Some(l) = &len {
+        headers.push(("Content-Type", "application/json"));
+        headers.push(("Content-Length", l.as_str()));
+    }
+    let mut req = client.request(method, &url, &headers).map_err(|e| e.to_string())?;
+    if let Some(b) = body {
+        req.write_all(b.as_bytes()).map_err(|e| format!("{e:?}"))?;
+        req.flush().map_err(|e| format!("{e:?}"))?;
+    }
+    let mut resp = req.submit().map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let mut out = Vec::new();
+    let mut buf = [0u8; 512];
+    loop {
+        let n = resp.read(&mut buf).map_err(|e| format!("{e:?}"))?;
+        if n == 0 || out.len() > 64 * 1024 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    Ok((status, out))
+}
+
+struct Net {
+    wifi: BlockingWifi<EspWifi<'static>>,
+    settings: Settings,
+    creds: Creds,
+    shared: Arc<Shared>,
+    events: Sender<NetEvent>,
+    sntp: Option<EspSntp<'static>>,
+    clock_sent: bool,
+    refresh: Arc<AtomicBool>,
+    sse_started: bool,
+    next_state: u64,
+    next_firmware: u64,
+    synced_run: u32,
+    unauthorized: bool,
+    update_ready: Option<String>,
+    hotspot: Option<Hotspot>,
+}
+
+struct Hotspot {
+    _server: EspHttpServer<'static>,
+    dns_running: Arc<AtomicBool>,
+    _sub: esp_idf_svc::eventloop::EspSubscription<'static, esp_idf_svc::eventloop::System>,
+    saved: Receiver<setup::SetupForm>,
+}
+
+fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPartition, shared: Arc<Shared>, events: Sender<NetEvent>, cmds: Receiver<NetCmd>) -> Result<(), sys::EspError> {
+    let mut settings = Settings::open(nvs.clone())?;
+    seed_from_secrets(&mut settings);
+    let creds = Creds::load(&settings);
+    let wifi = BlockingWifi::wrap(EspWifi::new(modem, sysloop.clone(), Some(nvs))?, sysloop.clone())?;
+    let update_ready = settings.get_str(ota::READY_VERSION);
+    if let Some(v) = &update_ready {
+        let _ = events.send(NetEvent::UpdateReady(v.clone()));
+    }
+    let mut net = Net {
+        wifi,
+        settings,
+        creds,
+        shared,
+        events,
+        sntp: None,
+        clock_sent: false,
+        refresh: Arc::new(AtomicBool::new(true)),
+        sse_started: false,
+        next_state: 0,
+        next_firmware: 0,
+        synced_run: 0,
+        unauthorized: false,
+        update_ready,
+        hotspot: None,
+    };
+    net.configure_station()?;
+    let mut next_connect = 0;
+    loop {
+        while let Ok(c) = cmds.try_recv() {
+            match c {
+                NetCmd::StartHotspot => net.start_hotspot(&sysloop),
+                NetCmd::StopHotspot => net.stop_hotspot(),
+            }
+        }
+        net.poll_hotspot();
+        let connected = net.wifi.is_connected().unwrap_or(false);
+        ota::WIFI_OK.store(connected, Ordering::SeqCst);
+        if !connected && now_ms() >= next_connect && !net.creds.ssid.is_empty() {
+            next_connect = now_ms() + RECONNECT_MS;
+            net.connect();
+        }
+        if connected && !net.creds.server.is_empty() {
+            net.sync();
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+impl Net {
+    fn send(&self, e: NetEvent) {
+        let _ = self.events.send(e);
+    }
+
+    fn client_cfg(&self) -> ClientConfiguration {
+        ClientConfiguration {
+            ssid: self.creds.ssid.as_str().try_into().unwrap_or_default(),
+            password: self.creds.pass.as_str().try_into().unwrap_or_default(),
+            auth_method: if self.creds.pass.is_empty() { AuthMethod::None } else { AuthMethod::WPA2Personal },
+            ..Default::default()
+        }
+    }
+
+    fn configure_station(&mut self) -> Result<(), sys::EspError> {
+        self.wifi.set_configuration(&Configuration::Client(self.client_cfg()))?;
+        self.wifi.start()
+    }
+
+    fn connect(&mut self) {
+        info!("Wi-Fi: connecting to '{}'", self.creds.ssid);
+        let r = self.wifi.connect().and_then(|_| self.wifi.wait_netif_up());
+        match r {
+            Ok(()) => {
+                let ip = self.wifi.wifi().sta_netif().get_ip_info().ok().map(|i| i.ip.to_string());
+                let mut ap: sys::wifi_ap_record_t = Default::default();
+                // SAFETY: plain ESP-IDF query into a local record.
+                let rssi = if unsafe { sys::esp_wifi_sta_get_ap_info(&mut ap) } == sys::ESP_OK { ap.rssi } else { 0 };
+                info!("Wi-Fi: connected, {ip:?}, {rssi} dBm");
+                self.send(NetEvent::Wifi { ssid: Some(self.creds.ssid.clone()), rssi, ip });
+                if self.sntp.is_none() {
+                    self.sntp = EspSntp::new_default().ok();
+                }
+                self.refresh.store(true, Ordering::SeqCst);
+                self.start_sse();
+            }
+            Err(e) => {
+                warn!("Wi-Fi: connect failed: {e}");
+                self.send(NetEvent::Wifi { ssid: None, rssi: 0, ip: None });
+            }
+        }
+    }
+
+    /// SSE listener in its own thread: sets `refresh` on every `state` event.
+    fn start_sse(&mut self) {
+        if self.sse_started || self.creds.server.is_empty() {
+            return;
+        }
+        self.sse_started = true;
+        let (creds, refresh) = (self.creds.clone(), self.refresh.clone());
+        let _ = thread::Builder::new().name("sse".into()).stack_size(8 * 1024).spawn(move || loop {
+            if let Err(e) = listen(&creds, &refresh) {
+                warn!("SSE: {e}");
+            }
+            thread::sleep(Duration::from_secs(5));
+        });
+    }
+
+    fn sync(&mut self) {
+        let t = now_ms();
+        // Wall clock: SNTP once it has synced (the state also carries server_time).
+        if !self.clock_sent && self.sntp.as_ref().is_some_and(|s| s.get_sync_status() == SyncStatus::Completed) {
+            self.clock_sent = true;
+            info!("SNTP: time set");
+        }
+        if self.refresh.swap(false, Ordering::SeqCst) || t >= self.next_state {
+            self.next_state = t + STATE_EVERY_MS;
+            self.fetch_state();
+        }
+        if !self.unauthorized {
+            self.upload();
+        }
+        if t >= self.next_firmware && !self.shared.busy.load(Ordering::SeqCst) && self.update_ready.is_none() {
+            self.next_firmware = t + FIRMWARE_EVERY_MS;
+            self.check_firmware();
+        }
+    }
+
+    fn server_status(&self, error: Option<String>) {
+        self.send(NetEvent::Server { host: api::host_of(&self.creds.server), error: error.clone() });
+        self.send(NetEvent::Input(Input::Server(error.is_none())));
+    }
+
+    fn fetch_state(&mut self) {
+        match call(&self.creds, Method::Get, "/hub/state", None) {
+            Ok((200, body)) => match HubState::parse(&body) {
+                Ok(st) => {
+                    self.unauthorized = false;
+                    self.server_status(None);
+                    self.send(NetEvent::Input(Input::WallClock { unix: st.server_time, tz_offset_s: st.tz_offset_s }));
+                    self.send(NetEvent::Input(Input::Beans { beans: st.beans(), pick: st.pick() }));
+                    if let Some(v) = &st.firmware {
+                        if api::is_newer(v, ota::version()) && self.update_ready.as_deref() != Some(v) {
+                            self.next_firmware = 0; // check now
+                        }
+                    }
+                }
+                Err(e) => self.server_status(Some(format!("bad state: {e}"))),
+            },
+            Ok((401 | 403, _)) => {
+                self.unauthorized = true;
+                self.server_status(Some("token rejected".into()));
+            }
+            Ok((s, _)) => self.server_status(Some(format!("HTTP {s}"))),
+            Err(e) => self.server_status(Some(short_error(&e))),
+        }
+    }
+
+    fn upload(&mut self) {
+        let now = now_ms();
+        loop {
+            let Some(op) = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner()).next(now).cloned() else { break };
+            let req = api::request(&op);
+            let method = match req.method {
+                api::Method::Post => Method::Post,
+                api::Method::Patch => Method::Patch,
+            };
+            let res = call(&self.creds, method, &req.path, Some(&req.body));
+            let outcome = api::outcome(res.as_ref().ok().map(|(s, _)| *s));
+            match outcome {
+                Outcome::Ack => {
+                    let was_create = matches!(op, pull_core::queue::Op::Create(_));
+                    store::with(&self.shared.queue, |q| q.ack());
+                    if was_create {
+                        self.synced_run += 1;
+                    }
+                }
+                Outcome::Reject => {
+                    warn!("server rejected {}: {res:?}", req.path);
+                    store::with(&self.shared.queue, |q| q.reject());
+                }
+                Outcome::Unauthorized => {
+                    self.unauthorized = true;
+                    self.server_status(Some("token rejected".into()));
+                    return;
+                }
+                Outcome::Retry => {
+                    store::with(&self.shared.queue, |q| q.failed(now));
+                    let err = match &res {
+                        Ok((s, _)) => format!("HTTP {s}"),
+                        Err(e) => short_error(e),
+                    };
+                    self.server_status(Some(err));
+                    return;
+                }
+            }
+        }
+        // Report uploads that happened after the server was away.
+        let empty = self.shared.queue.lock().map(|q| q.is_empty()).unwrap_or(false);
+        if empty && self.synced_run > 0 {
+            let n = std::mem::take(&mut self.synced_run);
+            if n > 1 {
+                self.send(NetEvent::Input(Input::Synced(n)));
+            }
+        }
+    }
+
+    fn check_firmware(&mut self) {
+        let fw = match call(&self.creds, Method::Get, "/hub/firmware", None) {
+            Ok((200, body)) => match api::Firmware::parse(&body) {
+                Ok(f) => f,
+                Err(e) => return warn!("firmware info: {e}"),
+            },
+            Ok((204, _)) => return,
+            Ok((s, _)) => return warn!("firmware check: HTTP {s}"),
+            Err(e) => return warn!("firmware check: {e}"),
+        };
+        if !api::is_newer(&fw.version, ota::version()) {
+            return;
+        }
+        info!("OTA: {} available ({} bytes), downloading", fw.version, fw.size);
+        match self.download(&fw) {
+            Ok(()) => {
+                self.settings.set_str(ota::READY_VERSION, &fw.version);
+                self.update_ready = Some(fw.version.clone());
+                self.send(NetEvent::UpdateReady(fw.version));
+            }
+            Err(e) => {
+                warn!("OTA download: {e}");
+                self.next_firmware = now_ms() + 10 * 60_000;
+            }
+        }
+    }
+
+    fn download(&self, fw: &api::Firmware) -> Result<(), String> {
+        let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(30))).map_err(|e| e.to_string())?;
+        let mut client = Client::wrap(conn);
+        let url = format!("{}{}", self.creds.server, fw.download);
+        let auth = format!("Bearer {}", self.creds.token);
+        let headers = [("Authorization", auth.as_str())];
+        let req = client.request(Method::Get, &url, &headers).map_err(|e| e.to_string())?;
+        let mut resp = req.submit().map_err(|e| e.to_string())?;
+        if resp.status() != 200 {
+            return Err(format!("HTTP {}", resp.status()));
+        }
+        if let Some(len) = resp.content_len() {
+            if len != fw.size {
+                return Err(format!("size {len}, expected {}", fw.size));
+            }
+        }
+        ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), fw.size, &fw.sha256, &self.shared.busy)
+    }
+
+    // ---- setup hotspot ----
+
+    fn start_hotspot(&mut self, sysloop: &EspSystemEventLoop) {
+        if self.hotspot.is_some() {
+            return;
+        }
+        let mut random = [0u8; 8];
+        // SAFETY: fills the buffer from the hardware RNG.
+        unsafe { sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
+        let password = setup::hotspot_password(random);
+        let ap = AccessPointConfiguration {
+            ssid: HOTSPOT_SSID.try_into().unwrap_or_default(),
+            password: password.as_str().try_into().unwrap_or_default(),
+            auth_method: AuthMethod::WPA2Personal,
+            max_connections: 2,
+            channel: self.current_channel(),
+            ..Default::default()
+        };
+        if let Err(e) = self.wifi.set_configuration(&Configuration::Mixed(self.client_cfg(), ap)) {
+            return warn!("hotspot: {e}");
+        }
+        let ap_ip = self.wifi.wifi().ap_netif().get_ip_info().map(|i| i.ip.octets()).unwrap_or([192, 168, 71, 1]);
+        let (saved_tx, saved_rx) = channel();
+        let server = match portal(self.creds.clone(), saved_tx) {
+            Ok(s) => s,
+            Err(e) => return warn!("hotspot server: {e}"),
+        };
+        let dns_running = Arc::new(AtomicBool::new(true));
+        let running = dns_running.clone();
+        let _ = thread::Builder::new().name("dns".into()).stack_size(4096).spawn(move || dns(ap_ip, &running));
+        let events = self.events.clone();
+        let sub = sysloop.subscribe::<WifiEvent, _>(move |e| {
+            let phone = match e {
+                WifiEvent::ApStaConnected(_) => Some(true),
+                WifiEvent::ApStaDisconnected(_) => Some(false),
+                _ => None,
+            };
+            if let Some(p) = phone {
+                let _ = events.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Phone(p))));
+            }
+        });
+        let Ok(sub) = sub else { return warn!("hotspot: event subscription failed") };
+        info!("hotspot '{HOTSPOT_SSID}' up at {ap_ip:?}");
+        self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Up { ssid: HOTSPOT_SSID.into(), password })));
+        self.hotspot = Some(Hotspot { _server: server, dns_running, _sub: sub, saved: saved_rx });
+    }
+
+    fn current_channel(&self) -> u8 {
+        let mut ap: sys::wifi_ap_record_t = Default::default();
+        // SAFETY: plain ESP-IDF query into a local record.
+        if unsafe { sys::esp_wifi_sta_get_ap_info(&mut ap) } == sys::ESP_OK {
+            ap.primary
+        } else {
+            6
+        }
+    }
+
+    fn poll_hotspot(&mut self) {
+        let form = match &self.hotspot {
+            Some(h) => h.saved.try_recv().ok(),
+            None => None,
+        };
+        let Some(f) = form else { return };
+        for (key, val) in [(KEY_SSID, &f.ssid), (KEY_PASS, &f.password), (KEY_SERVER, &f.server), (KEY_TOKEN, &f.token)] {
+            if let Some(v) = val {
+                self.settings.set_str(key, v);
+            }
+        }
+        self.creds = Creds::load(&self.settings);
+        self.unauthorized = false;
+        self.sse_started = false; // restart with the new settings
+        info!("setup saved: Wi-Fi '{}', server '{}'", self.creds.ssid, self.creds.server);
+        self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Saved)));
+        // The hub answers with StopHotspot; give the phone time to show "Saved".
+        thread::sleep(Duration::from_secs(2));
+    }
+
+    fn stop_hotspot(&mut self) {
+        let Some(h) = self.hotspot.take() else { return };
+        h.dns_running.store(false, Ordering::SeqCst);
+        drop(h);
+        let _ = self.wifi.disconnect();
+        if let Err(e) = self.wifi.set_configuration(&Configuration::Client(self.client_cfg())) {
+            warn!("back to station mode: {e}");
+        }
+        info!("hotspot stopped");
+    }
+}
+
+fn short_error(e: &str) -> String {
+    if e.contains("TIMEOUT") || e.contains("timeout") {
+        "timeout".into()
+    } else if e.contains("CONNECT") {
+        "no connection".into()
+    } else {
+        e.chars().take(40).collect()
+    }
+}
+
+/// Read `GET /hub/events` line by line until it ends.
+fn listen(creds: &Creds, refresh: &AtomicBool) -> Result<(), String> {
+    let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(40))).map_err(|e| e.to_string())?;
+    let mut client = Client::wrap(conn);
+    let url = format!("{}/hub/events", creds.server);
+    let auth = format!("Bearer {}", creds.token);
+    let headers = [("Authorization", auth.as_str()), ("Accept", "text/event-stream")];
+    let req = client.request(Method::Get, &url, &headers).map_err(|e| e.to_string())?;
+    let mut resp = req.submit().map_err(|e| e.to_string())?;
+    if resp.status() != 200 {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let mut sse = api::Sse::default();
+    let mut line = Vec::new();
+    let mut buf = [0u8; 256];
+    loop {
+        let n = resp.read(&mut buf).map_err(|e| format!("{e:?}"))?;
+        if n == 0 {
+            return Ok(());
+        }
+        for &b in &buf[..n] {
+            if b == b'\n' {
+                if let Some((ev, _)) = sse.line(&String::from_utf8_lossy(&line)) {
+                    if ev == "state" {
+                        refresh.store(true, Ordering::SeqCst);
+                    }
+                }
+                line.clear();
+            } else {
+                line.push(b);
+            }
+        }
+    }
+}
+
+/// Captive DNS: every A query answers with the hub's address.
+fn dns(ip: [u8; 4], running: &AtomicBool) {
+    let Ok(sock) = UdpSocket::bind("0.0.0.0:53") else { return warn!("dns: bind failed") };
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut buf = [0u8; 512];
+    while running.load(Ordering::SeqCst) {
+        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+            if let Some(answer) = setup::dns_answer(&buf[..n], ip) {
+                let _ = sock.send_to(&answer, from);
+            }
+        }
+    }
+}
+
+/// The setup form on every URL (captive portal).
+fn portal(creds: Creds, saved: Sender<setup::SetupForm>) -> Result<EspHttpServer<'static>, sys::EspError> {
+    let mut server = EspHttpServer::new(&ServerCfg { uri_match_wildcard: true, stack_size: 8 * 1024, ..Default::default() }).map_err(|e| e.0)?;
+    let shown = Arc::new(Mutex::new((creds.ssid.clone(), creds.server.clone())));
+    let s = shown.clone();
+    server.fn_handler("/save", Method::Post, move |mut req| -> Result<(), String> {
+        let mut body = vec![0u8; (req.content_len().unwrap_or(0) as usize).min(2048)];
+        let mut got = 0;
+        while got < body.len() {
+            let n = req.read(&mut body[got..]).map_err(|e| format!("{e:?}"))?;
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        let form = setup::parse_form(&String::from_utf8_lossy(&body[..got]));
+        let ok = form.is_some();
+        if let Some(f) = form {
+            let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(v) = &f.ssid {
+                g.0 = v.clone();
+            }
+            if let Some(v) = &f.server {
+                g.1 = v.clone();
+            }
+            let _ = saved.send(f);
+        }
+        let (ssid, server) = s.lock().map(|g| g.clone()).unwrap_or_default();
+        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(setup::page(&ssid, &server, ok).as_bytes()).map_err(|e| format!("{e:?}"))
+    })?;
+    server.fn_handler("/*", Method::Get, move |req| -> Result<(), String> {
+        let (ssid, server) = shown.lock().map(|g| g.clone()).unwrap_or_default();
+        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(setup::page(&ssid, &server, false).as_bytes()).map_err(|e| format!("{e:?}"))
+    })?;
+    Ok(server)
+}

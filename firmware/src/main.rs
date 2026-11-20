@@ -1,19 +1,28 @@
 //! PULL hub firmware: wiring between the hardware, the hub logic
-//! (`pull_core::hub`) and the view (`pull_ui`). See README for the console.
+//! (`pull_core::hub`) and the view (`pull_ui`). Threads: UI (LVGL), reed,
+//! BLE, net (Wi-Fi, API, hotspot, OTA), SSE, console; this main loop owns the
+//! hub and turns its actions into hardware, network and UI calls.
 
 mod ble;
 mod board;
 mod console;
 mod display;
 mod i2c;
+mod net;
+mod ota;
 mod power;
 mod reed;
 mod settings;
+mod store;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use log::{info, warn};
@@ -22,6 +31,7 @@ use pull_core::reed::{ShotKind, ValveEvent};
 use pull_core::ui::{UiCommand, UiEvent};
 
 use board::Board;
+use net::{NetCmd, NetEvent, Shared};
 use power::Wake;
 use reed::now_ms;
 use settings::Settings;
@@ -38,8 +48,15 @@ struct App {
     ui: Sender<UiCommand>,
     valve_tx: Sender<ValveEvent>,
     ble: Sender<ble::BleCmd>,
+    net: Sender<NetCmd>,
+    shared: Arc<Shared>,
     status: SystemStatus,
     battery: Option<u8>,
+    /// Last wall clock (monotonic ms, Unix s), for error times on the Info page.
+    wall: Option<(u64, i64)>,
+    /// First boot after an update: deadline and what to do once it passed.
+    self_test: Option<(u64, String)>,
+    wake: Wake,
 }
 
 fn main() {
@@ -47,8 +64,11 @@ fn main() {
     esp_idf_svc::log::EspLogger::initialize_default();
 
     let wake = power::wake_cause();
-    info!("PULL hub {} (wake: {wake:?})", env!("CARGO_PKG_VERSION"));
+    let pending = ota::pending_verify();
+    info!("PULL hub {} (wake: {wake:?}{})", ota::version(), if pending { ", new image: self-test" } else { "" });
 
+    let peripherals = Peripherals::take().expect("peripherals");
+    let sysloop = EspSystemEventLoop::take().expect("event loop");
     let nvs = EspDefaultNvsPartition::take().expect("nvs partition");
     let settings = Settings::open(nvs.clone()).expect("nvs namespace");
 
@@ -57,6 +77,9 @@ fn main() {
         Err(e) => {
             // Without the I2C bus nothing works; keep the console alive for diagnosis.
             warn!("board init failed: {e}");
+            if pending {
+                ota::rollback();
+            }
             let (tx, rx) = channel();
             console::start(tx);
             loop {
@@ -68,38 +91,71 @@ fn main() {
     };
 
     let (ui, ui_events) = display::start(board.is_v2(), board.bus.raw());
+    if pending {
+        display::brightness(0); // the self-test runs with the screen dark
+    }
     let (valve_tx, valve_rx) = channel();
     reed::start(valve_tx.clone(), wake == Wake::Reed);
     let (console_tx, console_rx) = channel();
     console::start(console_tx);
     let (input_tx, input_rx) = channel();
-    let ble = ble::start(input_tx.clone());
+    let ble = ble::start(input_tx);
+    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false) });
+    let (net_tx, net_rx) = channel();
+    let net = net::start(peripherals.modem, sysloop, nvs, shared.clone(), net_tx);
 
     let mut seed = [0u8; 8];
     // SAFETY: fills the buffer from the hardware RNG.
     unsafe { sys::esp_fill_random(seed.as_mut_ptr().cast(), seed.len()) };
     let hub = Hub::new(HubConfig::default(), seed);
-    let status = SystemStatus { firmware: env!("CARGO_PKG_VERSION").into(), server_host: String::new(), ..Default::default() };
-    let mut app = App { hub, board, settings, ui, valve_tx, ble, status, battery: None };
-    app.boot(wake);
-    app.run(valve_rx, ui_events, console_rx, input_rx);
+    let status = SystemStatus { firmware: ota::version().into(), ..Default::default() };
+    let self_test = pending.then(|| (now_ms() + ota::SELF_TEST_MS, settings.get_str(ota::AFTER_INSTALL).unwrap_or_else(|| "wake".into())));
+    let mut app = App {
+        hub,
+        board,
+        settings,
+        ui,
+        valve_tx,
+        ble,
+        net,
+        shared,
+        status,
+        battery: None,
+        wall: None,
+        self_test,
+        wake,
+    };
+    if app.self_test.is_none() {
+        app.boot();
+    }
+    app.run(valve_rx, ui_events, console_rx, input_rx, net_rx);
 }
 
 impl App {
     fn input(&mut self, i: Input) {
+        if let Input::WallClock { unix, .. } = &i {
+            self.wall = Some((now_ms(), *unix));
+        }
         let actions = self.hub.handle(now_ms(), i);
         for a in actions {
             self.act(a);
         }
+        self.shared.busy.store(self.hub.is_shot_running(), Ordering::SeqCst);
     }
 
-    fn boot(&mut self, wake: Wake) {
+    fn boot(&mut self) {
         if let Some(ms) = self.settings.get_u32(settings::LATCH_MS) {
             self.input(Input::LatchMs(ms));
         }
         self.poll_pmu();
+        self.update_queue_count();
         self.input(Input::Status(self.status.clone()));
-        self.input(Input::Boot { cause: wake.cause(), battery_percent: self.battery, updated_to: None });
+        // "Updated to x.y.z" once, on the first wake after an update.
+        let updated_to = self.settings.get_str(ota::UPDATED_TO);
+        if updated_to.is_some() {
+            self.settings.remove(ota::UPDATED_TO);
+        }
+        self.input(Input::Boot { cause: self.wake.cause(), battery_percent: self.battery, updated_to });
     }
 
     fn act(&mut self, a: Action) {
@@ -107,10 +163,24 @@ impl App {
             Action::Ui(c) => {
                 let _ = self.ui.send(c);
             }
-            Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
+            Action::SaveShot(r) => {
+                info!("shot saved: {} ({} ds)", r.id, r.duration_ds);
+                store::with(&self.shared.queue, |q| q.push_shot(r));
+                self.update_queue_count();
+            }
+            Action::SetShotBean { id, bean_id } => store::with(&self.shared.queue, |q| q.set_bean(&id, bean_id)),
+            Action::SetShotYield { id, yield_dg } => store::with(&self.shared.queue, |q| q.set_yield(&id, yield_dg)),
             Action::SetStopperGoal(g) => {
                 let _ = self.ble.send(ble::BleCmd::SetGoal(g));
             }
+            Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
+            Action::StartHotspot => {
+                let _ = self.net.send(NetCmd::StartHotspot);
+            }
+            Action::StopHotspot => {
+                let _ = self.net.send(NetCmd::StopHotspot);
+            }
+            Action::InstallUpdate => self.install("wake"),
             Action::DeepSleep => self.sleep(),
             Action::PowerOff => {
                 info!("power off");
@@ -124,15 +194,62 @@ impl App {
                     None => self.sleep(),
                 }
             }
-            // Filled in by the BLE, network and OTA parts.
-            other => info!("action (not wired yet): {other:?}"),
         }
     }
 
+    fn install(&mut self, after: &str) {
+        if self.status.update_ready.is_none() {
+            return;
+        }
+        if let Err(e) = ota::install(&mut self.settings, after) {
+            warn!("OTA install failed: {e}");
+        }
+    }
+
+    /// Going to sleep installs a downloaded update first (spec: "install when going to sleep").
     fn sleep(&mut self) {
+        if self.status.update_ready.is_some() {
+            self.install("sleep");
+        }
         self.board.prepare_sleep(MOTION_WIRE);
         thread::sleep(Duration::from_millis(50)); // let the log drain
         power::deep_sleep(MOTION_WIRE);
+    }
+
+    fn update_queue_count(&mut self) {
+        let n = self.shared.queue.lock().map(|q| q.queued_shots()).unwrap_or(0);
+        if n != self.status.queued_shots {
+            self.status.queued_shots = n;
+            self.input(Input::Status(self.status.clone()));
+        }
+    }
+
+    fn net_event(&mut self, e: NetEvent) {
+        match e {
+            NetEvent::Input(i) => {
+                let synced = matches!(i, Input::Synced(_));
+                self.input(i);
+                if synced {
+                    self.update_queue_count();
+                }
+                return;
+            }
+            NetEvent::Wifi { ssid, rssi, ip } => {
+                self.status.wifi = ssid.map(|s| (s, rssi));
+                self.status.address = ip;
+            }
+            NetEvent::Server { host, error } => {
+                self.status.server_host = host;
+                let unix = self.wall.map(|(ms, u)| u + ((now_ms() - ms) / 1000) as i64).unwrap_or(0);
+                self.status.server_error = error.map(|e| (e, unix));
+            }
+            NetEvent::UpdateReady(v) => {
+                info!("OTA: {v} ready (installs at the next sleep)");
+                self.status.update_ready = Some(v);
+            }
+        }
+        self.update_queue_count();
+        self.input(Input::Status(self.status.clone()));
     }
 
     fn poll_pmu(&mut self) {
@@ -163,10 +280,31 @@ impl App {
         }
     }
 
-    fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>, inputs: Receiver<Input>) {
+    /// First boot after an update: wait for display, Wi-Fi and BLE.
+    fn check_self_test(&mut self) {
+        let Some((deadline, after)) = self.self_test.clone() else { return };
+        if ota::self_test_passed() {
+            ota::mark_valid();
+            self.settings.set_str(ota::UPDATED_TO, ota::version());
+            self.settings.remove(ota::AFTER_INSTALL);
+            self.self_test = None;
+            if after == "sleep" {
+                info!("self-test passed, back to sleep");
+                self.board.prepare_sleep(MOTION_WIRE);
+                power::deep_sleep(MOTION_WIRE);
+            }
+            display::brightness(255);
+            self.boot();
+        } else if now_ms() >= deadline {
+            ota::rollback();
+        }
+    }
+
+    fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>, inputs: Receiver<Input>, net: Receiver<NetEvent>) {
         let mut next_tick = now_ms();
         let mut next_pmu = now_ms() + PMU_POLL_MS;
         loop {
+            self.check_self_test();
             while let Ok(e) = valve_rx.try_recv() {
                 info!("valve: {e:?}");
                 self.input(Input::Valve(e));
@@ -178,9 +316,11 @@ impl App {
                     Err(TryRecvError::Disconnected) => panic!("UI thread ended"),
                 }
             }
-            // From the BLE (and later network) threads.
             while let Ok(i) = inputs.try_recv() {
                 self.input(i);
+            }
+            while let Ok(e) = net.try_recv() {
+                self.net_event(e);
             }
             while let Ok(line) = console_rx.try_recv() {
                 self.console(&line);
@@ -202,10 +342,9 @@ impl App {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.as_slice() {
             ["help"] => println!("{}", console::HELP),
-            ["status"] => println!("state {}, battery {:?}, {:?}", self.hub.state_name(), self.battery, self.status),
+            ["status"] => println!("state {}, battery {:?}\n{:#?}", self.hub.state_name(), self.battery, self.status),
             ["scan"] => {
-                let found = self.board.bus.scan();
-                for a in found {
+                for a in self.board.bus.scan() {
                     println!("0x{a:02X} {}", pull_core::board::device_name(a).unwrap_or("unknown"));
                 }
             }
@@ -236,6 +375,16 @@ impl App {
                 Some(st) => self.input(Input::Stopper(st)),
                 None => println!("sim stopper <0-4>"),
             },
+            ["wifi"] => println!("wifi {:?}, address {:?}, server '{}' error {:?}", self.status.wifi, self.status.address, self.status.server_host, self.status.server_error),
+            ["queue"] => {
+                let q = self.shared.queue.lock().map(|q| (q.len(), q.queued_shots())).unwrap_or((0, 0));
+                println!("queue: {} operation(s), {} shot(s) not uploaded", q.0, q.1);
+            }
+            ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
+            ["ota"] => {
+                let pending = ota::pending_verify();
+                println!("running {} (pending verify: {pending}), update ready: {:?}", ota::version(), self.status.update_ready);
+            }
             _ => println!("unknown command '{line}' (try help)"),
         }
     }

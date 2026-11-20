@@ -36,9 +36,37 @@ incus exec pull-dev -- sh -c 'useradd -M -u 1000 -s /bin/bash -G dialout,plugdev
 incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.cargo/export-esp.sh\"\nalias get_idf=\". \$HOME/.espressif/esp-idf/v5.5.6/export.sh\"\n" >> /home/dev/.bashrc'
 ```
 
+## Layout
+
+| Path | What | Builds with |
+|---|---|---|
+| `core/` | State machine, reed logic, data types. No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
+| `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
+| `ui/` | LVGL view as an ESP-IDF C component behind `ui/include/ui.h` (bindgen -> `esp_idf_svc::sys::ui`). | ESP-IDF (via esp-idf-sys) |
+
+Partitions (`firmware/partitions.csv`, 16 MB): `nvs` 24K, `otadata`, `ota_0` and `ota_1` 7 MB each, `queue` 1 MB (LittleFS, offline shot queue), `coredump` 64K.
+
 ## Build, flash, monitor
 
-_Filled in with milestone 1._
+Inside the container:
+
+```sh
+cd /work && cargo test                 # core/ on the host
+cd /work/firmware && cargo build --release
+```
+
+The first firmware build compiles ESP-IDF (a few minutes); later builds take under a minute.
+
+Flash and monitor (release builds; `espflash.toml` adds the partition table and the ESP-IDF bootloader with rollback):
+
+```sh
+cd /work/firmware
+cargo run --release                    # = espflash flash --monitor
+espflash monitor                       # monitor only
+espflash save-image --chip esp32s3 --merge target/xtensa-esp32s3-espidf/release/pull-firmware /tmp/merged.bin   # offline image
+```
+
+The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys builds ESP-IDF in a generated project where a relative CSV path does not resolve, and cargo (not ESP-IDF) links the app. espflash applies it at flash time.
 
 ## Restore the factory firmware
 

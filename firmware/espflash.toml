@@ -1,0 +1,11 @@
+# Read by `espflash` when run from firmware/ (also by `cargo run --release`).
+[idf_format_args]
+# Our table with two OTA slots (see partitions.csv).
+partition_table = "partitions.csv"
+# The ESP-IDF bootloader built by esp-idf-sys, with app rollback enabled.
+# espflash's bundled bootloader would not support rollback. Release builds only.
+bootloader = "target/xtensa-esp32s3-espidf/release/bootloader.bin"
+
+[flash]
+size = "16MB"
+mode = "qio"

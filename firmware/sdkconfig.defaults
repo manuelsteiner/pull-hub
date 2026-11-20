@@ -1,0 +1,39 @@
+# --- Flash (16 MB, QIO)
+# The partition table (partitions.csv) is NOT set here: esp-idf-sys builds the
+# ESP-IDF libraries in a generated project and cargo links the app, so the IDF
+# build never sees the CSV. espflash applies it at flash time (espflash.toml).
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# The bootloader is never updated over the air, so enable rollback from day one.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# --- 8 MB octal PSRAM (ESP32-S3R8)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# --- CPU, ticks, caches (as in Waveshare's LVGL example)
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+
+# --- Console on the native USB Serial/JTAG port (GPIO19/20)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# --- Bluetooth: NimBLE only (central role for the ShotStopper)
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=n
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+
+# --- Stacks. Rust needs more than C. Wi-Fi and NimBLE run in their own tasks,
+# but the main task initialises both.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+
+# --- Core dumps to flash (partition "coredump")
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y

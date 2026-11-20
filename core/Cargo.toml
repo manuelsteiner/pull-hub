@@ -1,0 +1,8 @@
+[package]
+name = "pull-core"
+description = "PULL hub logic: state machine, reed switch, shot data. No hardware."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

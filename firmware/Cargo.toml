@@ -1,0 +1,38 @@
+[package]
+name = "pull-firmware"
+version = "0.1.0"
+edition = "2021"
+resolver = "2"
+rust-version = "1.82"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "pull-firmware"
+harness = false # no cargo test harness on the device
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+debug = true    # symbols do not end up in flash
+opt-level = "z"
+
+[patch.crates-io]
+esp-idf-sys = { git = "https://github.com/esp-rs/esp-idf.git" }
+esp-idf-hal = { git = "https://github.com/esp-rs/esp-idf.git" }
+esp-idf-svc = { git = "https://github.com/esp-rs/esp-idf.git" }
+
+[dependencies]
+pull-core = { path = "../core" }
+log = "0.4"
+esp-idf-svc = { version = "0.53", features = ["critical-section", "embassy-time-driver", "embassy-sync"] }
+embassy-time = { version = "0.5", features = ["generic-queue-8"] }
+
+[build-dependencies]
+embuild = "0.33.5"
+
+# The C UI component, compiled by ESP-IDF; bindgen turns ui.h into `esp_idf_svc::sys::ui`.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../ui"]
+bindings_header = "../ui/include/ui.h"
+bindings_module = "ui"

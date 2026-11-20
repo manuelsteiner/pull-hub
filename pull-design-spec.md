@@ -1,0 +1,102 @@
+# PULL hub: design spec
+
+Companion to `pull-hub-prototype.html` (interactive prototype of every state). The prototype is the reference for behaviour and motion. This file gives exact values and the rules behind them, so the LVGL build can match it without guessing.
+
+## Canvas and scale
+
+- Prototype screen: 240 × 292 px (inside a 6 px bezel, 30 px corner radius).
+- Real display: 368 × 448 px AMOLED.
+- **Scale factor: 1.53.** Multiply every size, position and font size in the prototype by 1.53 and round. Example: the 56 px numbers become 86 px, 12 px labels become 18 px.
+- The case has rounded corners; keep content at least 20 px (real) from the screen edges.
+
+## Colors
+
+| Token | Hex | Use |
+|---|---|---|
+| background | `#000000` | Always pure black (AMOLED pixels off) |
+| text | `#F2EEE7` | Primary text, logo outline, paddle outline |
+| muted | `#8C877F` | Secondary text, units, hints, countdown drop outline |
+| dim | `#5F5C57` | Tertiary notes ("Not logged", "Syncs when the server is back") |
+| track | `#1F1E1D` | Empty countdown drop track |
+| hairline | `#2E2D2B` | Grab bars, pogo hint arcs, pill borders, paddle base |
+| crema | `#C9A97A` | The running shot (drop icon), logo inner curve |
+| green | `#A9C9A4` | Ready, saved, "safe to let go" (paddle released) |
+| amber | `#E3A65B` | **Warnings only** (missing scale or Stopper, server down, low battery) |
+
+Rules: amber never appears unless something needs attention. Green means "confirmed" (saved on the server, connected, latched). A shot saved only on the hub uses a muted checkmark, not green.
+
+## Typography
+
+- One sans-serif family, two weights: regular and medium (500). Tabular numbers for every changing number.
+- Prototype sizes (multiply by 1.53): big numbers 56, units next to them 18 (muted, sitting on the number's baseline, not centred), bean name 20 medium, body 12–13, small caps labels 11 with 0.08 em letter spacing, logo word "PULL" 14 with 0.35 em letter spacing.
+- Units ("g", "s") always bottom-aligned on the baseline of their number.
+
+## Layout constants (prototype px)
+
+- Status row: top 20, 11 px text, items separated by 14 px, each with a 6 px dot.
+- Bottom hint line: bottom 22, centred, 12 px muted, optional 10–16 px icon left of the text.
+- Grab bar for the system center: 26 × 3 px, top 7, hairline color, on the ready, no-scale and Stopper screens.
+- Done screen: result number lifted 30 px above centre; details start 14 px below centre; countdown drop 16 × 18 px at bottom 14.
+
+## The drop logo
+
+- Outer drop path (64 × 72 viewBox): `M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z`, stroke `text`, 1.5 px at logo size (64 × 72).
+- Inner crema curve: `M24 46 a8 8 0 0 0 8 8`, stroke `crema`.
+- Outline path length about 150, curve about 14 (for dash-offset animations).
+- The drop is the one motif across the UI: wake, sleep, the running-shot icon (10 × 12, crema, breathing) and the done-screen countdown.
+
+## Motion
+
+| Name | Value |
+|---|---|
+| ease-out (standard) | cubic-bezier(.2, .8, .2, 1) |
+| overshoot (paddle, bounce-back) | cubic-bezier(.3, 1.4, .5, 1) |
+| screen cross-fade | 500 ms |
+| rise-in | opacity 0 → 1 and translateY 6 px → 0, 600 ms, staggered 100–150 ms |
+| breathe | opacity .35 ↔ 1, 1.6 s (status dots, drop icon) or 2.6 s (hint text) |
+| warning pulse ring | opacity .2 ↔ .85, scale .92 ↔ 1.06, 2 s |
+
+Every motion means something. No decorative animation.
+
+## States
+
+**Wake.** Logo outline draws in (1.4 s), crema curve follows (1 s, starts at 0.8 s), "PULL" rises in at 1 s. Optional bottom line (rises at 1.5 s): low battery (battery icon + "12%, charge soon") takes priority over "Updated to x.y.z" (green check). Then cross-fade to ready (or a warning screen) after 2.8 s, 3.6 s if a bottom line shows.
+
+**Ready.** Status row: Stopper and Scale dots (green), plus a Server item (amber, breathing) only when the server is down. Small caps tag explains the bean ("FROM YOUR PHONE", "NEW BAG", "PULLED YESTERDAY"), bean name, origin line, target weight (big number + "g"), page dots, bottom hint "Move the paddle left to start" (breathing).
+
+**Bean carousel (ready and done).** Horizontal only. Centre = phone pick, else last pulled. Swipe right = newly added unpulled bags (newest first). Swipe left = pulled history (most recent first). Page dots: current 6 px text color, others 4 px, the anchor (centre) shown as a hollow 1 px muted ring when not current. Transition: outgoing slides 44 px and fades in 180 ms ease-in; incoming slides in from the other side in 340 ms ease-out; name moves full distance, tag and origin at 0.55× (parallax); target weight counts to the new value in 320 ms (ease-out cubic). Past the ends: rubber band at 0.25× drag, spring back with overshoot.
+
+**Warning screens (scale missing, Stopper missing).** Same layout: 96 px pulsing amber ring around a line icon that draws itself in (scale: rounded rectangle with an amber dash; Stopper: the paddle wedge with an amber dash under it), title 16 medium, one muted line, bottom line "Timer still works". The status row shows the missing item amber and breathing.
+
+**Shot, warm (Stopper and scale connected, hub was awake).**
+- Starts on the reed switch. Clock counts up from 0.0 s.
+- Guard phase: the paddle drawing sits upper centre in brew position (rotated 35°, pointing left), the clock is small underneath (scale .45, shifted down 54 px). Label: "Keep the paddle left" (no countdown).
+- On status 2 (latched) from the ShotStopper: paddle swings to −35° with overshoot (700 ms), label turns green "Move the paddle back".
+- 1.6 s later: paddle fades and lifts 10 px while shrinking to .85, the clock grows to full size (900 ms ease-out), label becomes crema drop icon + "Stopping at 36 g".
+- Fallback when Bluetooth is down: use the latch time measured on the last shot (default 3 s).
+
+**Paddle drawing (top-down Linea Micra paddle).** 90 × 80 box. Ribbed cap (static, hairline): rect 24 × 15 at (33, 5), radius 3, four ribs. Dotted travel arc radius 38 around pivot (45, 16). Wedge: narrow at the pivot (8 wide), about 17 wide at the front, rounded front corners, chamfer line 7 px from the tip in `#5A5752`. Pivot screw: 2.2 radius circle, muted.
+
+**Shot, cold (woke from sleep on the reed switch).** No guard animation: the clock appears full size after about 0.4 s, already counting from the wake time. Label "Timing" with the drop icon. When the Stopper reconnects and reports brewing, the label becomes a mini paddle (same wedge, 16 px) + "Keep the paddle left"; on latched the mini paddle swings with the same overshoot and the label turns green "Move the paddle back"; 1.5 s later back to drop + "Stopping at 36 g". If the reconnect comes more than about 3 s after the latch, skip the paddle hint and go straight to the target.
+
+**Shot without brew-by-weight (scale or Stopper missing).** Clock full size, label drop + "Timing". Ends when the paddle goes back.
+
+**Flush.** Any shot under 8 s: small caps "FLUSH" and dim "Not logged" for 1.6 s, then back.
+
+**Done.** The final time stays exactly where the clock stopped, then lifts 30 px (800 ms ease-out, starts at 150 ms). Underneath: yield and bean ("36.2 g, Gatomboya", muted; yield only when the ShotStopper reported one), then the saved line: green check drawing in + "Saved" (on the server), or muted check + "Saved on hub" with a dim line "Syncs when the server is back". The bean name is swipeable (same carousel motion); a swipe updates the record and restarts the countdown. Countdown: small drop at the bottom, crema curve drains first (1.2 s from 1.2 s), then the outline unwinds (4.6 s from 2.4 s). When empty, the screen fades to black (900 ms) and the hub sleeps.
+
+**Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
+
+**System center.** Pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them, system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update ("0.3.2 ready · Install now", tappable). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
+- Setup: Wi-Fi QR code on a `text`-colored rounded square (the one bright element, needed for scanning), "Join PULL-setup", status line (crema breathing "Waiting for your phone", green "Phone connected, form open"), countdown "4:59" and a "Stop hotspot" pill. Hotspot stops after 5 minutes or saving.
+- Info: read-only rows (muted label left, value right, hairline separators): Firmware, Wi-Fi, Server, Stopper, Scale, Battery, Queued shots, Address. Failing items show an amber dot and the last error with a time.
+
+**Sync toast.** When queued shots upload, the status row fades out and a green pill "3 shots synced" drops in for about 2.5 s, then the status row returns.
+
+## Behaviour rules
+
+- The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.
+- Status row = things that affect the next shot (Stopper, scale, server). Everything about the hub itself (battery, updates, network details) lives in the system center, plus low battery on wake and sleep.
+- Warnings inform, they never block a shot.
+- Shots save immediately with the bean on screen; picking a bean afterwards is a correction, never a question.
+- After a shot, the pulled bean becomes the new default unless the phone picked another.

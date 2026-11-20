@@ -6,6 +6,8 @@ Things deferred until the hardware arrives:
 - [ ] Confirm `/dev/ttyACM0` appears in `pull-dev` via the `unix-hotplug` rule, also in download mode (BOOT held).
 - [ ] I2C scan: confirm addresses (AXP2101 0x34, QMI8658 0x6B, PCF85063 0x51, ES8311 0x18, TCA9554 ~0x20, touch 0x38 or 0x15).
 - [ ] Board revision (V1 SH8601/FT3168 vs V2 CO5300/CST820) and driver choice.
+- [ ] First flash of the skeleton (`cargo run --release`): confirm the hello, both I2C scans, and the reported revision.
+- [ ] Confirm espflash writes the IDF bootloader, our partition table, the app to `ota_0`, and a blank `otadata` (`espflash read-flash` of 0xF000..0x11000).
 - [ ] Pin checks against the schematic table.
 - [ ] Display frame rate, touch logging.
 - [ ] AXP2101 readings and charge limits.

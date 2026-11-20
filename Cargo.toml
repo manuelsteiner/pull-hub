@@ -1,0 +1,12 @@
+# Host-side workspace. `firmware/` is a separate cargo project because it builds
+# for xtensa-esp32s3-espidf with the `esp` toolchain and build-std; everything
+# here builds and tests on x86 with stable Rust.
+[workspace]
+resolver = "2"
+members = ["core"]
+exclude = ["firmware"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"

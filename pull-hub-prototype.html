@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PULL shot hub prototype</title>
+<style>
+:root{--bg:#f1efe8;--fg:#2c2c2a;--mu:#6b6a65;--bd:#cfccc2;--bt:#fff;--bta:#e3e0d6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b1a;--fg:#eceae4;--mu:#9a978f;--bd:#3a3936;--bt:#252524;--bta:#33322f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 12px 40px}
+h1{font-size:16px;font-weight:500;margin:0 0 4px}
+.sub{font-size:13px;color:var(--mu);margin:0 0 18px;text-align:center;max-width:420px}
+.wrap{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+.ctl{display:flex;flex-direction:column;gap:14px;width:300px}
+.grp{display:flex;flex-direction:column;gap:6px}
+.grp b{font-size:11px;font-weight:500;color:var(--mu);letter-spacing:.06em;text-transform:uppercase}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:13px;padding:7px 12px;background:var(--bt);color:var(--fg);border:1px solid var(--bd);border-radius:8px;cursor:pointer}
+button:active{transform:scale(.98)}
+button.on{background:var(--bta)}
+button.big{font-weight:500;min-width:130px}
+#note{font-size:13px;color:var(--mu);min-height:36px;line-height:1.4}
+
+/* device */
+#dev{position:relative;width:240px;height:292px;background:#000;border-radius:30px;overflow:hidden;border:6px solid #1d1d1c;color:#F2EEE7;touch-action:none;user-select:none;flex:none}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity .5s ease;pointer-events:none}
+.scr.on{opacity:1;pointer-events:auto}
+.tn{font-variant-numeric:tabular-nums}
+.mu{color:#8C877F}
+.u{font-size:18px;color:#8C877F;margin-left:4px}
+.st{position:absolute;top:20px;display:flex;gap:14px;font-size:11px;color:#8C877F;transition:opacity .4s}
+.sd{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.bl{position:absolute;bottom:22px;left:0;right:0;font-size:12px;color:#8C877F;display:flex;align-items:center;justify-content:center;gap:6px}
+.grab{position:absolute;top:7px;width:26px;height:3px;border-radius:2px;background:#2e2d2b}
+.dt{display:inline-block;width:4px;height:4px;border-radius:50%;background:#3a3936;transition:all .3s}
+.pg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;opacity:0;pointer-events:none;transition:opacity .35s}
+.pg.on{opacity:1;pointer-events:auto}
+.tile{width:84px;height:84px;border-radius:18px;background:#141413;border:1px solid #2a2927;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#F2EEE7;cursor:pointer}
+.sysl{font-size:11px;color:#8C877F;display:flex;align-items:center;gap:6px}
+.irow{display:flex;justify-content:space-between;width:196px;font-size:11px;padding:4px 0;border-bottom:1px solid #1a1918}
+.irow span:first-child{color:#8C877F}
+.lnk{font-size:12px;color:#8C877F;cursor:pointer;padding:4px 10px;border:1px solid #2e2d2b;border-radius:20px}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes un150{from{stroke-dashoffset:0}to{stroke-dashoffset:150}}
+@keyframes un14{from{stroke-dashoffset:0}to{stroke-dashoffset:14}}
+@keyframes lift{from{transform:none}to{transform:translateY(-30px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pulse{0%,100%{opacity:.2;transform:scale(.92)}50%{opacity:.85;transform:scale(1.06)}}
+@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes fadeout{to{opacity:0}}
+</style>
+</head>
+<body>
+<h1>PULL shot hub</h1>
+<p class="sub">Interactive prototype of every state. Drag the bean left or right, drag down from the top edge for the system center, or use the controls.</p>
+<div class="wrap">
+<div id="dev">
+
+<div class="scr" id="s-wake">
+<svg width="64" height="72" viewBox="0 0 64 72" aria-hidden="true"><path data-a="draw 1.4s ease forwards" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-dasharray="150" stroke-dashoffset="150" stroke-linecap="round"/><path data-a="draw 1s 0.8s ease forwards" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="#C9A97A" stroke-width="1.5" stroke-dasharray="14" stroke-dashoffset="14" stroke-linecap="round"/></svg>
+<div data-a="rise .8s 1s both" style="margin-top:14px;font-size:14px;letter-spacing:.35em;padding-left:.35em">PULL</div>
+<div id="wline" class="bl tn" data-a="rise .6s 1.5s both"></div>
+</div>
+
+<div class="scr" id="s-noscale">
+<div class="grab"></div>
+<div class="st"><span><span class="sd" style="background:#A9C9A4"></span>Stopper</span><span><span class="sd" data-a="breathe 1.6s ease-in-out infinite" style="background:#E3A65B"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
+<div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center">
+<div data-a="pulse 2s ease-in-out infinite" style="position:absolute;inset:0;border-radius:50%;border:1.5px solid #E3A65B"></div>
+<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect data-a="draw 1s ease forwards" x="6" y="16" width="32" height="18" rx="5" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-dasharray="100" stroke-dashoffset="100"/><line data-a="draw .5s .7s ease forwards" x1="14" y1="25" x2="30" y2="25" stroke="#E3A65B" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="16" stroke-dashoffset="16"/></svg>
+</div>
+<div data-a="rise .6s .2s both" style="margin-top:18px;font-size:16px;font-weight:500">Scale not found</div>
+<div data-a="rise .6s .35s both" class="mu" style="font-size:12px;margin-top:4px">Turn it on before you pull</div>
+<div data-a="rise .6s .5s both" class="bl">Timer still works</div>
+</div>
+
+<div class="scr" id="s-stopper">
+<div class="grab"></div>
+<div class="st"><span><span class="sd" data-a="breathe 1.6s ease-in-out infinite" style="background:#E3A65B"></span>Stopper</span><span><span class="sd x-scd" style="background:#A9C9A4"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
+<div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center">
+<div data-a="pulse 2s ease-in-out infinite" style="position:absolute;inset:0;border-radius:50%;border:1.5px solid #E3A65B"></div>
+<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><path data-a="draw 1s ease forwards" d="M19 8 L25 8 L28 30.5 Q28.4 33 26 33 L18 33 Q15.6 33 16 30.5 Z" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="80" stroke-dashoffset="80"/><line data-a="draw .5s .7s ease forwards" x1="14" y1="38" x2="30" y2="38" stroke="#E3A65B" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="16" stroke-dashoffset="16"/></svg>
+</div>
+<div data-a="rise .6s .2s both" style="margin-top:18px;font-size:16px;font-weight:500">Stopper not found</div>
+<div data-a="rise .6s .35s both" class="mu" style="font-size:12px;margin-top:4px">Stop the shot by hand</div>
+<div data-a="rise .6s .5s both" class="bl">Timer still works</div>
+</div>
+
+<div class="scr" id="s-ready">
+<div class="grab"></div>
+<div class="st" id="rstat"><span><span class="sd" style="background:#A9C9A4"></span>Stopper</span><span><span class="sd" style="background:#A9C9A4"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
+<div id="toast" style="position:absolute;top:16px;font-size:11px;color:#A9C9A4;border:1px solid #2e3a2c;border-radius:20px;padding:4px 10px;opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .5s cubic-bezier(.2,.8,.2,1)"></div>
+<div id="ctag" class="mu" style="font-size:11px;letter-spacing:.08em">FROM YOUR PHONE</div>
+<div id="cname" style="font-size:20px;font-weight:500;margin-top:6px;white-space:nowrap">Gatomboya</div>
+<div id="corig" class="mu" style="font-size:12px;margin-top:2px">Kenya, washed</div>
+<div class="tn" style="font-size:56px;margin-top:14px;line-height:1"><span id="cg">36</span><span class="u">g</span></div>
+<div id="dots" style="display:flex;gap:6px;align-items:center;margin-top:16px;height:6px"></div>
+<div class="bl" style="animation:breathe 2.6s ease-in-out infinite">Move the paddle left to start</div>
+</div>
+
+<div class="scr" id="s-shot">
+<div id="pwrap" style="position:absolute;top:62px;left:75px;width:90px;height:80px">
+<svg width="90" height="80" viewBox="0 0 90 80" aria-hidden="true"><path d="M23.2 49.1 A38 38 0 0 0 66.8 49.1" fill="none" stroke="#2e2d2b" stroke-width="1.5" stroke-dasharray="2 4" stroke-linecap="round"/><rect x="33" y="5" width="24" height="15" rx="3" fill="none" stroke="#2e2d2b" stroke-width="1.5"/><line x1="38.5" y1="8" x2="38.5" y2="17" stroke="#2e2d2b" stroke-width="1.5"/><line x1="42.5" y1="8" x2="42.5" y2="17" stroke="#2e2d2b" stroke-width="1.5"/><line x1="47.5" y1="8" x2="47.5" y2="17" stroke="#2e2d2b" stroke-width="1.5"/><line x1="51.5" y1="8" x2="51.5" y2="17" stroke="#2e2d2b" stroke-width="1.5"/><g id="lever" style="transform-origin:45px 16px"><path d="M41 11 L49 11 L54.4 43.6 Q55 47 52 47 L38 47 Q35 47 35.6 43.6 Z" fill="#000" stroke="#F2EEE7" stroke-width="1.5" stroke-linejoin="round"/><line x1="37" y1="40" x2="53" y2="40" stroke="#5a5752" stroke-width="1.5" stroke-linecap="round"/></g><circle cx="45" cy="16" r="2.2" fill="#000" stroke="#8C877F" stroke-width="1.5"/></svg>
+</div>
+<div id="stime" class="tn" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:56px;line-height:1"><span><span id="sval">0.0</span><span class="u">s</span></span></div>
+<div id="slabel" class="tn bl" style="transition:opacity .3s,color .4s">Keep the paddle left</div>
+</div>
+
+<div class="scr" id="s-flush">
+<div data-a="rise .4s both" class="mu" style="font-size:13px;letter-spacing:.08em">FLUSH</div>
+<div data-a="rise .4s .1s both" style="margin-top:4px;font-size:11px;color:#5f5c57">Not logged</div>
+</div>
+
+<div class="scr" id="s-done">
+<div id="dwrap" style="position:absolute;inset:0;transition:opacity .9s ease">
+<div data-a="lift .8s .15s cubic-bezier(.2,.8,.2,1) forwards" class="tn" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:56px;line-height:1"><span><span id="dval">28.6</span><span class="u">s</span></span></div>
+<div style="position:absolute;left:0;right:0;top:calc(50% + 14px);display:flex;flex-direction:column;align-items:center">
+<div data-a="rise .6s .5s both" class="tn mu" style="font-size:13px;white-space:nowrap"><span id="dy">36.2 g, </span><span id="dname" style="display:inline-block">Gatomboya</span></div>
+<div data-a="rise .6s .75s both" id="dsaved" style="margin-top:10px;display:flex;align-items:center;gap:6px;font-size:12px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path id="dchk" data-a="draw .5s .95s ease forwards" d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="18" stroke-dashoffset="18"/></svg><span id="dst">Saved</span></div>
+<div data-a="rise .6s .9s both" id="dsub" style="margin-top:4px;font-size:11px;color:#5f5c57"></div>
+</div>
+<div style="position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center">
+<svg data-a="rise .6s 1.1s both" width="16" height="18" viewBox="0 0 64 72" aria-hidden="true"><path d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="#1f1e1d" stroke-width="6"/><path id="cdo" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="#8C877F" stroke-width="6" stroke-dasharray="150" stroke-dashoffset="0" stroke-linecap="round"/><path id="cda" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="#C9A97A" stroke-width="6" stroke-dasharray="14" stroke-dashoffset="0" stroke-linecap="round"/></svg>
+</div>
+</div>
+</div>
+
+<div class="scr" id="s-sleep">
+<svg width="64" height="72" viewBox="0 0 64 72" aria-hidden="true"><path data-a="un150 1.4s .9s ease forwards" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-dasharray="150" stroke-dashoffset="0" stroke-linecap="round"/><path data-a="un14 .8s .3s ease forwards" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="#C9A97A" stroke-width="1.5" stroke-dasharray="14" stroke-dashoffset="0" stroke-linecap="round"/></svg>
+<div data-a="fadeout .8s .2s ease forwards" style="margin-top:14px;font-size:14px;letter-spacing:.35em;padding-left:.35em">PULL</div>
+<div id="sline" class="bl tn" data-a="fadeout .8s 2s ease forwards"></div>
+</div>
+
+<div class="scr" id="s-asleep"></div>
+<div class="scr" id="s-poweroff"></div>
+
+<div id="sheet" style="position:absolute;left:0;right:0;top:0;height:100%;background:#000;transform:translateY(-100%);transition:transform .45s cubic-bezier(.2,.8,.2,1)">
+<div class="pg on" id="p-menu" style="justify-content:center">
+<div class="mu" style="font-size:11px;letter-spacing:.08em;margin-bottom:16px">PULL</div>
+<div style="display:flex;gap:14px">
+<div class="tile" id="t-setup"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 9.5a11.5 11.5 0 0 1 16 0"/><path d="M7 12.8a7.2 7.2 0 0 1 10 0"/><path d="M10 16a3 3 0 0 1 4 0"/><circle cx="12" cy="19" r=".8" fill="#F2EEE7"/></svg>Setup</div>
+<div class="tile" id="t-info"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".8" fill="#F2EEE7"/></svg>Info</div>
+</div>
+<div style="margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:6px">
+<div class="sysl tn" id="sys-bat"></div>
+<div class="sysl tn" id="sys-upd" style="cursor:pointer"></div>
+</div>
+<div style="position:absolute;bottom:14px;width:26px;height:3px;border-radius:2px;background:#2e2d2b"></div>
+</div>
+<div class="pg" id="p-setup" style="padding-top:20px">
+<div class="mu" style="font-size:11px;letter-spacing:.08em">WI-FI SETUP</div>
+<div id="qrbox" style="margin-top:12px;padding:8px;background:#F2EEE7;border-radius:10px;width:104px;height:104px;display:flex;align-items:center;justify-content:center"></div>
+<div style="font-size:13px;margin-top:10px">Join <span style="font-weight:500">PULL-setup</span></div>
+<div id="sstat" class="mu" style="font-size:11px;margin-top:3px"></div>
+<div style="position:absolute;bottom:16px;display:flex;align-items:center;gap:10px"><span id="cd" class="tn mu" style="font-size:11px">4:59</span><span class="lnk" id="stop">Stop hotspot</span></div>
+</div>
+<div class="pg" id="p-info" style="padding-top:18px">
+<div class="mu" style="font-size:11px;letter-spacing:.08em;margin-bottom:6px">INFO</div>
+<div id="irows" style="display:flex;flex-direction:column;align-items:center"></div>
+<div style="position:absolute;bottom:14px"><span class="lnk" id="back">Back</span></div>
+</div>
+</div>
+
+</div>
+
+<div class="ctl">
+<div class="grp"><b>Machine</b><div class="row"><button class="big" id="pull">Pull paddle</button><button id="pwr">Hold PWR</button></div></div>
+<div class="grp"><b>Touch</b><div class="row"><button id="tap">Tap screen</button><button id="swr">Swipe right</button><button id="swl">Swipe left</button><button id="swd">Swipe down</button><button id="swu">Swipe up</button></div></div>
+<div class="grp"><b>Jump to</b><div class="row"><button id="j-wake">Wake</button><button id="j-sleep">Sleep</button></div></div>
+<div class="grp"><b>Conditions</b><div class="row">
+<button class="c on" data-c="scale">Scale on</button><button class="c on" data-c="stopper">Stopper found</button><button class="c on" data-c="server">Server up</button><button class="c" data-c="lowbat">Low battery</button><button class="c" data-c="update">Update ready</button>
+</div></div>
+<div id="note"></div>
+</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const DROP='<svg width="10" height="12" viewBox="0 0 64 72" style="animation:breathe 1.6s ease-in-out infinite" aria-hidden="true"><path d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="#C9A97A" stroke-width="7"/></svg>';
+const BAT='<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><rect x=".75" y=".75" width="14.5" height="8.5" rx="2" fill="none" stroke="#8C877F" stroke-width="1.5"/><rect x="16.2" y="3.2" width="1.6" height="3.6" rx=".6" fill="#8C877F"/><rect x="2.5" y="2.5" width="2.2" height="5" rx=".8" fill="#E3A65B"/></svg>';
+const CHK='<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="#A9C9A4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const MINI=c=>'<svg width="16" height="16" viewBox="0 0 24 24" style="overflow:visible" aria-hidden="true"><g class="mp" style="transform-origin:12px 5px;transform:rotate(35deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)"><path d="M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z" fill="none" stroke="'+c+'" stroke-width="1.5" stroke-linejoin="round"/></g><circle cx="12" cy="5" r="1.4" fill="#000" stroke="'+c+'" stroke-width="1.2"/></svg>';
+
+const B=[
+{t:'NEW BAG',n:'Finca El Paraíso',o:'Colombia, thermal shock',g:38},
+{t:'NEW BAG',n:'Hartume',o:'Ethiopia, natural',g:40},
+{t:'FROM YOUR PHONE',n:'Gatomboya',o:'Kenya, washed',g:36},
+{t:'PULLED YESTERDAY',n:'Santa Bárbara',o:'Colombia, washed',g:34},
+{t:'PULLED 3 DAYS AGO',n:'Kigeyo',o:'Rwanda, washed',g:38}];
+const A=2;
+const cond={scale:true,stopper:true,server:true,lowbat:false,update:false};
+let idx=A,gv=36,cur='',T=[],DT=[],running=false,shotT0=0,shotOpt={},latched=false,queue=0,fw='0.3.1',justUpdated=false,sheetOpen=false;
+
+function later(f,ms,arr=T){arr.push(setTimeout(f,ms))}
+function clr(arr=T){arr.forEach(t=>{clearTimeout(t);clearInterval(t)});arr.length=0}
+function note(t){$('note').textContent=t}
+const canStop=()=>cond.scale&&cond.stopper;
+
+/* carousel */
+const dots=$('dots');dots.innerHTML=B.map(()=>'<span class="dt"></span>').join('');
+function paintDots(){[...dots.children].forEach((d,i)=>{const c=i===idx;d.style.width=d.style.height=c?'6px':'4px';d.style.background=c?'#F2EEE7':(i===A?'transparent':'#3a3936');d.style.border=(!c&&i===A)?'1px solid #8C877F':'none'})}
+function tween(to){const from=gv,t0=performance.now();const f=()=>{const p=Math.min((performance.now()-t0)/320,1),e=1-Math.pow(1-p,3);$('cg').textContent=Math.round(from+(to-from)*e);if(p<1)requestAnimationFrame(f);else gv=to};f()}
+function mk(parts,fill,onGo){let busy=false;
+const tr=v=>parts.forEach(([e])=>e.style.transition=v);
+const mv=(x,op)=>parts.forEach(([e,f])=>{e.style.transform=`translateX(${x*f}px)`;e.style.opacity=op});
+const bounce=d=>{tr('transform .12s ease-out');mv(-d*14,1);setTimeout(()=>{tr('transform .45s cubic-bezier(.3,1.4,.5,1)');mv(0,1)},120)};
+function go(d){if(busy)return;const j=idx+d;if(j<0||j>=B.length){bounce(d);return}busy=true;tr('transform .18s ease-in, opacity .18s');mv(-d*44,0);
+setTimeout(()=>{idx=j;fill();tr('none');mv(d*44,0);void parts[0][0].offsetWidth;tr('transform .34s cubic-bezier(.2,.8,.2,1), opacity .34s');mv(0,1);onGo&&onGo();setTimeout(()=>busy=false,340)},180)}
+return {go,mv,tr,reset(){tr('none');mv(0,1)},isBusy:()=>busy}}
+const rc=mk([[$('cname'),1],[$('ctag'),.55],[$('corig'),.55]],()=>{const b=B[idx];$('ctag').textContent=b.t;$('cname').textContent=b.n;$('corig').textContent=b.o;paintDots();tween(b.g)});
+const dc=mk([[$('dname'),1]],()=>{$('dname').textContent=B[idx].n},()=>{countdown();note('Bean changed: record updated, countdown restarted')});
+
+/* screens */
+function show(id,o){clr();if(id!=='done')clr(DT);cur=id;
+document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id==='s-'+id));
+const el=$('s-'+id);el.querySelectorAll('[data-a]').forEach(e=>{e.style.animation='none';void e.getBoundingClientRect();e.style.animation=e.dataset.a});
+paintStatus();(setup[id]||(()=>{}))(o||{})}
+function paintStatus(){document.querySelectorAll('.x-srv').forEach(e=>e.style.display=cond.server?'none':'inline');document.querySelectorAll('.x-scd').forEach(e=>{e.style.background=cond.scale?'#A9C9A4':'#E3A65B'})}
+function route(){if(!cond.stopper)show('stopper');else if(!cond.scale)show('noscale');else show('ready')}
+function sleepNow(){ // after sleep animation or countdown: install a pending update quietly
+show('asleep');
+if(cond.update){cond.update=false;fw='0.3.2';justUpdated=true;syncBtns();note('Asleep. The pending update installed quietly: restart, self-test with the screen off, back to sleep')}
+else note('Asleep. The paddle, a tap or BOOT wakes it')}
+
+const setup={
+wake(){let line='';if(cond.lowbat)line=BAT+'12%, charge soon';else if(justUpdated){line=CHK+'Updated to '+fw;justUpdated=false}
+$('wline').innerHTML=line;later(route,line?3600:2800)},
+ready(){idx=A;rc.reset();const b=B[A];$('ctag').textContent=b.t;$('cname').textContent=b.n;$('corig').textContent=b.o;gv=b.g;$('cg').textContent=gv;paintDots()},
+sleep(){$('sline').innerHTML=cond.lowbat?BAT+'12%, charge soon':'';later(sleepNow,3200)},
+poweroff(){},asleep(){},noscale(){},stopper(){},
+flush(){later(route,1600)},
+shot(o){const st=$('stime'),sv=$('sval'),pw=$('pwrap'),lv=$('lever'),lb=$('slabel');
+const guard=!o.cold&&o.canStop;latched=false;
+[st,pw,lv,lb].forEach(e=>e.style.transition='none');lb.style.opacity=1;lb.style.color='#8C877F';
+if(guard){st.style.transform='translateY(54px) scale(.45)';pw.style.opacity=1;pw.style.transform='none';lv.style.transform='rotate(35deg)';lb.textContent='Keep the paddle left'}
+else{st.style.transform='none';pw.style.opacity=0;lb.innerHTML=DROP+'Timing'}
+st.style.opacity=o.cold?0:1;if(o.cold)later(()=>{st.style.transition='opacity .3s';st.style.opacity=1},380);
+void st.getBoundingClientRect();
+st.style.transition='transform .9s cubic-bezier(.2,.8,.2,1), opacity .3s';pw.style.transition='opacity .6s, transform .8s cubic-bezier(.2,.8,.2,1)';lb.style.transition='opacity .3s,color .4s';
+const swap=(html,color)=>{lb.style.opacity=0;later(()=>{lb.innerHTML=html;lb.style.color=color||'#8C877F';lb.style.opacity=1},300)};
+if(o.cold&&o.canStop){
+later(()=>{swap(MINI('#F2EEE7')+'Keep the paddle left');note('Stopper reconnected, status brewing: mini paddle in the label, the big clock stays')},1800);
+later(()=>{latched=true;lb.style.color='#A9C9A4';lb.innerHTML=MINI('#A9C9A4')+'Move the paddle back';requestAnimationFrame(()=>{const g=lb.querySelector('.mp');if(g)g.style.transform='rotate(-35deg)'});note('Status latched: safe to let go of the paddle')},3000);
+later(()=>swap(DROP+'Stopping at '+B[idx].g+' g'),4500)}
+let ph=guard?0:2;
+const tick=()=>{const s=Math.min((performance.now()-shotT0)/1000,28.6);sv.textContent=s.toFixed(1);
+if(ph===0&&s>=3){ph=1;latched=true;lv.style.transition='transform .7s cubic-bezier(.3,1.4,.5,1)';lv.style.transform='rotate(-35deg)';lb.style.color='#A9C9A4';lb.textContent='Move the paddle back';note('Status latched: the ShotStopper holds the shot now')}
+if(ph===1&&s>=4.6){ph=2;pw.style.opacity=0;pw.style.transform='translateY(-10px) scale(.85)';st.style.transform='none';lb.style.color='#8C877F';lb.innerHTML=DROP+'Stopping at '+B[idx].g+' g'}
+if(o.canStop&&s>=28.6)endShot(true)};
+tick();T.push(setInterval(tick,50))},
+done(o){$('dval').textContent=o.s.toFixed(1);$('dy').textContent=o.auto?(B[idx].g+0.2).toFixed(1)+' g, ':'';$('dname').textContent=B[idx].n;dc.reset();
+const ok=cond.server;$('dchk').setAttribute('stroke',ok?'#A9C9A4':'#8C877F');$('dsaved').style.color=ok?'#A9C9A4':'#8C877F';$('dst').textContent=ok?'Saved':'Saved on hub';$('dsub').textContent=ok?'':'Syncs when the server is back';if(!ok)queue++;
+countdown()}
+};
+function countdown(){clr(DT);const o=$('cdo'),a=$('cda');[o,a].forEach(e=>{e.style.animation='none';void e.getBoundingClientRect()});
+o.style.animation='un150 4.6s 2.4s linear forwards';a.style.animation='un14 1.2s 1.2s ease-in forwards';
+const w=$('dwrap');w.style.transition='none';w.style.opacity=1;void w.offsetWidth;w.style.transition='opacity .9s ease';
+later(()=>{w.style.opacity=0},7100,DT);later(sleepNow,8100,DT)}
+
+/* shots */
+function startShot(){
+if(cur==='poweroff'){note('It is switched off. Only PWR turns it back on, so this shot is not timed');return}
+const cold=['asleep','wake'].includes(cur);closeSheet(true);
+running=true;shotT0=performance.now();$('pull').textContent='End shot';
+shotOpt={cold,canStop:canStop()};
+note(cold?(shotOpt.canStop?'Woke on the reed switch: plain clock until the Stopper reconnects':'Woke on the reed switch: Timing only'):shotOpt.canStop?'Shot started with the bean on screen':'No brew-by-weight: Timing only, stop it with the paddle');
+show('shot',shotOpt)}
+function endShot(auto){if(!running)return;const s=(performance.now()-shotT0)/1000;
+if(!auto&&shotOpt.canStop&&latched){note('After the latch the paddle does nothing on the Micra. Skipping ahead to the target weight');auto=true}
+running=false;$('pull').textContent='Pull paddle';
+if(!auto&&s<8){note('Under 8 s counts as a flush and is not logged');show('flush');return}
+if(auto)note('The ShotStopper stopped it. Saved straight away, swipe the bean to fix it');else note('Stopped with the paddle. Saved, swipe the bean to fix it');
+show('done',{s:auto?28.6:s,auto})}
+
+/* system center */
+const awakeIdle=()=>['ready','noscale','stopper'].includes(cur);
+function setSheet(p,anim){const s=$('sheet');s.style.transition=anim?'transform .45s cubic-bezier(.2,.8,.2,1)':'none';s.style.transform=`translateY(${(Math.max(0,Math.min(1,p))-1)*100}%)`;
+const scr=$('s-'+cur);if(scr){scr.style.transition=anim?'opacity .45s, transform .45s cubic-bezier(.2,.8,.2,1)':'none';scr.style.transform=`scale(${1-p*.06})`;scr.style.opacity=1-p*.8}}
+function paintSys(){$('sys-bat').innerHTML=cond.lowbat?BAT+'Battery 12%, charge soon':'Battery 64%';
+$('sys-upd').innerHTML=cond.update?'<span class="sd" style="background:#A9C9A4"></span>0.3.2 ready · Install now':'';}
+function openSheet(){if(!awakeIdle()||sheetOpen)return;sheetOpen=true;page('menu');paintSys();setSheet(1,true);note('System center. Tap a tile, or swipe up to close');clr(DT);T.push(setTimeout(()=>{if(sheetOpen)closeSheet()},30000))}
+function closeSheet(silent){if(!sheetOpen)return;sheetOpen=false;clr(HT);setSheet(0,true);const scr=$('s-'+cur);if(scr){setTimeout(()=>{scr.style.transform='';scr.style.opacity=''},460)}if(!silent)note('Back on the ready screen')}
+function page(id){document.querySelectorAll('.pg').forEach(p=>p.classList.toggle('on',p.id==='p-'+id))}
+let HT=[];
+$('t-setup').onclick=()=>{page('setup');try{const q=qrcode(0,'M');q.addData('WIFI:T:WPA;S:PULL-setup;P:k7m2x9qa;;');q.make();$('qrbox').innerHTML=q.createSvgTag({cellSize:3,margin:0});const sv=$('qrbox').querySelector('svg');sv.setAttribute('width','100%');sv.setAttribute('height','100%')}catch(_){$('qrbox').innerHTML='<span style="color:#000;font-size:11px">QR</span>'}
+$('sstat').innerHTML='<span class="sd" style="background:#C9A97A;animation:breathe 1.6s ease-in-out infinite"></span>Waiting for your phone';$('sstat').style.color='#8C877F';note('Hotspot on. Scan with the phone camera to join');
+let left=299;$('cd').textContent='4:59';clr(HT);HT.push(setInterval(()=>{left--;$('cd').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(left<=0)closeSheet()},1000));
+HT.push(setTimeout(()=>{$('sstat').innerHTML='<span class="sd" style="background:#A9C9A4"></span>Phone connected, form open';$('sstat').style.color='#A9C9A4';note('The captive portal opens the settings form on the phone')},4000))};
+$('stop').onclick=()=>{clr(HT);page('menu');note('Hotspot stopped')};
+$('t-info').onclick=()=>{page('info');
+const dot=(ok)=>'<span class="sd" style="background:'+(ok?'#A9C9A4':'#E3A65B')+'"></span>';
+const rows=[['Firmware',fw+(cond.update?', 0.3.2 ready':'')],['Wi-Fi','HomeNet, −61 dBm'],['Server',dot(cond.server)+(cond.server?'pull.local':'timeout at 06:41')],['Stopper',dot(cond.stopper)+(cond.stopper?'telemetry on':'not found')],['Scale',dot(cond.scale)+(cond.scale?'Themis Mini':'not found')],['Battery',cond.lowbat?'12%':'64%'],['Queued shots',String(queue)],['Address','192.168.1.47']];
+$('irows').innerHTML=rows.map(r=>'<div class="irow tn"><span>'+r[0]+'</span><span>'+r[1]+'</span></div>').join('');note('Read-only. Everything editable lives on the phone page')};
+$('back').onclick=()=>{page('menu');paintSys();note('System center')};
+$('sys-upd').onclick=()=>{if(!cond.update)return;sheetOpen=false;setSheet(0,false);const scr=$('s-'+cur);if(scr){scr.style.transform='';scr.style.opacity=''}
+note('Install now: sleep animation, restart into 0.3.2, wake again');show('sleep');clr();$('sline').innerHTML='';
+later(()=>{cond.update=false;fw='0.3.2';justUpdated=true;syncBtns();show('asleep')},3200);later(()=>show('wake'),4400)};
+
+/* gestures on the device */
+const dev=$('dev');let gx=null,gy=null,dx=0,dy=0,mode='',pid=0,cap=false;
+dev.addEventListener('pointerdown',e=>{const r=dev.getBoundingClientRect();gx=e.clientX;gy=e.clientY;dx=dy=0;mode='';
+if(cur==='asleep'){gx=null;wakeUp('Tap woke it');return}
+if(sheetOpen&&$('p-menu').classList.contains('on'))mode='sheet';else if(!sheetOpen&&awakeIdle()&&e.clientY-r.top<36)mode='sheet';else if(cur==='ready'||cur==='done')mode='h';
+pid=e.pointerId;cap=false});
+dev.addEventListener('pointermove',e=>{if(gx===null||!mode)return;dx=e.clientX-gx;dy=e.clientY-gy;const h=dev.clientHeight;
+if(!cap){if(Math.abs(dx)<6&&Math.abs(dy)<6)return;cap=true;try{dev.setPointerCapture(pid)}catch(_){}}
+if(mode==='sheet')setSheet(sheetOpen?1+Math.min(0,dy)/h:Math.max(0,dy)/h,false);
+else{const c=cur==='ready'?rc:dc;if(c.isBusy())return;c.tr('none');const end=(dx>0&&idx===0)||(dx<0&&idx===B.length-1);c.mv(end?dx*.25:dx,1-Math.min(Math.abs(dx)/220,.45))}});
+dev.addEventListener('pointerup',()=>{if(gx===null||!mode||!cap){gx=null;return}gx=null;
+if(mode==='sheet'){if(!sheetOpen){dy>70?openSheet():setSheet(0,true)}else{dy<-70?closeSheet():setSheet(1,true)}}
+else{const c=cur==='ready'?rc:dc;const end=(dx>0&&idx===0)||(dx<0&&idx===B.length-1);if(Math.abs(dx)>40&&!end)c.go(dx<0?1:-1);else{c.tr('transform .45s cubic-bezier(.3,1.4,.5,1), opacity .3s');c.mv(0,1)}}});
+
+/* controls */
+function wakeUp(why){note(why+': wake animation');show('wake')}
+$('pull').onclick=()=>running?endShot(false):startShot();
+$('pwr').onclick=()=>{
+if(running){running=false;$('pull').textContent='Pull paddle'}
+if(cur==='poweroff'){$('pwr').textContent='Hold PWR';wakeUp('PWR pressed');return}
+closeSheet(true);$('pwr').textContent='Press PWR';
+if(cur==='asleep'){show('poweroff');note('Asleep, so no animation: the AXP2101 cuts power at its hard threshold');return}
+note('Long press at 1.5 s: queue saved, sleep animation, then power off');show('sleep');$('sline').innerHTML='Powering off';clr();later(()=>{show('poweroff');note('Off. The reed switch, touch and BOOT cannot wake it, only PWR')},3200)};
+$('tap').onclick=()=>{if(cur==='asleep')wakeUp('Tap woke it');else if(cur==='poweroff')note('Off. Only PWR turns it on');else note('Tap: nothing to do here')};
+$('swr').onclick=()=>{if(cur==='ready')rc.go(-1);else if(cur==='done')dc.go(-1);else note('Swiping works on the ready and done screens')};
+$('swl').onclick=()=>{if(cur==='ready')rc.go(1);else if(cur==='done')dc.go(1);else note('Swiping works on the ready and done screens')};
+$('swd').onclick=()=>{if(awakeIdle())openSheet();else note('The system center opens from the ready, scale and Stopper screens')};
+$('swu').onclick=()=>closeSheet();
+$('j-wake').onclick=()=>{if(running){running=false;$('pull').textContent='Pull paddle'}closeSheet(true);$('pwr').textContent='Hold PWR';wakeUp('Wake')};
+$('j-sleep').onclick=()=>{if(running){running=false;$('pull').textContent='Pull paddle'}closeSheet(true);if(cur==='poweroff'){note('It is off');return}note('Idle timeout: sleep animation');show('sleep')};
+function syncBtns(){document.querySelectorAll('button.c').forEach(b=>{const k=b.dataset.c,v=cond[k];b.classList.toggle('on',v);
+b.textContent={scale:v?'Scale on':'Scale off',stopper:v?'Stopper found':'Stopper lost',server:v?'Server up':'Server down',lowbat:'Low battery',update:'Update ready'}[k]})}
+document.querySelectorAll('button.c').forEach(b=>b.onclick=()=>{const k=b.dataset.c;cond[k]=!cond[k];syncBtns();paintStatus();
+if(k==='server'&&cond.server&&queue>0){const n=queue;queue=0;if(cur==='ready'){const ts=$('toast'),st=$('rstat');ts.textContent=n+(n===1?' shot synced':' shots synced');st.style.opacity=0;ts.style.opacity=1;ts.style.transform='none';setTimeout(()=>{ts.style.opacity=0;ts.style.transform='translateY(-6px)';st.style.opacity=1},2600)}note(n+' queued '+(n===1?'shot':'shots')+' synced');return}
+if(sheetOpen){paintSys();return}
+if((k==='scale'||k==='stopper')&&awakeIdle())route();
+note({scale:cond.scale?'Scale back':'Scale off',stopper:cond.stopper?'Stopper found':'Stopper lost',server:cond.server?'Server back':'Server down: shots queue on the hub',lowbat:cond.lowbat?'Low battery: shows on wake and sleep, and in the system center':'Battery fine',update:cond.update?'Update downloaded: see the system center. It installs at the next sleep':'No update pending'}[k])});
+syncBtns();show('wake');note('Wake animation, then the ready screen');
+</script>
+</body>
+</html>

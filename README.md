@@ -80,6 +80,18 @@ espflash save-image --chip esp32s3 --merge target/xtensa-esp32s3-espidf/release/
 
 The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys builds ESP-IDF in a generated project where a relative CSV path does not resolve, and cargo (not ESP-IDF) links the app. espflash applies it at flash time.
 
+## Board day
+
+1. Follow `docs/board-test-plan.md` from the top (backup first).
+2. `firmware/src/secrets.rs` (git-ignored, copy `secrets.example.rs`): Wi-Fi,
+   `SERVER_URL`, `HUB_TOKEN` (`pocketbase hub-add`, see `backend/README.md`).
+3. The board reaches PocketBase over Wi-Fi, so `pull-pb` must be reachable from
+   the LAN. One way (opens port 8090 on the NUC):
+   `incus config device add pull-pb lan proxy listen=tcp:0.0.0.0:8090 connect=tcp:127.0.0.1:8090`
+   and `SERVER_URL = "http://<NUC LAN IP>:8090"`.
+4. Console: `espflash monitor`, then `help` for the test commands.
+5. OTA releases: `tools/publish-firmware.sh` (bump `firmware/Cargo.toml` first).
+
 ## Restore the factory firmware
 
 _Filled in with milestone 0 (see `backup/RESTORE.md`, git-ignored)._

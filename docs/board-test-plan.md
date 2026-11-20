@@ -1,0 +1,92 @@
+# Board test plan
+
+Everything below is written and compiles, but none of it has run on the
+board. Work through it in order; each step names the console command
+(`espflash monitor`, type and Enter) and what you should see.
+
+## 0. Before anything is written to the board
+
+1. `espflash board-info` shows an ESP32-S3 with 16 MB flash and 8 MB PSRAM.
+2. Factory backup (milestone 0): read the whole flash twice, compare SHA-256,
+   write `backup/RESTORE.md`. **Nothing else until this is verified.**
+
+## 1. First flash (milestone 1)
+
+1. Fill in `firmware/src/secrets.rs` (copy `secrets.example.rs`): Wi-Fi, server
+   URL, token from `pocketbase hub-add`. Without it the hub runs offline.
+2. `cd /work/firmware && cargo run --release` (writes the ESP-IDF bootloader
+   with rollback, our partition table, the app to `ota_0`). No erase.
+3. Log: `PULL hub 0.1.0 (wake: PowerOn)`, both I2C scans, `Board revision: V…`.
+   Tell me which revision.
+4. `scan`: AXP2101 0x34, QMI8658 0x6B, PCF85063 0x51, ES8311 0x18, TCA9554 0x20,
+   touch 0x15 (V2) or 0x38 (V1).
+5. The wake animation plays, then the ready screen ("No beans yet" offline).
+   Colours right (byte order)? Picture aligned (V2 x gap 16)? No tearing
+   lines at 2 px boundaries (rounder)?
+6. Log line `UI: … frames/s` during animations: that is milestone 1's number.
+   Pull the system center down a few times for a heavy case.
+7. Touch: drag the carousel, pull down from the top edge. If the axes are
+   swapped or mirrored, note how (the BSP uses none).
+
+## 2. Power (milestone 2)
+
+1. `pmu`: battery mV and %, VBUS, charge state. Plug and unplug USB: log
+   `PMU events` with vbus_in/vbus_out.
+2. Hold PWR 1.5 s: "Powering off" animation, then off. PWR turns it on again.
+3. Info page: Battery row matches `pmu`.
+
+## 3. Sleep (milestone 3)
+
+1. `sleep`: display off, log `deep sleep, wake on GPIO [17, 21, 0]`.
+2. Wake with BOOT, then with a touch: log `wake: Boot` / `wake: Touch`.
+3. Sleep current with the USB meter (battery charging off: measure on battery
+   if possible). If it is high, try `imu-off` first and check `exio` before
+   sleeping (a stuck expander interrupt shows as a 0 bit).
+4. With the expander INT wired to GPIO18: set `MOTION_WIRE` in `main.rs`,
+   `sleep motion`, tap the case: `wake: Motion`.
+
+## 4. Reed switch (milestone 4)
+
+1. Without the machine: `sim shot 25` and `sim flush` drive the whole path.
+2. On the machine: pull the paddle; log `valve: Opened`, the shot clock runs;
+   paddle back: `valve: Closed … Shot`. A short pull is a flush.
+3. If pulses are missed or a shot ends early, note it: `close_gap_ms` (40) and
+   the 1 kHz sampling are the knobs.
+4. Sleep, then pull the paddle: wakes straight into the shot clock (`wake: Reed`).
+
+## 5. ShotStopper (milestone 5)
+
+1. Start the simulator (`tools/shotstopper-sim`), the hub connects: log
+   `BLE: ShotStopper at …`; Info page: Stopper "telemetry on", Scale connected.
+2. Swipe beans: simulator logs `write goal <- N g`.
+3. Simulator `normal` while `sim shot 30` runs on the hub: latch at 3 s, paddle
+   swing, done screen, yield 36.2 g appears about 3 s later.
+4. Simulator `dropout`: amber scale icon, shot saved without yield.
+5. Then the real ShotStopper (it accepts two clients: the hub and the app).
+
+## 6. UI decision gate (milestone 6)
+
+Frame rate from step 1.6 and the feel of the shot screen on the real panel.
+If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
+
+## 7. Network and setup (milestone 7)
+
+1. Log `Wi-Fi: connected`, then the beans from PocketBase on the ready screen.
+2. Change a bean in the admin UI: the hub updates within a second or two (SSE).
+3. Stop PocketBase (`incus stop pull-pb`): amber cloud icon; pull a shot:
+   "Saved on hub"; `queue` shows it; start PocketBase: "N shots synced"
+   (for 2 or more), the shot is in the `shots` collection.
+4. System center, Setup: QR code; join with the phone, the form opens (captive
+   portal); "Phone connected, form open"; save: the hub uses the new settings.
+
+## 8. OTA (milestone 8)
+
+1. Bump `firmware/Cargo.toml` version, `tools/publish-firmware.sh "test"`.
+2. Within 6 h, or after a state refresh that sees the new version: log
+   `OTA: … ready`; Info page "Firmware 0.1.0, 0.1.1 ready"; menu "Install now".
+3. Let it sleep: it restarts dark, self-tests, sleeps; next wake shows
+   "Updated to 0.1.1".
+4. "Install now": sleep animation, restart, wake with "Updated to".
+5. Rollback: publish an image that cannot start Wi-Fi (wrong server is not
+   enough; e.g. a build with the Wi-Fi thread disabled): after 90 s it reboots
+   into the previous version.

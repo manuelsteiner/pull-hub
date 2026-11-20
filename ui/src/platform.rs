@@ -39,7 +39,7 @@ pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, mut flush: imp
     let (w, h) = (theme::W as usize, theme::H as usize);
     let mut display = Display::new(w, h);
     if cfg.even_areas {
-        crate::lvx::add_even_rounder(display.raw_mut());
+        crate::lvx::add_even_rounder(&mut display);
     }
     let mut scratch: Vec<u16> = Vec::with_capacity(w * cfg.buffer_lines);
     let swap = cfg.swap_bytes;

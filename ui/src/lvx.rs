@@ -305,7 +305,7 @@ pub fn refresh_now() {
 /// Round every invalidated area to start on an even and end on an odd
 /// coordinate (CO5300/SH8601 need 2-pixel aligned windows; Waveshare BSP
 /// `rounder_event_cb`).
-pub fn add_even_rounder(display: *mut sys::lv_display_t) {
+pub fn add_even_rounder(display: &mut lv_bevy_ecs::display::Display) {
     unsafe extern "C" fn rounder(e: *mut sys::lv_event_t) {
         // SAFETY: LVGL passes the area being invalidated as the event parameter.
         let area = unsafe { sys::lv_event_get_param(e) }.cast::<sys::lv_area_t>();
@@ -319,6 +319,6 @@ pub fn add_even_rounder(display: *mut sys::lv_display_t) {
     }
     // SAFETY: valid display; the callback is a plain function with no user data.
     unsafe {
-        sys::lv_display_add_event_cb(display, Some(rounder), sys::lv_event_code_t_LV_EVENT_INVALIDATE_AREA, core::ptr::null_mut());
+        sys::lv_display_add_event_cb(display.raw_mut(), Some(rounder), sys::lv_event_code_t_LV_EVENT_INVALIDATE_AREA, core::ptr::null_mut());
     }
 }

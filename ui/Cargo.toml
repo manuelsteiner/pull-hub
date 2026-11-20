@@ -1,0 +1,17 @@
+[package]
+name = "pull-ui"
+description = "PULL hub view: LVGL 9.5 through lv_bevy_ecs (no ECS). Only talks through pull_core::ui messages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pull-core = { path = "../core" }
+# LVGL 9.5.0 (lightvgl-sys 9.5.5). Pinned: the 0.x API changes every release.
+lv_bevy_ecs = { version = "=0.12.0", default-features = false }
+log = "0.4"
+embedded-graphics = "=0.8.1"
+
+[dev-dependencies]
+png = "=0.18.0"
+

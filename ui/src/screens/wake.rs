@@ -1,0 +1,110 @@
+//! Wake screen (prototype `#s-wake`): logo draws in, "PULL" rises in,
+//! optional bottom line. Sleep is the same screen played in reverse.
+
+use pull_core::ui::BottomLine as Line;
+
+use super::common::{BottomLine, Rise};
+use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
+use crate::fonts::Fonts;
+use crate::lvx::{Node, Text};
+use crate::motion::{Ease, Tween};
+use crate::theme::{color, px, pxf, H, W};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Wake,
+    Sleep,
+}
+
+pub struct WakeScreen {
+    pub root: Node,
+    logo: Logo,
+    word: Text,
+    word_x: i32,
+    word_y: i32,
+    line: BottomLine,
+    has_line: bool,
+    mode: Mode,
+    started: u32,
+    finished: bool,
+}
+
+impl WakeScreen {
+    pub fn new(parent: &mut Node, fonts: &Fonts, renderer: Renderer) -> WakeScreen {
+        let mut root = Node::container(parent, 0, 0, W, H);
+        // Column: logo 64 x 72, 14 px gap, "PULL" (14 px, letter-spacing .35em).
+        let col = 72.0 + 14.0 + fonts.logo.line_height as f32 / crate::theme::SCALE;
+        let top = (292.0 - col) / 2.0;
+        let logo = Logo::new(&mut root, renderer, pxf(88.0), pxf(top), pxf(64.0), 1.5);
+        let mut word = Text::new(&mut root, fonts.logo, color::TEXT);
+        let ls = (0.35 * px(14.0) as f32).round() as i32;
+        word.set_letter_space(ls);
+        word.set_text("PULL");
+        // `padding-left: .35em` balances the trailing letter space.
+        let word_x = (W - word.width()) / 2 + ls / 2;
+        let word_y = px(top + 72.0 + 14.0);
+        let line = BottomLine::new(&mut root, fonts.body);
+        WakeScreen { root, logo, word, word_x, word_y, line, has_line: false, mode: Mode::Wake, started: 0, finished: false }
+    }
+
+    fn set_line(&mut self, line: Option<Line>) {
+        let text = match &line {
+            Some(Line::LowBattery { percent }) => format!("{percent}%, charge soon"),
+            Some(Line::Updated { version }) => format!("Updated to {version}"),
+            Some(Line::PoweringOff) => "Powering off".to_owned(),
+            None => String::new(),
+        };
+        self.has_line = line.is_some();
+        self.line.set(&mut self.root, None, &text);
+    }
+
+    pub fn wake(&mut self, now: u32, line: Option<Line>) {
+        self.set_line(line);
+        self.mode = Mode::Wake;
+        self.started = now;
+        self.finished = false;
+        self.update(now);
+    }
+
+    pub fn sleep(&mut self, now: u32, line: Option<Line>) {
+        self.set_line(line);
+        self.mode = Mode::Sleep;
+        self.started = now;
+        self.finished = false;
+        self.update(now);
+    }
+
+    /// Returns true once, when the animation is over (wake: time to show the
+    /// next screen; sleep: the screen is black).
+    pub fn update(&mut self, now: u32) -> bool {
+        let t0 = self.started;
+        self.word.node().set_pos(self.word_x, self.word_y);
+        let end = match self.mode {
+            Mode::Wake => {
+                // draw 1.4s ease; crema 1s ease from .8s; "PULL" rise .8s from 1s; line rise .6s from 1.5s.
+                let o = Tween::new(t0, 1400, OUTLINE_DASH, 0.0, Ease::Ease).at(now);
+                let c = Tween::new(t0 + 800, 1000, CREMA_DASH, 0.0, Ease::Ease).at(now);
+                self.logo.draw(o, c);
+                Rise::new(t0 + 1000, 800).apply(self.word.node(), now);
+                let r = Rise::new(t0 + 1500, 600);
+                r.apply(self.line.text.node(), now);
+                if self.has_line { 3600 } else { 2800 }
+            }
+            Mode::Sleep => {
+                // "PULL" fades .8s from .2s; crema undraws .8s from .3s; outline 1.4s from .9s; line fades from 2s.
+                let o = Tween::new(t0 + 900, 1400, 0.0, OUTLINE_DASH, Ease::Ease).at(now);
+                let c = Tween::new(t0 + 300, 800, 0.0, CREMA_DASH, Ease::Ease).at(now);
+                self.logo.draw(o, c);
+                self.word.node().set_translate(0.0, 0.0);
+                self.word.node().set_opa(Tween::new(t0 + 200, 800, 1.0, 0.0, Ease::Ease).at(now));
+                self.line.set_opa(Tween::new(t0 + 2000, 800, 1.0, 0.0, Ease::Ease).at(now));
+                3200
+            }
+        };
+        if !self.finished && now >= t0 + end {
+            self.finished = true;
+            return true;
+        }
+        false
+    }
+}

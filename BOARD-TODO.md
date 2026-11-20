@@ -9,7 +9,9 @@ Things deferred until the hardware arrives:
 - [ ] First flash of the skeleton (`cargo run --release`): confirm the hello, both I2C scans, and the reported revision.
 - [ ] Confirm espflash writes the IDF bootloader, our partition table, the app to `ota_0`, and a blank `otadata` (`espflash read-flash` of 0xF000..0x11000).
 - [ ] Pin checks against the schematic table.
-- [ ] Display frame rate, touch logging.
+- [ ] Display: esp_lcd QSPI panel in `firmware/src/display.rs` flush (block until DMA done), 2 px rounder for CO5300/SH8601, DMA-capable draw buffer, check RGB565 byte order.
+- [ ] Frame rate of the shot release phase and the carousel (UI decision gate, see `docs/ui-decision.md`).
+- [ ] Touch: logging, then gestures (swipe, pull-down) into `UiEvent`.
 - [ ] AXP2101 readings and charge limits.
 - [ ] Deep sleep, EXT1 wake sources, sleep current with a USB meter.
 - [ ] Reed switch on GPIO17 with the real solenoid.

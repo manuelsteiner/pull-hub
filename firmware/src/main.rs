@@ -1,3 +1,4 @@
+mod display;
 mod i2c;
 
 use std::{thread, time::Duration};
@@ -25,15 +26,19 @@ fn main() {
     esp_idf_svc::log::EspLogger::initialize_default();
 
     info!("PULL hub {} says hello", env!("CARGO_PKG_VERSION"));
-    // SAFETY: plain C function from our ui component.
-    info!("UI API version {}", unsafe { sys::ui::ui_api_version() });
 
     if let Err(e) = scan_bus() {
         warn!("I2C scan failed: {e}");
     }
 
+    let (ui, events) = display::start();
+    let _ = ui.send(pull_core::ui::UiCommand::Wake { line: None });
+
     loop {
-        thread::sleep(Duration::from_secs(10));
+        while let Ok(e) = events.try_recv() {
+            info!("UI event: {e:?}");
+        }
+        thread::sleep(Duration::from_millis(100));
     }
 }
 

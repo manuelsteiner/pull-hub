@@ -1,0 +1,6 @@
+# Host builds (workspace in /work). firmware/ has its own config.
+[env]
+DEP_LV_CONFIG_PATH = { value = "ui", relative = true }
+# bindgen for the host needs the system libclang; export-esp.sh points
+# LIBCLANG_PATH at Espressif's clang, which treats x86_64 as 32-bit.
+LIBCLANG_PATH = { value = "/usr/lib/llvm-19/lib", force = true }

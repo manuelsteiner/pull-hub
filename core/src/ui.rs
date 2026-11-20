@@ -1,0 +1,147 @@
+//! The narrow interface between the logic and the view.
+//!
+//! The logic sends [`UiCommand`]s ("show ready with this bean", "shot clock
+//! 12.4 s", "latched", "saved"), the view sends [`UiEvent`]s back ("swipe left",
+//! "pull-down opened"). Nothing here knows about LVGL; the view (`pull-ui`)
+//! runs in its own thread and only exchanges these values over a channel.
+//!
+//! All times are in milliseconds, weights in tenths of a gram, durations of a
+//! shot in tenths of a second, matching the ShotStopper's units.
+
+/// A bean as the view shows it. Ordering and selection live in the logic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BeanCard {
+    /// Small caps tag, e.g. "FROM YOUR PHONE", "NEW BAG", "PULLED YESTERDAY".
+    pub tag: String,
+    pub name: String,
+    /// Origin line, e.g. "Kenya, washed".
+    pub origin: String,
+    /// Target yield in whole grams.
+    pub target_g: u16,
+}
+
+/// Position in the bean carousel, for the page dots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CarouselPos {
+    pub index: u8,
+    pub count: u8,
+    /// The centre card (phone pick or last pulled), drawn as a hollow ring.
+    pub anchor: u8,
+}
+
+/// Which way a carousel move goes. `Next` = the user swiped left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Prev,
+    Next,
+}
+
+/// Problems shown in the status row (only problems are ever shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Problems {
+    pub stopper_missing: bool,
+    pub scale_missing: bool,
+    pub server_offline: bool,
+}
+
+impl Problems {
+    /// Without Stopper and scale there is no brew-by-weight.
+    pub fn auto_stop(&self) -> bool {
+        !self.stopper_missing && !self.scale_missing
+    }
+}
+
+/// How a shot started, which decides the shot screen's behaviour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShotMode {
+    /// Hub awake, Stopper and scale connected: paddle guard animation.
+    Warm,
+    /// Woke from sleep on the reed switch: plain clock, mini paddle hint later.
+    Cold,
+    /// No brew-by-weight: plain clock, "Timing".
+    TimingOnly,
+}
+
+/// Phase reported by the ShotStopper (or the latch-time fallback).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShotPhase {
+    Brewing,
+    Latched,
+}
+
+/// Where a finished shot was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveState {
+    Server,
+    HubOnly,
+}
+
+/// One line at the bottom of the wake and sleep screens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BottomLine {
+    LowBattery { percent: u8 },
+    Updated { version: String },
+    PoweringOff,
+}
+
+/// Logic -> view.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UiCommand {
+    /// Wake animation (logo draws in), optional bottom line.
+    Wake { line: Option<BottomLine> },
+    /// Ready screen with the bean in the centre of the carousel.
+    Ready { bean: BeanCard, pos: CarouselPos, problems: Problems },
+    /// Carousel moved (after a swipe, or the logic picked another bean).
+    ShowBean { bean: BeanCard, pos: CarouselPos, dir: Direction },
+    /// Status row changed.
+    Problems(Problems),
+    /// The reed switch opened: shot clock from 0.0 s.
+    ShotStart { mode: ShotMode, target_g: u16 },
+    /// Shot clock, in tenths of a second (sent every 100 ms).
+    ShotClock { tenths: u32 },
+    /// ShotStopper status changed.
+    ShotPhase(ShotPhase),
+    /// Under 8 s: "FLUSH, Not logged".
+    Flush,
+    /// Shot finished and saved.
+    Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState },
+    /// Sleep animation (logo undraws), optional bottom line.
+    Sleep { line: Option<BottomLine> },
+}
+
+/// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiEvent {
+    SwipeLeft,
+    SwipeRight,
+    SystemCenterOpened,
+    SystemCenterClosed,
+    TileTapped(Tile),
+    InstallUpdateTapped,
+    StopHotspotTapped,
+    /// The done-screen countdown ran out (the logic decides to sleep).
+    CountdownFinished,
+    /// The wake animation finished (the logic decides what comes next).
+    WakeFinished,
+    /// The sleep animation finished; the screen is black.
+    SleepFinished,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tile {
+    Setup,
+    Info,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_stop_needs_stopper_and_scale() {
+        assert!(Problems::default().auto_stop());
+        assert!(!Problems { scale_missing: true, ..Default::default() }.auto_stop());
+        assert!(!Problems { stopper_missing: true, ..Default::default() }.auto_stop());
+        assert!(Problems { server_offline: true, ..Default::default() }.auto_stop());
+    }
+}

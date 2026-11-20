@@ -1,0 +1,72 @@
+//! Display, tick and thread setup, so the firmware never touches LVGL types.
+//! The caller provides a flush function that receives plain RGB565 pixels.
+
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+use embedded_graphics::pixelcolor::{IntoStorage, Rgb565};
+use lv_bevy_ecs::display::{Display, DrawBuffer};
+use lv_bevy_ecs::functions::{lv_init, lv_tick_set_cb};
+use lv_bevy_ecs::support::LvRgb565;
+
+use crate::screens::logo::Renderer;
+use crate::{theme, Ui, UiCommand, UiEvent};
+
+/// A screen area being flushed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+pub struct DisplayConfig {
+    /// Lines in the partial render buffer (the board: 1/10 screen in internal RAM).
+    pub buffer_lines: usize,
+    /// Swap the two bytes of each pixel (SPI/QSPI panels expect big-endian RGB565).
+    pub swap_bytes: bool,
+}
+
+/// `lv_init`, tick source and the display. Must run on the UI thread.
+/// `flush` returns once the pixels are on their way and the slice may be reused.
+pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, mut flush: impl FnMut(Rect, &[u16]) + 'static) {
+    lv_init();
+    lv_tick_set_cb(tick);
+    let (w, h) = (theme::W as usize, theme::H as usize);
+    let mut display = Display::new(w, h);
+    let mut scratch: Vec<u16> = Vec::with_capacity(w * cfg.buffer_lines);
+    let swap = cfg.swap_bytes;
+    display.register(DrawBuffer::<LvRgb565>::new(w, cfg.buffer_lines), move |r| {
+        scratch.clear();
+        scratch.extend(r.colors.iter().map(|&c| {
+            let v = Rgb565::from(c).into_storage();
+            if swap { v.swap_bytes() } else { v }
+        }));
+        let rect = Rect { x: r.rectangle.top_left.x, y: r.rectangle.top_left.y, w: r.rectangle.size.width, h: r.rectangle.size.height };
+        flush(rect, &scratch);
+    });
+}
+
+/// Start the UI thread (LVGL lives only there). Returns the command sender and
+/// the event receiver. `make_flush` runs on the UI thread and builds the flush
+/// function (so it may own non-`Send` panel handles).
+pub fn spawn<M, F>(cfg: DisplayConfig, stack: usize, make_flush: M) -> (Sender<UiCommand>, Receiver<UiEvent>)
+where
+    M: FnOnce() -> F + Send + 'static,
+    F: FnMut(Rect, &[u16]) + 'static,
+{
+    let (cmd_tx, cmd_rx) = channel();
+    let (ev_tx, ev_rx) = channel();
+    std::thread::Builder::new()
+        .name("ui".into())
+        .stack_size(stack)
+        .spawn(move || {
+            let t0 = std::time::Instant::now();
+            let now = move || t0.elapsed().as_millis() as u32;
+            init(cfg, now, make_flush());
+            let ui = Ui::new(Renderer::Vector);
+            crate::run(ui, cmd_rx, ev_tx, now);
+        })
+        .expect("spawn ui thread");
+    (cmd_tx, ev_rx)
+}

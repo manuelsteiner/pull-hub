@@ -3,7 +3,7 @@
 # here builds and tests on x86 with stable Rust.
 [workspace]
 resolver = "2"
-members = ["core"]
+members = ["core", "ui"]
 exclude = ["firmware"]
 
 [workspace.package]

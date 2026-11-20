@@ -15,3 +15,11 @@ ESP_IDF_VERSION = "v5.5.6"
 # Use the shared install in ~/.espressif (persisted on the host).
 ESP_IDF_TOOLS_INSTALL_DIR = "global"
 ESP_IDF_SDKCONFIG_DEFAULTS = { value = "sdkconfig.defaults", relative = true }
+# Cargo also reads /work/.cargo/config.toml (host settings); these win here.
+# Espressif's libclang (from espup; update the path if espup installs a new one).
+LIBCLANG_PATH = { value = "/home/dev/.rustup/toolchains/esp/xtensa-esp32-elf-clang/esp-21.1.3_20260408/esp-clang/lib", force = true }
+# LVGL (lightvgl-sys) cross-compile: C compiler, bindgen sysroot. lv_conf.h
+# comes from /work/.cargo/config.toml (DEP_LV_CONFIG_PATH = ui).
+CROSS_COMPILE = "xtensa-esp32s3-elf"
+CC_xtensa_esp32s3_espidf = "xtensa-esp32s3-elf-gcc"
+LV_SYSROOT = "/home/dev/.rustup/toolchains/esp/xtensa-esp-elf/esp-16.1.0_20260609/xtensa-esp-elf/xtensa-esp-elf"

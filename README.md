@@ -42,7 +42,9 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 |---|---|---|
 | `core/` | State machine, reed logic, data types. No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
 | `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
-| `ui/` | LVGL view as an ESP-IDF C component behind `ui/include/ui.h` (bindgen -> `esp_idf_svc::sys::ui`). | ESP-IDF (via esp-idf-sys) |
+| `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
+| `design/` | Design spec and HTML prototype (the reference for the UI). | |
+| `tools/` | `prepare-fonts.sh` (Inter with tabular digits). | |
 
 Partitions (`firmware/partitions.csv`, 16 MB): `nvs` 24K, `otadata`, `ota_0` and `ota_1` 7 MB each, `queue` 1 MB (LittleFS, offline shot queue), `coredump` 64K.
 
@@ -53,6 +55,12 @@ Inside the container:
 ```sh
 cd /work && cargo test                 # core/ on the host
 cd /work/firmware && cargo build --release
+```
+
+Render the UI headless (no window, no X) to PNG frames in `ui/trial-frames/`:
+
+```sh
+cd /work && cargo run --release -p pull-ui --example trial -- all   # or wake-vector, wake-lines, shot-warm, carousel, done
 ```
 
 The first firmware build compiles ESP-IDF (a few minutes); later builds take under a minute.

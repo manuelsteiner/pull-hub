@@ -1,0 +1,20 @@
+# Rust / ESP-IDF build output
+target/
+.embuild/
+sdkconfig
+sdkconfig.old
+/firmware/build/
+/ui/build*/
+managed_components/
+dependencies.lock
+
+# Secrets and board backups
+secrets.rs
+backup/
+
+# Python
+__pycache__/
+.venv/
+
+# Headless UI renders
+/ui/out/

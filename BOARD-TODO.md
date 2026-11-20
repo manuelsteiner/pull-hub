@@ -1,0 +1,14 @@
+# Waiting for the board
+
+Things deferred until the hardware arrives:
+
+- [ ] Milestone 0: read the factory flash twice, compare SHA-256, write `backup/RESTORE.md` (ask before any flash write).
+- [ ] Confirm `/dev/ttyACM0` appears in `pull-dev` via the `unix-hotplug` rule, also in download mode (BOOT held).
+- [ ] I2C scan: confirm addresses (AXP2101 0x34, QMI8658 0x6B, PCF85063 0x51, ES8311 0x18, TCA9554 ~0x20, touch 0x38 or 0x15).
+- [ ] Board revision (V1 SH8601/FT3168 vs V2 CO5300/CST820) and driver choice.
+- [ ] Pin checks against the schematic table.
+- [ ] Display frame rate, touch logging.
+- [ ] AXP2101 readings and charge limits.
+- [ ] Deep sleep, EXT1 wake sources, sleep current with a USB meter.
+- [ ] Reed switch on GPIO17 with the real solenoid.
+- [ ] BLE against the real ShotStopper.

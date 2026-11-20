@@ -1,0 +1,221 @@
+//! Status row (spec "Problems"): amber icons for a missing Stopper, scale or
+//! server, each announced with its word, plus the "N shots synced" toast.
+
+use pull_core::ui::Problems;
+
+use super::icons::{Icon, IconKind};
+use crate::fonts::Fonts;
+use crate::lvx::{Node, Text};
+use crate::motion::{Ease, Tween};
+use crate::theme::{color, px, pxf, W};
+
+/// The word stays this long before it folds away (spec: 3 s).
+const WORD_MS: u32 = 3000;
+const FADE_MS: u32 = 500;
+/// Blink: opacity 1 -> .35 -> 1, 1.5 s, twice.
+const BLINK_MS: u32 = 1500;
+
+struct Chip {
+    kind: IconKind,
+    node: Node,
+    icon: Icon,
+    /// Clips the word while it unfolds and folds.
+    word_box: Node,
+    word: Text,
+    present: bool,
+    opa: Tween,
+    unfold: Tween,
+    word_opa: Tween,
+    announced: u32,
+}
+
+impl Chip {
+    fn new(parent: &mut Node, fonts: &Fonts, kind: IconKind, word: &str) -> Chip {
+        let h = px(16.0);
+        let mut node = Node::container(parent, 0, 0, 1, h);
+        let icon = Icon::new(&mut node, kind);
+        let mut word_box = Node::container(&mut node, 0, 0, 0, h);
+        let mut text = Text::new(&mut word_box, fonts.small, color::AMBER);
+        text.set_text(word);
+        let lh = text.font.line_height;
+        text.node().set_pos(0, (h - lh) / 2);
+        node.set_hidden(true);
+        Chip {
+            kind,
+            node,
+            icon,
+            word_box,
+            word: text,
+            present: false,
+            opa: Tween::hold(0.0),
+            unfold: Tween::hold(0.0),
+            word_opa: Tween::hold(0.0),
+            announced: 0,
+        }
+    }
+
+    fn announce(&mut self, now: u32) {
+        self.announced = now;
+        // `.chip.lab .w`: max-width .5s ease-out, opacity .3s; removed after 3 s.
+        self.unfold = Tween::new(now, FADE_MS, self.unfold.at(now), 1.0, Ease::Out);
+        self.word_opa = Tween::new(now, 300, self.word_opa.at(now), 1.0, Ease::Ease);
+    }
+
+    fn set_present(&mut self, now: u32, present: bool) {
+        if present == self.present {
+            return;
+        }
+        self.present = present;
+        self.opa = self.opa.retarget(now, if present { 1.0 } else { 0.0 }, FADE_MS, Ease::Ease);
+        if present {
+            self.node.set_hidden(false);
+            self.announce(now);
+        }
+    }
+
+    /// Width at `now` (0 when gone).
+    fn width(&self, now: u32) -> f32 {
+        if !self.present && self.opa.at(now) <= 0.0 {
+            return 0.0;
+        }
+        let f = self.fold(now);
+        self.icon.w as f32 + f * (pxf(6.0) + self.word.width() as f32)
+    }
+
+    fn fold(&self, now: u32) -> f32 {
+        if now >= self.announced + WORD_MS {
+            // Fold away after 3 s.
+            Tween::new(self.announced + WORD_MS, FADE_MS, 1.0, 0.0, Ease::Out).at(now).min(self.unfold.at(now))
+        } else {
+            self.unfold.at(now)
+        }
+    }
+
+    fn update(&mut self, now: u32, x: f32) {
+        let w = self.width(now);
+        if w <= 0.0 {
+            self.node.set_hidden(true);
+            return;
+        }
+        self.node.set_hidden(false);
+        let h = px(16.0);
+        self.node.set_pos(x.round() as i32, 0);
+        self.node.set_size(w.ceil() as i32, h);
+        self.node.set_opa(self.opa.at(now));
+        let ih = self.icon.h;
+        self.icon.place(0, (h - ih) / 2);
+        // Blink twice (ease-in-out halves) while the word is shown.
+        let t = now.saturating_sub(self.announced);
+        let blink = if t < 2 * BLINK_MS {
+            let p = (t % BLINK_MS) as f32 / BLINK_MS as f32;
+            let half = if p < 0.5 { p * 2.0 } else { (1.0 - p) * 2.0 };
+            1.0 - 0.65 * Ease::EaseInOut.apply(half)
+        } else {
+            1.0
+        };
+        self.icon.node().set_opa(blink);
+        let f = self.fold(now);
+        let word_x = self.icon.w + px(6.0);
+        self.word_box.set_pos(word_x, 0);
+        self.word_box.set_size((f * self.word.width() as f32).round() as i32, h);
+        let word_opa = if now >= self.announced + WORD_MS {
+            Tween::new(self.announced + WORD_MS, 300, 1.0, 0.0, Ease::Ease).at(now)
+        } else {
+            self.word_opa.at(now)
+        };
+        self.word.node().set_opa(word_opa);
+    }
+}
+
+/// The green "3 shots synced" pill.
+struct Toast {
+    pill: Node,
+    text: Text,
+    shown_at: Option<u32>,
+}
+
+const TOAST_MS: u32 = 2600;
+
+pub struct StatusRow {
+    row: Node,
+    chips: Vec<Chip>,
+    toast: Toast,
+}
+
+impl StatusRow {
+    /// Row at prototype top 18, height 16, centred; toast at top 16.
+    pub fn new(parent: &mut Node, fonts: &Fonts) -> StatusRow {
+        let mut row = Node::container(parent, 0, px(18.0), W, px(16.0));
+        let chips = vec![
+            Chip::new(&mut row, fonts, IconKind::ProblemStopper, "Stopper not found"),
+            Chip::new(&mut row, fonts, IconKind::ProblemScale, "Scale not found"),
+            Chip::new(&mut row, fonts, IconKind::ProblemServer, "Server offline"),
+        ];
+        let mut pill = Node::container(parent, 0, px(16.0), 1, 1);
+        pill.set_radius(px(20.0));
+        pill.set_border(1, 0x2E3A2C);
+        let text = Text::new(&mut pill, fonts.small, color::GREEN);
+        pill.set_opa(0.0);
+        StatusRow { row, chips, toast: Toast { pill, text, shown_at: None } }
+    }
+
+    pub fn set(&mut self, now: u32, p: Problems) {
+        for c in &mut self.chips {
+            let missing = match c.kind {
+                IconKind::ProblemStopper => p.stopper_missing,
+                IconKind::ProblemScale => p.scale_missing,
+                _ => p.server_offline,
+            };
+            c.set_present(now, missing);
+        }
+    }
+
+    /// On every wake, existing problems show their words once more.
+    pub fn announce_all(&mut self, now: u32) {
+        for c in self.chips.iter_mut().filter(|c| c.present) {
+            c.announce(now);
+        }
+    }
+
+    pub fn toast(&mut self, now: u32, count: u32) {
+        let s = if count == 1 { "1 shot synced".to_owned() } else { format!("{count} shots synced") };
+        self.toast.text.set_text(&s);
+        let (w, lh) = (self.toast.text.width(), self.toast.text.font.line_height);
+        let (padx, pady) = (px(10.0), px(4.0));
+        let (pw, ph) = (w + 2 * padx + 2, lh + 2 * pady + 2);
+        self.toast.pill.set_size(pw, ph);
+        self.toast.pill.set_pos((W - pw) / 2, px(16.0));
+        self.toast.text.node().set_pos(padx, pady);
+        self.toast.shown_at = Some(now);
+    }
+
+    pub fn update(&mut self, now: u32) {
+        let total_w: f32 = self.chips.iter().map(|c| c.width(now)).sum::<f32>();
+        let n = self.chips.iter().filter(|c| c.width(now) > 0.0).count();
+        let gap = pxf(12.0);
+        let mut x = (W as f32 - total_w - gap * n.saturating_sub(1) as f32) / 2.0;
+        for c in &mut self.chips {
+            let w = c.width(now);
+            c.update(now, x);
+            if w > 0.0 {
+                x += w + gap;
+            }
+        }
+        // Toast: the row fades out (.4s), the pill drops in (.4s opacity, .5s move), and back after 2.6 s.
+        let (row_opa, pill_opa, pill_dy) = match self.toast.shown_at {
+            Some(t) if now < t + TOAST_MS + 500 => {
+                let back = t + TOAST_MS;
+                let o_in = Tween::new(t, 400, 0.0, 1.0, Ease::Ease).at(now);
+                let o_out = Tween::new(back, 400, 1.0, 0.0, Ease::Ease).at(now);
+                let dy_in = Tween::new(t, 500, -6.0, 0.0, Ease::Out).at(now);
+                let dy_out = Tween::new(back, 500, 0.0, -6.0, Ease::Out).at(now);
+                let o = o_in.min(o_out);
+                (1.0 - o, o, if now < back { dy_in } else { dy_out })
+            }
+            _ => (1.0, 0.0, -6.0),
+        };
+        self.row.set_opa(row_opa);
+        self.toast.pill.set_opa(pill_opa);
+        self.toast.pill.set_translate(0.0, pxf(pill_dy));
+    }
+}

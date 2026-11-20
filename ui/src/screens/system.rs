@@ -1,0 +1,528 @@
+//! System center (spec "System center"): a sheet pulled down from the top of
+//! the ready screen with the menu (Setup, Info tiles, battery and update
+//! lines), the Wi-Fi setup page (QR code, hotspot countdown) and the
+//! read-only Info page.
+
+use pull_core::ui::{HotspotInfo, SystemInfo, Tile, UiEvent};
+
+use super::common::{breathe, IconKind};
+use super::icons::Icon;
+use crate::fonts::Fonts;
+use crate::lvx::{Node, Text, VCanvas};
+use crate::motion::{Ease, Tween};
+use crate::path::Pt;
+use crate::theme::{color, px, H, W};
+
+/// Pull distance that opens or closes the sheet (prototype: 70 px).
+pub const SNAP_PX: i32 = 107; // 70 * 1.53
+/// Top band where a pull-down starts (prototype: 36 px).
+pub const PULL_ZONE_PX: i32 = 55; // 36 * 1.53
+const SHEET_MS: u32 = 450;
+const PAGE_MS: u32 = 350;
+const IDLE_CLOSE_MS: u32 = 30_000;
+
+const TILE_FILL: u32 = 0x141413;
+const TILE_BORDER: u32 = 0x2A2927;
+const ROW_LINE: u32 = 0x1A1918;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Menu,
+    Setup,
+    Info,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl Rect {
+    fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// A pill button (prototype `.lnk`): 12 px muted text, 1 px hairline border.
+struct Pill {
+    node: Node,
+    text: Text,
+}
+
+impl Pill {
+    fn new(parent: &mut Node, fonts: &Fonts, label: &str) -> Pill {
+        let mut node = Node::container(parent, 0, 0, 1, 1);
+        node.set_radius(px(20.0));
+        node.set_border(1, color::HAIRLINE);
+        let mut text = Text::new(&mut node, fonts.body, color::MUTED);
+        text.set_text(label);
+        let (padx, pady) = (px(10.0), px(4.0));
+        let (w, h) = (text.width() + 2 * padx + 2, text.font.line_height + 2 * pady + 2);
+        node.set_size(w, h);
+        text.node().set_pos(padx, pady);
+        Pill { node, text }
+    }
+    fn size(&self) -> (i32, i32) {
+        (self.text.width() + 2 * px(10.0) + 2, self.text.font.line_height + 2 * px(4.0) + 2)
+    }
+}
+
+struct TileView {
+    rect: Rect,
+    /// Owned so its pixels outlive the canvas that shows them.
+    _icon: Icon,
+}
+
+fn tile(parent: &mut Node, fonts: &Fonts, x: i32, y: i32, kind: IconKind, label: &str) -> TileView {
+    let s = px(84.0);
+    let mut n = Node::container(parent, x, y, s, s);
+    n.set_radius(px(18.0));
+    n.set_bg(TILE_FILL, 1.0);
+    n.set_border(1, TILE_BORDER);
+    let mut icon = Icon::new(&mut n, kind);
+    let mut t = Text::new(&mut n, fonts.body, color::TEXT);
+    t.set_text(label);
+    let gap = px(8.0);
+    let col = icon.h + gap + t.font.line_height;
+    let top = (s - col) / 2;
+    let iw = icon.w;
+    icon.place((s - iw) / 2, top);
+    let tw = t.width();
+    t.node().set_pos((s - tw) / 2, top + icon.h + gap);
+    TileView { rect: Rect { x, y, w: s, h: s }, _icon: icon }
+}
+
+fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
+    let mut t = Text::new(parent, fonts.small, color::MUTED);
+    t.set_letter_space((0.08 * px(11.0) as f32).round() as i32);
+    t.set_text(text);
+    let x = (W - t.width()) / 2;
+    t.node().set_pos(x, top);
+    t
+}
+
+struct Menu {
+    page: Node,
+    setup: TileView,
+    info: TileView,
+    battery_icon: Icon,
+    battery: Text,
+    update_dot: Node,
+    update: Text,
+    update_rect: Rect,
+    lines_top: i32,
+}
+
+struct Setup {
+    page: Node,
+    _qr_box: Node,
+    qr: VCanvas,
+    qr_text: String,
+    /// Bottom edge of the QR box (display px).
+    qr_bottom: i32,
+    join: Text,
+    ssid: Text,
+    status_dot: Node,
+    status: Text,
+    countdown: Text,
+    stop: Pill,
+    stop_rect: Rect,
+    ends_at: u32,
+    phone: bool,
+    status_since: u32,
+}
+
+struct InfoRowView {
+    label: Text,
+    value: Text,
+    dot: Node,
+    line: Node,
+}
+
+struct InfoPage {
+    page: Node,
+    rows: Vec<InfoRowView>,
+    rows_top: i32,
+    back_rect: Rect,
+}
+
+pub struct SystemCenter {
+    sheet: Node,
+    grab: Node,
+    menu: Menu,
+    setup: Setup,
+    info: InfoPage,
+    fonts: Fonts,
+    page: Page,
+    page_fade: [Tween; 3],
+    /// Sheet position 0 (closed) .. 1 (open).
+    pos: Tween,
+    open: bool,
+    dragging: Option<f32>,
+    last_touch: u32,
+    hotspot: Option<HotspotInfo>,
+}
+
+impl SystemCenter {
+    pub fn new(parent: &mut Node, fonts: &Fonts) -> SystemCenter {
+        let mut sheet = Node::container(parent, 0, 0, W, H);
+        sheet.set_bg(color::BG, 1.0);
+        sheet.set_translate(0.0, -(H as f32));
+        sheet.set_hidden(true);
+
+        // ---- menu
+        let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        let lh_small = fonts.small.line_height;
+        let tiles = px(84.0);
+        // Column: "PULL", 16, tiles, 18, two system lines (6 apart), centred.
+        let col = lh_small + px(16.0) + tiles + px(18.0) + 2 * lh_small + px(6.0);
+        let top = (H - col) / 2;
+        small_caps(&mut page, fonts, "PULL", top);
+        let tiles_top = top + lh_small + px(16.0);
+        let gap = px(14.0);
+        let x0 = (W - 2 * tiles - gap) / 2;
+        let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
+        let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
+        let lines_top = tiles_top + tiles + px(18.0);
+        let battery_icon = Icon::new(&mut page, IconKind::Battery);
+        let battery = Text::new(&mut page, fonts.small, color::MUTED);
+        let update_dot = Node::rect(&mut page, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
+        let update = Text::new(&mut page, fonts.small, color::MUTED);
+        let grab = Node::rect(&mut sheet, (W - px(26.0)) / 2, H - px(14.0) - px(3.0), px(26.0), px(3.0), px(2.0), color::HAIRLINE);
+        let menu = Menu {
+            page,
+            setup,
+            info,
+            battery_icon,
+            battery,
+            update_dot,
+            update,
+            update_rect: Rect { x: 0, y: 0, w: 0, h: 0 },
+            lines_top,
+        };
+
+        // ---- setup
+        let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        let top = px(20.0);
+        small_caps(&mut page, fonts, "WI-FI SETUP", top);
+        let qr_top = top + lh_small + px(12.0);
+        let qr_size = px(104.0);
+        let mut qr_box = Node::rect(&mut page, (W - qr_size) / 2, qr_top, qr_size, qr_size, px(10.0), color::TEXT);
+        let inner = qr_size - 2 * px(8.0);
+        let qr = VCanvas::new(&mut qr_box, px(8.0), px(8.0), inner as u32, inner as u32);
+        let mut join = Text::new(&mut page, fonts.body13, color::TEXT);
+        join.set_text("Join ");
+        let ssid = Text::new(&mut page, fonts.body13_medium, color::TEXT);
+        let status_dot = Node::rect(&mut page, 0, 0, px(6.0), px(6.0), px(6.0), color::CREMA);
+        let status = Text::new(&mut page, fonts.small, color::MUTED);
+        let countdown = Text::new(&mut page, fonts.small, color::MUTED);
+        let stop = Pill::new(&mut page, fonts, "Stop hotspot");
+        let setup = Setup {
+            page,
+            _qr_box: qr_box,
+            qr,
+            qr_text: String::new(),
+            qr_bottom: qr_top + qr_size,
+            join,
+            ssid,
+            status_dot,
+            status,
+            countdown,
+            stop,
+            stop_rect: Rect { x: 0, y: 0, w: 0, h: 0 },
+            ends_at: 0,
+            phone: false,
+            status_since: 0,
+        };
+
+        // ---- info
+        let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        let top = px(18.0);
+        small_caps(&mut page, fonts, "INFO", top);
+        let rows_top = top + lh_small + px(6.0);
+        let mut back = Pill::new(&mut page, fonts, "Back");
+        let (bw, bh) = back.size();
+        let back_rect = Rect { x: (W - bw) / 2, y: H - px(14.0) - bh, w: bw, h: bh };
+        back.node.set_pos(back_rect.x, back_rect.y);
+        let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect };
+
+        let mut sc = SystemCenter {
+            sheet,
+            grab,
+            menu,
+            setup,
+            info,
+            fonts: *fonts,
+            page: Page::Menu,
+            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0)],
+            pos: Tween::hold(0.0),
+            open: false,
+            dragging: None,
+            last_touch: 0,
+            hotspot: None,
+        };
+        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![] });
+        sc
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open || self.dragging.is_some()
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    /// 0 (closed) .. 1 (open), for the screen behind it.
+    pub fn progress(&self, now: u32) -> f32 {
+        self.dragging.unwrap_or_else(|| self.pos.at(now)).clamp(0.0, 1.0)
+    }
+
+    /// A pull is in progress: `p` = how far down (0..1).
+    pub fn drag(&mut self, now: u32, p: f32) {
+        self.last_touch = now;
+        if !self.open {
+            self.show_page(now, Page::Menu, true);
+        }
+        self.dragging = Some(p.clamp(0.0, 1.0));
+    }
+
+    /// The pull ended; `dy` in display px. Returns the event to send, if any.
+    pub fn release(&mut self, now: u32, dy: i32) -> Option<UiEvent> {
+        let from = self.dragging.take().unwrap_or_else(|| self.pos.at(now));
+        let was_open = self.open;
+        self.open = if was_open { dy > -SNAP_PX } else { dy > SNAP_PX };
+        let to = if self.open { 1.0 } else { 0.0 };
+        self.pos = Tween::new(now, SHEET_MS, from, to, Ease::Out);
+        self.last_touch = now;
+        match (was_open, self.open) {
+            (false, true) => Some(UiEvent::SystemCenterOpened),
+            (true, false) => Some(UiEvent::SystemCenterClosed),
+            _ => None,
+        }
+    }
+
+    /// Close at once (a shot started).
+    pub fn close_now(&mut self, now: u32) -> Option<UiEvent> {
+        let was = self.open;
+        self.open = false;
+        self.dragging = None;
+        self.pos = Tween::new(now, 0, 0.0, 0.0, Ease::Out);
+        was.then_some(UiEvent::SystemCenterClosed)
+    }
+
+    fn show_page(&mut self, now: u32, p: Page, instant: bool) {
+        self.page = p;
+        let dur = if instant { 0 } else { PAGE_MS };
+        for (i, page) in [Page::Menu, Page::Setup, Page::Info].into_iter().enumerate() {
+            let target = if page == p { 1.0 } else { 0.0 };
+            self.page_fade[i] = self.page_fade[i].retarget(now, target, dur, Ease::Ease);
+        }
+    }
+
+    /// A tap at (x, y) while open. Returns the event for the logic, if any.
+    pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
+        self.last_touch = now;
+        match self.page {
+            Page::Menu if self.menu.setup.rect.contains(x, y) => {
+                self.show_page(now, Page::Setup, false);
+                Some(UiEvent::TileTapped(Tile::Setup))
+            }
+            Page::Menu if self.menu.info.rect.contains(x, y) => {
+                self.show_page(now, Page::Info, false);
+                Some(UiEvent::TileTapped(Tile::Info))
+            }
+            Page::Menu if self.menu.update_rect.w > 0 && self.menu.update_rect.contains(x, y) => Some(UiEvent::InstallUpdateTapped),
+            Page::Setup if self.setup.stop_rect.contains(x, y) => {
+                self.show_page(now, Page::Menu, false);
+                Some(UiEvent::StopHotspotTapped)
+            }
+            Page::Info if self.info.back_rect.contains(x, y) => {
+                self.show_page(now, Page::Menu, false);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn set_info(&mut self, info: &SystemInfo) {
+        let m = &mut self.menu;
+        let lh = self.fonts.small.line_height;
+        // Battery line: icon only when low.
+        let txt = match (info.battery_percent, info.battery_low) {
+            (Some(p), true) => format!("Battery {p}%, charge soon"),
+            (Some(p), false) => format!("Battery {p}%"),
+            (None, _) => "Battery".into(),
+        };
+        m.battery.set_text(&txt);
+        let low = info.battery_low;
+        let (iw, gap) = if low { (m.battery_icon.w, px(6.0)) } else { (0, 0) };
+        let x = (W - iw - gap - m.battery.width()) / 2;
+        m.battery_icon.node().set_hidden(!low);
+        let bh = m.battery_icon.h;
+        m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
+        m.battery.node().set_pos(x + iw + gap, m.lines_top);
+        // Update line: green dot + "0.3.2 ready · Install now".
+        let y = m.lines_top + lh + px(6.0);
+        match &info.update_ready {
+            Some(v) => {
+                m.update.set_text(&format!("{v} ready \u{b7} Install now"));
+                let (dw, gap) = (px(6.0), px(6.0));
+                let x = (W - dw - gap - m.update.width()) / 2;
+                m.update_dot.set_hidden(false);
+                m.update_dot.set_pos(x, y + (lh - dw) / 2);
+                m.update.node().set_hidden(false);
+                m.update.node().set_pos(x + dw + gap, y);
+                m.update_rect = Rect { x: x - px(8.0), y: y - px(6.0), w: dw + gap + m.update.width() + px(16.0), h: lh + px(12.0) };
+            }
+            None => {
+                m.update_dot.set_hidden(true);
+                m.update.node().set_hidden(true);
+                m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 };
+            }
+        }
+        self.set_rows(info);
+    }
+
+    fn set_rows(&mut self, info: &SystemInfo) {
+        let fonts = self.fonts;
+        let page = &mut self.info;
+        while page.rows.len() < info.rows.len() {
+            let label = Text::new(&mut page.page, fonts.small, color::MUTED);
+            let value = Text::new(&mut page.page, fonts.small, color::TEXT);
+            let dot = Node::rect(&mut page.page, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
+            let line = Node::rect(&mut page.page, 0, 0, px(196.0), 1, 0, ROW_LINE);
+            page.rows.push(InfoRowView { label, value, dot, line });
+        }
+        let lh = fonts.small.line_height;
+        let row_h = lh + 2 * px(4.0) + 1;
+        let (w, x0) = (px(196.0), (W - px(196.0)) / 2);
+        for (i, rv) in page.rows.iter_mut().enumerate() {
+            let Some(r) = info.rows.get(i) else {
+                for n in [rv.label.node(), rv.value.node()] {
+                    n.set_hidden(true);
+                }
+                rv.dot.set_hidden(true);
+                rv.line.set_hidden(true);
+                continue;
+            };
+            let y = page.rows_top + i as i32 * row_h;
+            rv.label.set_text(&r.label);
+            rv.label.node().set_hidden(false);
+            rv.label.node().set_pos(x0, y + px(4.0));
+            rv.value.set_text(&r.value);
+            let vw = rv.value.width();
+            rv.value.node().set_hidden(false);
+            rv.value.node().set_pos(x0 + w - vw, y + px(4.0));
+            match r.ok {
+                Some(ok) => {
+                    let d = px(6.0);
+                    rv.dot.set_hidden(false);
+                    rv.dot.set_bg(if ok { color::GREEN } else { color::AMBER }, 1.0);
+                    rv.dot.set_pos(x0 + w - vw - px(5.0) - d, y + px(4.0) + (lh - d) / 2);
+                }
+                None => rv.dot.set_hidden(true),
+            }
+            rv.line.set_hidden(false);
+            rv.line.set_pos(x0, y + row_h - 1);
+        }
+    }
+
+    pub fn set_hotspot(&mut self, now: u32, h: Option<HotspotInfo>) {
+        match &h {
+            Some(info) => {
+                let s = &mut self.setup;
+                let qr_text = format!("WIFI:T:WPA;S:{};P:{};;", info.ssid, info.password);
+                if qr_text != s.qr_text {
+                    draw_qr(&mut s.qr, &qr_text);
+                    s.qr_text = qr_text;
+                }
+                s.ssid.set_text(&info.ssid);
+                let (jw, sw) = (s.join.width(), s.ssid.width());
+                let x = (W - jw - sw) / 2;
+                let join_top = s.qr_bottom + px(10.0);
+                s.join.node().set_pos(x, join_top);
+                s.ssid.node().set_pos(x + jw, join_top);
+                if info.phone_connected != s.phone || s.status_since == 0 {
+                    s.status_since = now.max(1);
+                }
+                s.phone = info.phone_connected;
+                s.ends_at = now + info.ends_in_s * 1000;
+                let (txt, c) = if s.phone { ("Phone connected, form open", color::GREEN) } else { ("Waiting for your phone", color::MUTED) };
+                s.status.set_text(txt);
+                s.status.set_color(c);
+                s.status_dot.set_bg(if s.phone { color::GREEN } else { color::CREMA }, 1.0);
+                let dw = px(6.0);
+                let lh = s.status.font.line_height;
+                let stop_y = s.join.font.line_height + join_top + px(3.0);
+                let x = (W - dw - px(5.0) - s.status.width()) / 2;
+                s.status_dot.set_pos(x, stop_y + (lh - dw) / 2);
+                s.status.node().set_pos(x + dw + px(5.0), stop_y);
+            }
+            None => {
+                if self.page == Page::Setup {
+                    self.show_page(now, Page::Menu, false);
+                }
+            }
+        }
+        self.hotspot = h;
+    }
+
+    /// Advance animations. Returns `SystemCenterClosed` when it closed on its own.
+    pub fn update(&mut self, now: u32) -> Option<UiEvent> {
+        let p = self.progress(now);
+        self.sheet.set_hidden(p <= 0.0);
+        self.sheet.set_translate(0.0, (p - 1.0) * H as f32);
+        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page].into_iter().enumerate() {
+            let o = self.page_fade[i].at(now);
+            page.set_hidden(o <= 0.0);
+            page.set_opa(o);
+        }
+        self.grab.set_hidden(self.page != Page::Menu);
+        // Setup page: countdown and status line.
+        if self.hotspot.is_some() {
+            let s = &mut self.setup;
+            let left = s.ends_at.saturating_sub(now) / 1000;
+            s.countdown.set_text(&format!("{}:{:02}", left / 60, left % 60));
+            let (cw, (pw, ph)) = (s.countdown.width(), s.stop.size());
+            let gap = px(10.0);
+            let x = (W - cw - gap - pw) / 2;
+            let y = H - px(16.0) - ph;
+            let lh = s.countdown.font.line_height;
+            s.countdown.node().set_pos(x, y + (ph - lh) / 2);
+            s.stop.node.set_pos(x + cw + gap, y);
+            s.stop_rect = Rect { x: x + cw + gap, y, w: pw, h: ph };
+            let dot = if s.phone { 1.0 } else { breathe(1600, s.status_since, now) };
+            s.status_dot.set_opa(dot);
+        }
+        // 30 s without a touch closes it (not while the hotspot page is up).
+        if self.open && self.dragging.is_none() && self.page != Page::Setup && now >= self.last_touch + IDLE_CLOSE_MS {
+            return self.release(now, -2 * SNAP_PX);
+        }
+        None
+    }
+}
+
+/// Draw `text` as a QR code (medium error correction), whole-pixel modules,
+/// centred in the canvas on the light box.
+fn draw_qr(cv: &mut VCanvas, text: &str) {
+    let Ok(qr) = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium) else { return };
+    let n = qr.size();
+    let size = cv.width() as i32;
+    let m = (size / n).max(1);
+    let off = ((size - m * n) / 2) as f32;
+    cv.clear();
+    for y in 0..n {
+        for x in 0..n {
+            if qr.get_module(x, y) {
+                let (px0, py0) = (off + (x * m) as f32, off + (y * m) as f32);
+                let r = [Pt::new(px0, py0), Pt::new(px0 + m as f32, py0), Pt::new(px0 + m as f32, py0 + m as f32), Pt::new(px0, py0 + m as f32)];
+                cv.fill(&r, color::BG, 1.0);
+            }
+        }
+    }
+    cv.commit();
+}

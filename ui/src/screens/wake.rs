@@ -3,7 +3,7 @@
 
 use pull_core::ui::BottomLine as Line;
 
-use super::common::{BottomLine, Rise};
+use super::common::{BottomLine, IconKind, Rise};
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text};
@@ -48,14 +48,14 @@ impl WakeScreen {
     }
 
     fn set_line(&mut self, line: Option<Line>) {
-        let text = match &line {
-            Some(Line::LowBattery { percent }) => format!("{percent}%, charge soon"),
-            Some(Line::Updated { version }) => format!("Updated to {version}"),
-            Some(Line::PoweringOff) => "Powering off".to_owned(),
-            None => String::new(),
+        let (icon, text) = match &line {
+            Some(Line::LowBattery { percent }) => (Some(IconKind::Battery), format!("{percent}%, charge soon")),
+            Some(Line::Updated { version }) => (Some(IconKind::Check), format!("Updated to {version}")),
+            Some(Line::PoweringOff) => (None, "Powering off".to_owned()),
+            None => (None, String::new()),
         };
         self.has_line = line.is_some();
-        self.line.set(&mut self.root, None, &text);
+        self.line.set(&mut self.root, icon, &text);
     }
 
     pub fn wake(&mut self, now: u32, line: Option<Line>) {
@@ -88,6 +88,7 @@ impl WakeScreen {
                 Rise::new(t0 + 1000, 800).apply(self.word.node(), now);
                 let r = Rise::new(t0 + 1500, 600);
                 r.apply(self.line.text.node(), now);
+                self.line.apply_rise(&r, now);
                 if self.has_line { 3600 } else { 2800 }
             }
             Mode::Sleep => {

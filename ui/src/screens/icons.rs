@@ -1,0 +1,151 @@
+//! Small line icons from the prototype's inline SVGs, drawn with the
+//! rasterizer into a canvas. Each is created once and kept (LVGL holds a
+//! pointer to its pixels).
+
+use crate::lvx::{Node, VCanvas};
+use crate::path::{Affine, Path, Pt};
+use crate::theme::{color, paths, pxf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IconKind {
+    /// Breathing crema drop, 10 x 12.
+    Drop,
+    /// Mini paddle, 16 x 16, rotates (see [`Icon::draw_mini`]).
+    MiniPaddle,
+    /// Low battery (amber level), 18 x 10.
+    Battery,
+    /// Green check, 14 x 14 ("Updated to x.y.z").
+    Check,
+    /// Setup tile, 24 x 24.
+    Wifi,
+    /// Info tile, 24 x 24.
+    Info,
+    /// Status row problem icons (amber).
+    ProblemStopper,
+    ProblemScale,
+    ProblemServer,
+}
+
+struct Shape {
+    d: &'static str,
+    stroke: Option<(u32, f32)>,
+    fill: Option<u32>,
+}
+
+const fn stroke(d: &'static str, c: u32, w: f32) -> Shape {
+    Shape { d, stroke: Some((c, w)), fill: None }
+}
+const fn fill(d: &'static str, c: u32) -> Shape {
+    Shape { d, stroke: None, fill: Some(c) }
+}
+
+/// Mini paddle wedge (prototype `MINI`), 24 x 24 viewBox, pivot (12, 5).
+const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
+
+/// (viewBox w, h), (size w, h in prototype px), shapes.
+fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
+    use color::*;
+    match kind {
+        IconKind::Drop => ((64.0, 72.0), (10.0, 12.0), vec![stroke(paths::DROP, CREMA, 7.0)]),
+        IconKind::MiniPaddle => ((24.0, 24.0), (16.0, 16.0), vec![]),
+        IconKind::Battery => ((18.0, 10.0), (18.0, 10.0), vec![
+            stroke("M2.75 .75 H13.25 A2 2 0 0 1 15.25 2.75 V7.25 A2 2 0 0 1 13.25 9.25 H2.75 A2 2 0 0 1 .75 7.25 V2.75 A2 2 0 0 1 2.75 .75 Z", MUTED, 1.5),
+            fill("M16.8 3.2 H17.2 A.6 .6 0 0 1 17.8 3.8 V6.2 A.6 .6 0 0 1 17.2 6.8 H16.8 A.6 .6 0 0 1 16.2 6.2 V3.8 A.6 .6 0 0 1 16.8 3.2 Z", MUTED),
+            fill("M3.3 2.5 H3.9 A.8 .8 0 0 1 4.7 3.3 V6.7 A.8 .8 0 0 1 3.9 7.5 H3.3 A.8 .8 0 0 1 2.5 6.7 V3.3 A.8 .8 0 0 1 3.3 2.5 Z", AMBER),
+        ]),
+        IconKind::Check => ((16.0, 16.0), (14.0, 14.0), vec![stroke(paths::CHECK, GREEN, 1.5)]),
+        IconKind::Wifi => ((24.0, 24.0), (24.0, 24.0), vec![
+            stroke("M4 9.5 A11.5 11.5 0 0 1 20 9.5", TEXT, 1.5),
+            stroke("M7 12.8 A7.2 7.2 0 0 1 17 12.8", TEXT, 1.5),
+            stroke("M10 16 A3 3 0 0 1 14 16", TEXT, 1.5),
+            fill("M12 18.2 A.8 .8 0 1 1 12 19.8 A.8 .8 0 1 1 12 18.2 Z", TEXT),
+        ]),
+        IconKind::Info => ((24.0, 24.0), (24.0, 24.0), vec![
+            stroke("M12 3.5 A8.5 8.5 0 1 1 12 20.5 A8.5 8.5 0 1 1 12 3.5 Z", TEXT, 1.5),
+            stroke("M12 11 V16.5", TEXT, 1.5),
+            fill("M12 7 A.8 .8 0 1 1 12 8.6 A.8 .8 0 1 1 12 7 Z", TEXT),
+        ]),
+        IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![
+            stroke("M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z", AMBER, 2.2),
+        ]),
+        IconKind::ProblemScale => ((32.0, 24.0), (16.0, 12.0), vec![
+            stroke("M6.5 5 H25.5 A4.5 4.5 0 0 1 30 9.5 V15.5 A4.5 4.5 0 0 1 25.5 20 H6.5 A4.5 4.5 0 0 1 2 15.5 V9.5 A4.5 4.5 0 0 1 6.5 5 Z", AMBER, 2.4),
+            stroke("M10 12.5 L22 12.5", AMBER, 2.4),
+        ]),
+        IconKind::ProblemServer => ((32.0, 24.0), (16.0, 12.0), vec![
+            stroke("M9 20 h15 a6 6 0 0 0 0-12 a8 8 0 0 0-15.3 2.2 A5 5 0 0 0 9 20 Z", AMBER, 2.3),
+            stroke("M6 3 L27 22", AMBER, 2.3),
+        ]),
+    }
+}
+
+pub struct Icon {
+    canvas: VCanvas,
+    pub kind: IconKind,
+    /// Size in display px (without the margin).
+    pub w: i32,
+    pub h: i32,
+    /// Canvas border around the icon (strokes and the swinging paddle).
+    pub margin: i32,
+    scale: f32,
+}
+
+impl Icon {
+    pub fn new(parent: &mut Node, kind: IconKind) -> Icon {
+        let ((vw, _vh), (sw, sh), _) = spec(kind);
+        let (w, h) = (pxf(sw).round() as i32, pxf(sh).round() as i32);
+        let margin = if kind == IconKind::MiniPaddle { pxf(4.0).round() as i32 } else { 2 };
+        let canvas = VCanvas::new(parent, 0, 0, (w + 2 * margin) as u32, (h + 2 * margin) as u32);
+        let mut icon = Icon { canvas, kind, w, h, margin, scale: w as f32 / vw };
+        if kind == IconKind::MiniPaddle {
+            icon.draw_mini(35.0, color::TEXT);
+        } else {
+            icon.draw();
+        }
+        icon
+    }
+
+    fn to_px(&self) -> Affine {
+        Affine::translate(self.margin as f32, self.margin as f32).then(&Affine::scale(self.scale))
+    }
+
+    fn draw(&mut self) {
+        let m = self.to_px();
+        self.canvas.clear();
+        for sh in spec(self.kind).2 {
+            let p = Path::parse(sh.d).transformed(&m);
+            if let Some(c) = sh.fill {
+                for sp in &p.subpaths {
+                    self.canvas.fill(&sp.pts, c, 1.0);
+                }
+            }
+            if let Some((c, w)) = sh.stroke {
+                let pieces: Vec<Vec<Pt>> = p.subpaths.iter().map(|s| s.pts.clone()).collect();
+                self.canvas.stroke(&pieces, w * self.scale, c, 1.0);
+            }
+        }
+        self.canvas.commit();
+    }
+
+    /// Mini paddle at `deg` (35 = brew, -35 = released) in colour `c`.
+    pub fn draw_mini(&mut self, deg: f32, c: u32) {
+        let m = self.to_px();
+        let s = self.scale;
+        let lever = m.then(&Affine::rotate_about(deg, Pt::new(12.0, 5.0)));
+        let wedge = Path::parse(MINI_WEDGE).transformed(&lever).subpaths[0].pts.clone();
+        self.canvas.clear();
+        self.canvas.stroke(&[wedge], 1.5 * s, c, 1.0);
+        self.canvas.circle(m.apply(Pt::new(12.0, 5.0)), 1.4 * s, color::BG, c, 1.2 * s);
+        self.canvas.commit();
+    }
+
+    pub fn node(&mut self) -> &mut Node {
+        self.canvas.node()
+    }
+
+    /// Place the icon's box (not the canvas) at (x, y).
+    pub fn place(&mut self, x: i32, y: i32) {
+        let m = self.margin;
+        self.canvas.node().set_pos(x - m, y - m);
+    }
+}

@@ -48,12 +48,14 @@ pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, mut flush: imp
 }
 
 /// Start the UI thread (LVGL lives only there). Returns the command sender and
-/// the event receiver. `make_flush` runs on the UI thread and builds the flush
-/// function (so it may own non-`Send` panel handles).
-pub fn spawn<M, F>(cfg: DisplayConfig, stack: usize, make_flush: M) -> (Sender<UiCommand>, Receiver<UiEvent>)
+/// the event receiver. `make_io` runs on the UI thread and builds the flush
+/// function and the touch reader (so they may own non-`Send` driver handles).
+/// The touch reader returns `Some((x, y))` while a finger is down.
+pub fn spawn<M, F, T>(cfg: DisplayConfig, stack: usize, make_io: M) -> (Sender<UiCommand>, Receiver<UiEvent>)
 where
-    M: FnOnce() -> F + Send + 'static,
+    M: FnOnce() -> (F, T) + Send + 'static,
     F: FnMut(Rect, &[u16]) + 'static,
+    T: FnMut() -> Option<(i32, i32)> + 'static,
 {
     let (cmd_tx, cmd_rx) = channel();
     let (ev_tx, ev_rx) = channel();
@@ -63,9 +65,10 @@ where
         .spawn(move || {
             let t0 = std::time::Instant::now();
             let now = move || t0.elapsed().as_millis() as u32;
-            init(cfg, now, make_flush());
+            let (flush, touch) = make_io();
+            init(cfg, now, flush);
             let ui = Ui::new(Renderer::Vector);
-            crate::run(ui, cmd_rx, ev_tx, now);
+            crate::run(ui, cmd_rx, ev_tx, now, touch);
         })
         .expect("spawn ui thread");
     (cmd_tx, ev_rx)

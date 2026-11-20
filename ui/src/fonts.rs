@@ -19,6 +19,8 @@ pub struct Fonts {
     pub body: Font,
     /// 13 -> 20 px, done-screen details.
     pub body13: Font,
+    /// 13 -> 20 px medium ("Join PULL-setup").
+    pub body13_medium: Font,
     /// 11 -> 17 px, small caps labels.
     pub small: Font,
     /// 14 -> 21 px, logo word "PULL".
@@ -33,6 +35,7 @@ impl Fonts {
             name: ttf(MEDIUM, px(font::NAME)),
             body: ttf(REGULAR, px(font::BODY)),
             body13: ttf(REGULAR, px(font::BODY13)),
+            body13_medium: ttf(MEDIUM, px(font::BODY13)),
             small: ttf(REGULAR, px(font::SMALL_CAPS)),
             logo: ttf(REGULAR, px(font::LOGO)),
         }

@@ -55,8 +55,12 @@ All timing comes from `ui/src/motion.rs`, a CSS-exact `cubic-bezier` solver. LVG
 ## Deviations from the prototype
 
 - **Screen size.** The spec says the prototype screen is 240 x 292 inside a 6 px bezel. In the HTML, `#dev` is 240 x 292 including the bezel (`box-sizing: border-box`), so the real prototype screen is 228 x 280. I followed the spec, scaling 240 x 292 by 1.53. In the prototype the paddle (`left: 75`, 90 wide) is 6 px right of centre; on the board it is centred. Content sits about 5 px lower than in the prototype for the same reason.
-- **Typeface.** Inter instead of the system font. It is the nearest open font to SF, and the tabular digits are frozen into the file.
+- **Typeface.** Inter instead of the system font. It is the nearest open font to SF. The digits 0-9 point at Inter's tabular glyphs (`zero.tf` ...) in the font file, because LVGL's TTF renderer applies no OpenType features. Only the digits: Inter's `tnum` also widens space, hyphen, period and comma, which the prototype applies to number elements only.
 - **Line heights.** Line heights come from Inter's metrics, which match CSS `line-height: normal` for Inter. Big numbers emulate `line-height: 1`.
+
+## Also built (beyond the three trial effects)
+
+Status row problem icons with their announce animation, the sync toast, wake and sleep line icons (battery, check), the system center (pull-down sheet with the screen behind scaling to 0.94 and dimming, menu with Setup and Info tiles, battery and update lines, Wi-Fi setup page with QR code, phone status and countdown, read-only Info page) and touch gestures (`ui/src/gesture.rs`: carousel drag with rubber band and spring back, pull-down and push-up with the 70 px snap, taps). The `system-center`, `status-row` and `carousel-drag` trial scenarios run the real `pull_core::hub::Hub` together with the view and scripted touches.
 
 ## Next steps (with the board)
 

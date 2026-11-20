@@ -2,10 +2,10 @@
 //! prototype's keyframe animations (rise, breathe), number + unit pairs and
 //! the bottom hint line.
 
-use crate::lvx::{ascent, Font, Node, VCanvas, Text};
+use crate::lvx::{ascent, Font, Node, Text};
 use crate::motion::{Ease, Tween};
-use crate::path::{Affine, Path, Pt};
-use crate::theme::{color, paths, px, pxf, W};
+use crate::path::Pt;
+use crate::theme::{color, px, pxf, W};
 
 /// Baseline of text with CSS `line-height: 1` in a box starting at `top`
 /// (`font_px` = CSS font-size in display px).
@@ -97,67 +97,7 @@ impl NumberUnit {
     }
 }
 
-/// Small icons drawn with the rasterizer, scaled from their SVG viewBox.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum IconKind {
-    /// Breathing crema drop, 10 x 12 (viewBox 64 x 72, stroke 7).
-    Drop,
-    /// Mini paddle, 16 x 16 (viewBox 24 x 24), rotates around (12, 5).
-    MiniPaddle,
-}
-
-/// Mini paddle wedge and pivot (prototype `MINI`).
-const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
-
-pub struct Icon {
-    canvas: VCanvas,
-    kind: IconKind,
-    pub w: i32,
-    pub h: i32,
-    /// Extra canvas border (the mini paddle swings outside its box).
-    margin: i32,
-}
-
-impl Icon {
-    pub fn new(parent: &mut Node, kind: IconKind) -> Icon {
-        let (w, h, margin) = match kind {
-            IconKind::Drop => (px(10.0), px(12.0), 1),
-            IconKind::MiniPaddle => (px(16.0), px(16.0), px(4.0)),
-        };
-        let canvas = VCanvas::new(parent, 0, 0, (w + 2 * margin) as u32, (h + 2 * margin) as u32);
-        let mut icon = Icon { canvas, kind, w, h, margin };
-        match kind {
-            IconKind::Drop => icon.draw_drop(),
-            IconKind::MiniPaddle => icon.draw_mini(35.0, color::TEXT),
-        }
-        icon
-    }
-
-    fn draw_drop(&mut self) {
-        self.canvas.clear();
-        let s = self.w as f32 / 64.0;
-        let m = Affine::translate(self.margin as f32, self.margin as f32).then(&Affine::scale(s));
-        let drop = Path::parse(paths::DROP).transformed(&m);
-        self.canvas.stroke(&[drop.subpaths[0].pts.clone()], 7.0 * s, color::CREMA, 1.0);
-        self.canvas.commit();
-    }
-
-    /// Mini paddle at `deg` (35 = brew, -35 = released) in `c`.
-    pub fn draw_mini(&mut self, deg: f32, c: u32) {
-        let s = self.w as f32 / 24.0;
-        let m = Affine::translate(self.margin as f32, self.margin as f32).then(&Affine::scale(s));
-        let lever = m.then(&Affine::rotate_about(deg, Pt::new(12.0, 5.0)));
-        let wedge = Path::parse(MINI_WEDGE).transformed(&lever).subpaths[0].pts.clone();
-        self.canvas.clear();
-        self.canvas.stroke(&[wedge], 1.5 * s, c, 1.0);
-        self.canvas.circle(m.apply(Pt::new(12.0, 5.0)), 1.4 * s, color::BG, c, 1.2 * s);
-        self.canvas.commit();
-    }
-
-    pub fn node(&mut self) -> &mut Node {
-        self.canvas.node()
-    }
-}
+pub use super::icons::{Icon, IconKind};
 
 /// The bottom line (prototype `.bl`): optional icon + text, centred, 22 px
 /// from the bottom, 12 px muted text, 6 px gap. Each icon kind is created
@@ -202,13 +142,13 @@ impl BottomLine {
     fn layout(&mut self) {
         let lh = self.text.font.line_height;
         let shown = self.shown;
-        let (iw, ih, margin) = self.icons.iter().find(|i| Some(i.kind) == shown).map_or((0, 0, 0), |i| (i.w, i.h, i.margin));
+        let (iw, ih) = self.icons.iter().find(|i| Some(i.kind) == shown).map_or((0, 0), |i| (i.w, i.h));
         let gap = if shown.is_some() { px(6.0) } else { 0 };
         let box_h = lh.max(ih);
         let top = self.bottom - box_h;
         let x0 = (W - (iw + gap + self.text.width())) / 2;
         if let Some(i) = self.icons.iter_mut().find(|i| Some(i.kind) == shown) {
-            i.node().set_pos(x0 - margin, top + (box_h - ih) / 2 - margin);
+            i.place(x0, top + (box_h - ih) / 2);
         }
         self.text.node().set_pos(x0 + iw + gap, top + (box_h - lh) / 2);
     }
@@ -217,6 +157,15 @@ impl BottomLine {
         self.text.node().set_opa(o);
         for i in &mut self.icons {
             i.node().set_opa(o);
+        }
+    }
+
+    /// Apply a rise-in to the shown icon (the text gets it separately).
+    pub fn apply_rise(&mut self, r: &Rise, now: u32) {
+        if let Some(k) = self.shown {
+            if let Some(i) = self.icons.iter_mut().find(|i| i.kind == k) {
+                r.apply(i.node(), now);
+            }
         }
     }
 
@@ -236,7 +185,36 @@ pub struct Slide {
     pub start: u32,
     /// +1: content moves left (swipe left, `Direction::Next`).
     pub dir: f32,
+    /// Where the content was when the slide started (after a drag).
+    pub from_dx: f32,
+    pub from_opa: f32,
 }
+
+/// Rubber band past the ends (0.25x) and the drag fade (prototype `mv`).
+pub fn drag_offset(dx: f32, at_end: bool) -> (f32, f32) {
+    let d = if at_end { dx * 0.25 } else { dx };
+    (d, 1.0 - (dx.abs() / 220.0).min(0.45))
+}
+
+/// Spring back after a drag that did not swipe: transform .45s overshoot, opacity .3s.
+#[derive(Debug, Clone, Copy)]
+pub struct Spring {
+    dx: Tween,
+    opa: Tween,
+}
+
+impl Spring {
+    pub fn new(now: u32, from_dx: f32, from_opa: f32) -> Spring {
+        Spring { dx: Tween::new(now, 450, from_dx, 0.0, Ease::Overshoot), opa: Tween::new(now, 300, from_opa, 1.0, Ease::Ease) }
+    }
+    /// (dx, opa, finished)
+    pub fn at(&self, now: u32) -> (f32, f32, bool) {
+        (self.dx.at(now), self.opa.at(now), now >= self.dx.end_ms())
+    }
+}
+
+/// Minimum horizontal drag for a swipe (prototype: 40 px).
+pub const SWIPE_MIN: f32 = 40.0;
 
 pub const SLIDE_OUT_MS: u32 = 180;
 pub const SLIDE_IN_MS: u32 = 340;
@@ -248,7 +226,9 @@ impl Slide {
         let t = now.saturating_sub(self.start);
         if t < SLIDE_OUT_MS {
             let p = t as f32 / SLIDE_OUT_MS as f32;
-            (-self.dir * SLIDE_PX * Ease::EaseIn.apply(p), 1.0 - Ease::Ease.apply(p), false, false)
+            let to = -self.dir * SLIDE_PX;
+            let dx = self.from_dx + (to - self.from_dx) * Ease::EaseIn.apply(p);
+            (dx, self.from_opa * (1.0 - Ease::Ease.apply(p)), false, false)
         } else {
             let p = ((t - SLIDE_OUT_MS) as f32 / SLIDE_IN_MS as f32).min(1.0);
             (self.dir * SLIDE_PX * (1.0 - Ease::Out.apply(p)), Ease::Ease.apply(p), true, p >= 1.0)

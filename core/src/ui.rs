@@ -84,6 +84,35 @@ pub enum BottomLine {
     PoweringOff,
 }
 
+/// One row of the read-only Info page ("Server", "pull.local").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InfoRow {
+    pub label: String,
+    pub value: String,
+    /// Green (ok) or amber (problem) dot before the value; `None` = no dot.
+    pub ok: Option<bool>,
+}
+
+/// Content of the system center (menu lines and the Info page).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemInfo {
+    pub battery_percent: Option<u8>,
+    pub battery_low: bool,
+    /// A downloaded update waiting to be installed ("0.3.2 ready · Install now").
+    pub update_ready: Option<String>,
+    pub rows: Vec<InfoRow>,
+}
+
+/// The Wi-Fi setup hotspot (Setup page).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HotspotInfo {
+    pub ssid: String,
+    pub password: String,
+    pub phone_connected: bool,
+    /// Seconds until the hotspot stops on its own.
+    pub ends_in_s: u32,
+}
+
 /// Logic -> view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCommand {
@@ -109,6 +138,12 @@ pub enum UiCommand {
     ShotYield { yield_dg: u16 },
     /// Sleep animation (logo undraws), optional bottom line.
     Sleep { line: Option<BottomLine> },
+    /// System center content (sent when it opens and when it changes).
+    SystemInfo(SystemInfo),
+    /// Hotspot state for the Setup page; `None` when it stopped.
+    Hotspot(Option<HotspotInfo>),
+    /// Queued shots were uploaded: "3 shots synced".
+    SyncToast { count: u32 },
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -119,6 +154,7 @@ pub enum UiEvent {
     SystemCenterOpened,
     SystemCenterClosed,
     TileTapped(Tile),
+    /// "Install now" on the update line of the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
     /// The done-screen countdown ran out (the logic decides to sleep).

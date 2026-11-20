@@ -141,10 +141,14 @@ impl Tween {
 
     /// Value at absolute time `now_ms`. Before the start: `from`, after: `to`.
     pub fn at(&self, now_ms: u32) -> f32 {
+        // A zero-length tween is an instant change: the target from its start on.
+        if self.dur_ms == 0 {
+            return if now_ms >= self.start_ms { self.to } else { self.from };
+        }
         if now_ms <= self.start_ms {
             return self.from;
         }
-        if self.dur_ms == 0 || now_ms >= self.start_ms + self.dur_ms {
+        if now_ms >= self.start_ms + self.dur_ms {
             return self.to;
         }
         let p = (now_ms - self.start_ms) as f32 / self.dur_ms as f32;
@@ -197,6 +201,15 @@ mod tests {
         assert_eq!(t.at(0), 0.0);
         assert_eq!(t.at(200), 5.0);
         assert_eq!(t.at(1000), 10.0);
+    }
+
+    #[test]
+    fn instant_change_applies_at_its_start() {
+        let t = Tween::new(100, 0, 0.0, 1.0, Ease::Ease);
+        assert_eq!(t.at(99), 0.0);
+        assert_eq!(t.at(100), 1.0);
+        let r = Tween::hold(4.0).retarget(500, 6.0, 0, Ease::Ease);
+        assert_eq!(r.at(500), 6.0);
     }
 
     #[test]

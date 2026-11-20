@@ -275,6 +275,9 @@ impl VCanvas {
     pub fn node(&mut self) -> &mut Node {
         &mut self.node
     }
+    pub fn width(&self) -> u32 {
+        self.raster.w as u32
+    }
     pub fn clear(&mut self) {
         self.raster.clear();
     }

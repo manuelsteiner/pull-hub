@@ -40,6 +40,11 @@ impl Sim {
         }
     }
 
+    /// UI commands without the system center refreshes that follow many changes.
+    fn screen_ui(&self) -> Vec<UiCommand> {
+        self.ui().into_iter().filter(|c| !matches!(c, UiCommand::SystemInfo(_))).collect()
+    }
+
     fn ui(&self) -> Vec<UiCommand> {
         self.log.iter().filter_map(|(_, a)| if let Action::Ui(c) = a { Some(c.clone()) } else { None }).collect()
     }
@@ -89,7 +94,7 @@ fn beans() -> Vec<Bean> {
 #[test]
 fn wake_shows_ready_with_the_phone_pick_and_sets_the_goal() {
     let s = Sim::ready();
-    let ui = s.ui();
+    let ui = s.screen_ui();
     assert!(ui.contains(&UiCommand::Wake { line: None }));
     match ui.last().unwrap() {
         UiCommand::Ready { bean, pos, problems } => {
@@ -152,14 +157,14 @@ fn a_flush_is_not_logged_and_returns_to_ready() {
     assert!(s.ui().contains(&UiCommand::Flush));
     assert!(!s.actions().iter().any(|a| matches!(a, Action::SaveShot(_))));
     s.run(start + 4_100 + 1_600, false);
-    assert!(matches!(s.ui().last(), Some(UiCommand::Ready { .. })));
+    assert!(matches!(s.screen_ui().last(), Some(UiCommand::Ready { .. })));
 }
 
 #[test]
 fn no_scale_means_timing_only_and_a_paddle_stop() {
     let mut s = Sim::ready();
     s.send(Input::Links(Links { stopper: true, scale: false, server: true }));
-    assert!(matches!(s.ui().last(), Some(UiCommand::Problems(p)) if p.scale_missing));
+    assert!(matches!(s.screen_ui().last(), Some(UiCommand::Problems(p)) if p.scale_missing));
     s.clear();
     let start = s.t;
     s.run(start + 25_000, true);
@@ -252,7 +257,7 @@ fn the_pulled_bean_becomes_the_default() {
     s.t += 60_000;
     s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(60), updated_to: None });
     s.send(Input::Ui(UiEvent::WakeFinished));
-    match s.ui().last().unwrap() {
+    match s.screen_ui().last().unwrap() {
         UiCommand::Ready { bean, .. } => {
             assert_eq!(bean.name, "Kigeyo");
             assert_eq!(bean.tag, "PULLED TODAY");
@@ -279,7 +284,9 @@ fn reed_beats_everything_but_off() {
     let start = s.t;
     s.run(start + 200, true);
     assert_eq!(s.actions(), vec![Action::StopHotspot]);
-    assert!(matches!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::Warm, .. }));
+    // The Setup page closes, then the shot clock starts.
+    assert_eq!(s.ui()[0], UiCommand::Hotspot(None));
+    assert!(matches!(s.ui()[1], UiCommand::ShotStart { mode: ShotMode::Warm, .. }));
 
     // Off (after a PWR long press) ignores the reed switch.
     let mut s = Sim::ready();
@@ -343,4 +350,107 @@ fn wake_line_prefers_low_battery_over_update() {
     let mut s = Sim::new();
     s.send(Input::Boot { cause: WakeCause::BootButton, battery_percent: Some(80), updated_to: Some("0.3.2".into()) });
     assert_eq!(s.ui(), vec![UiCommand::Wake { line: Some(BottomLine::Updated { version: "0.3.2".into() }) }]);
+}
+
+mod system_center {
+    use super::*;
+    use pull_core::hub::{HotspotEvent, SystemStatus};
+    use pull_core::ui::{HotspotInfo, InfoRow, Tile};
+
+    fn status() -> SystemStatus {
+        SystemStatus {
+            firmware: "0.3.1".into(),
+            update_ready: Some("0.3.2".into()),
+            wifi: Some(("HomeNet".into(), -61)),
+            address: Some("192.168.1.47".into()),
+            server_host: "pull.local".into(),
+            // 05:41 UTC on the same day (NOW_UNIX is 08:00 UTC).
+            server_error: Some(("timeout".into(), NOW_UNIX - 8 * 3600 + 5 * 3600 + 41 * 60)),
+            queued_shots: 2,
+        }
+    }
+
+    fn info(s: &Sim) -> pull_core::ui::SystemInfo {
+        s.ui().into_iter().rev().find_map(|c| if let UiCommand::SystemInfo(i) = c { Some(i) } else { None }).expect("SystemInfo")
+    }
+
+    #[test]
+    fn opening_sends_the_info_rows() {
+        let mut s = Sim::ready();
+        s.send(Input::WallClock { unix: NOW_UNIX, tz_offset_s: 3600 });
+        s.send(Input::Status(status()));
+        s.send(Input::Server(false));
+        s.send(Input::Battery(64));
+        s.clear();
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        let i = info(&s);
+        assert_eq!(i.update_ready.as_deref(), Some("0.3.2"));
+        assert_eq!((i.battery_percent, i.battery_low), (Some(64), false));
+        let row = |l: &str| i.rows.iter().find(|r| r.label == l).cloned().unwrap();
+        assert_eq!(row("Firmware").value, "0.3.1, 0.3.2 ready");
+        assert_eq!(row("Wi-Fi").value, "HomeNet, \u{2212}61 dBm");
+        // 05:41 UTC is 06:41 at UTC+1.
+        assert_eq!(row("Server"), InfoRow { label: "Server".into(), value: "timeout at 06:41".into(), ok: Some(false) });
+        assert_eq!(row("Stopper").ok, Some(true));
+        assert_eq!(row("Queued shots").value, "2");
+        assert_eq!(row("Address").value, "192.168.1.47");
+        // While open, changes are pushed again.
+        s.clear();
+        s.send(Input::Server(true));
+        let i = info(&s);
+        assert_eq!(i.rows.iter().find(|r| r.label == "Server").unwrap().value, "pull.local");
+    }
+
+    #[test]
+    fn install_now_plays_the_sleep_animation_then_installs() {
+        let mut s = Sim::ready();
+        s.send(Input::Status(status()));
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        s.clear();
+        s.send(Input::Ui(UiEvent::InstallUpdateTapped));
+        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: None }]);
+        s.send(Input::Ui(UiEvent::SleepFinished));
+        assert_eq!(s.actions(), vec![Action::InstallUpdate]);
+    }
+
+    #[test]
+    fn install_now_without_an_update_does_nothing() {
+        let mut s = Sim::ready();
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        s.clear();
+        s.send(Input::Ui(UiEvent::InstallUpdateTapped));
+        assert!(s.log.is_empty());
+    }
+
+    #[test]
+    fn hotspot_flow() {
+        let mut s = Sim::ready();
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        s.clear();
+        s.send(Input::Ui(UiEvent::TileTapped(Tile::Setup)));
+        assert_eq!(s.actions(), vec![Action::StartHotspot]);
+        s.t += 1_000;
+        s.send(Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }));
+        let hs = |s: &Sim| s.ui().into_iter().rev().find_map(|c| if let UiCommand::Hotspot(h) = c { Some(h) } else { None }).unwrap();
+        assert_eq!(hs(&s), Some(HotspotInfo { ssid: "PULL-setup".into(), password: "k7m2x9qa".into(), phone_connected: false, ends_in_s: 299 }));
+        s.send(Input::Hotspot(HotspotEvent::Phone(true)));
+        assert!(hs(&s).unwrap().phone_connected);
+        s.clear();
+        s.send(Input::Hotspot(HotspotEvent::Saved));
+        assert_eq!(hs(&s), None);
+        assert_eq!(s.actions(), vec![Action::StopHotspot]);
+    }
+
+    #[test]
+    fn sync_toast_only_on_the_ready_screen() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Synced(3));
+        assert_eq!(s.ui(), vec![UiCommand::SyncToast { count: 3 }]);
+        let t = s.t;
+        s.run(t + 1_000, true); // shot running
+        s.clear();
+        s.send(Input::Synced(2));
+        assert!(s.ui().is_empty());
+    }
 }

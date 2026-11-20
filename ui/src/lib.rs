@@ -6,6 +6,7 @@
 //! LVGL is used from one thread only: the one that owns [`Ui`].
 
 pub mod fonts;
+pub mod gesture;
 pub mod lvx;
 pub mod motion;
 pub mod path;
@@ -19,11 +20,21 @@ use std::time::Duration;
 
 use lv_bevy_ecs::functions::{lv_timer_handler, NextTimerPeriod};
 pub use pull_core::ui::{UiCommand, UiEvent};
+use pull_core::ui::{CarouselPos, Direction};
 
 use fonts::Fonts;
+use gesture::{Gestures, Touch};
 use lvx::Node;
 use motion::{Ease, Tween};
-use screens::{done::DoneScreen, flush::FlushScreen, logo::Renderer, ready::ReadyScreen, shot::ShotScreen, wake::WakeScreen};
+use screens::{
+    done::DoneScreen,
+    flush::FlushScreen,
+    logo::Renderer,
+    ready::ReadyScreen,
+    shot::ShotScreen,
+    system::{Page, SystemCenter, PULL_ZONE_PX},
+    wake::WakeScreen,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -39,6 +50,17 @@ const SCREENS: [Screen; 5] = [Screen::Wake, Screen::Ready, Screen::Shot, Screen:
 /// Screen cross-fade (spec: 500 ms).
 const FADE_MS: u32 = 500;
 
+/// What the current touch controls (decided when the finger goes down).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TouchMode {
+    /// Pulling the system center down (or pushing it back up).
+    Sheet { was_open: bool },
+    /// Dragging the bean carousel (ready) or the bean name (done).
+    Carousel,
+    /// Taps on the open system center.
+    SheetTaps,
+}
+
 pub struct Ui {
     _root: Node,
     wake: WakeScreen,
@@ -46,9 +68,14 @@ pub struct Ui {
     shot: ShotScreen,
     flush: FlushScreen,
     done: DoneScreen,
+    system: SystemCenter,
     current: Screen,
     fades: [Tween; 5],
     events: Vec<UiEvent>,
+    gestures: Gestures,
+    touch_mode: Option<TouchMode>,
+    /// Carousel position (from `Ready`/`ShowBean`), for the rubber band on the done screen.
+    pos: CarouselPos,
 }
 
 impl Ui {
@@ -62,15 +89,22 @@ impl Ui {
             shot: ShotScreen::new(&mut root, &fonts),
             flush: FlushScreen::new(&mut root, &fonts),
             done: DoneScreen::new(&mut root, &fonts),
+            // Created last: drawn above every screen.
+            system: SystemCenter::new(&mut root, &fonts),
             _root: root,
             current: Screen::Black,
             fades: [Tween::hold(0.0); 5],
             events: Vec::new(),
+            gestures: Gestures::new(),
+            touch_mode: None,
+            pos: CarouselPos { index: 0, count: 1, anchor: 0 },
         };
         for s in SCREENS {
             let n = ui.node(s);
             n.set_opa(0.0);
             n.set_hidden(true);
+            // The system center scales the screen behind it around the centre.
+            n.set_pivot(theme::W / 2, theme::H / 2);
         }
         ui
     }
@@ -103,6 +137,13 @@ impl Ui {
         self.current
     }
 
+    fn close_system_center(&mut self, now: u32) {
+        if let Some(e) = self.system.close_now(now) {
+            self.events.push(e);
+        }
+        self.touch_mode = None;
+    }
+
     pub fn handle(&mut self, now: u32, cmd: UiCommand) {
         match cmd {
             UiCommand::Wake { line } => {
@@ -110,20 +151,32 @@ impl Ui {
                 self.switch(now, Screen::Wake, true);
             }
             UiCommand::Sleep { line } => {
+                self.close_system_center(now);
                 self.wake.sleep(now, line);
                 self.switch(now, Screen::Wake, false);
             }
             UiCommand::Ready { bean, pos, problems } => {
+                let fresh_wake = self.current == Screen::Wake;
+                self.pos = pos;
                 self.ready.show(now, bean, pos, problems);
+                if fresh_wake {
+                    // Existing problems show their words once more on every wake.
+                    self.ready.status.announce_all(now);
+                }
                 self.switch(now, Screen::Ready, self.current == Screen::Black);
             }
-            UiCommand::ShowBean { bean, pos, dir } => match self.current {
-                // After a shot the swipe corrects the bean of the saved shot.
-                Screen::Done => self.done.go(now, &bean.name, dir),
-                _ => self.ready.go(now, bean, pos, dir),
-            },
-            UiCommand::Problems(p) => self.ready.set_problems(p),
+            UiCommand::ShowBean { bean, pos, dir } => {
+                self.pos = pos;
+                match self.current {
+                    // After a shot the swipe corrects the bean of the saved shot.
+                    Screen::Done => self.done.go(now, &bean.name, dir),
+                    _ => self.ready.go(now, bean, pos, dir),
+                }
+            }
+            UiCommand::Problems(p) => self.ready.set_problems(now, p),
             UiCommand::ShotStart { mode, target_g } => {
+                // Pulling the paddle closes the system center instantly.
+                self.close_system_center(now);
                 self.shot.start(now, mode, target_g);
                 self.switch(now, Screen::Shot, false);
             }
@@ -138,11 +191,85 @@ impl Ui {
                 self.done.show(now, tenths, yield_dg, &bean_name, saved);
                 self.switch(now, Screen::Done, false);
             }
+            UiCommand::SystemInfo(info) => self.system.set_info(&info),
+            UiCommand::Hotspot(h) => self.system.set_hotspot(now, h),
+            UiCommand::SyncToast { count } => self.ready.status.toast(now, count),
+        }
+    }
+
+    fn carousel_at_end(&self, dx: i32) -> bool {
+        (dx > 0 && self.pos.index == 0) || (dx < 0 && self.pos.index + 1 >= self.pos.count)
+    }
+
+    /// One touch sample: `Some((x, y))` while a finger is down, `None` after.
+    pub fn touch(&mut self, now: u32, sample: Option<(i32, i32)>) {
+        let Some(t) = self.gestures.sample(sample) else { return };
+        let h = theme::H as f32;
+        match t {
+            Touch::Down { y, .. } => {
+                self.touch_mode = if self.system.is_open() {
+                    Some(if self.system.page() == Page::Menu { TouchMode::Sheet { was_open: true } } else { TouchMode::SheetTaps })
+                } else if self.current == Screen::Ready && y < PULL_ZONE_PX {
+                    Some(TouchMode::Sheet { was_open: false })
+                } else if matches!(self.current, Screen::Ready | Screen::Done) {
+                    Some(TouchMode::Carousel)
+                } else {
+                    None
+                };
+            }
+            Touch::Drag { dx, dy } => match self.touch_mode {
+                Some(TouchMode::Sheet { was_open: false }) => self.system.drag(now, dy.max(0) as f32 / h),
+                Some(TouchMode::Sheet { was_open: true }) => self.system.drag(now, 1.0 + dy.min(0) as f32 / h),
+                Some(TouchMode::Carousel) if self.current == Screen::Ready => self.ready.drag(dx),
+                Some(TouchMode::Carousel) if self.current == Screen::Done => {
+                    let end = self.carousel_at_end(dx);
+                    self.done.drag(dx, end);
+                }
+                _ => {}
+            },
+            Touch::Release { dx, dy } => {
+                match self.touch_mode {
+                    Some(TouchMode::Sheet { .. }) => {
+                        if let Some(e) = self.system.release(now, dy) {
+                            self.events.push(e);
+                        }
+                    }
+                    Some(TouchMode::Carousel) => {
+                        let swipe = match self.current {
+                            Screen::Ready => self.ready.release(now, dx),
+                            Screen::Done => {
+                                let end = self.carousel_at_end(dx);
+                                self.done.release(now, dx, end)
+                            }
+                            _ => None,
+                        };
+                        match swipe {
+                            Some(Direction::Next) => self.events.push(UiEvent::SwipeLeft),
+                            Some(Direction::Prev) => self.events.push(UiEvent::SwipeRight),
+                            None => {}
+                        }
+                    }
+                    _ => {}
+                }
+                self.touch_mode = None;
+            }
+            Touch::Tap { x, y } => {
+                if self.system.is_open() {
+                    if let Some(e) = self.system.tap(now, x, y) {
+                        self.events.push(e);
+                    }
+                }
+                self.touch_mode = None;
+            }
         }
     }
 
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
+        if let Some(e) = self.system.update(now) {
+            self.events.push(e);
+        }
+        let sheet = self.system.progress(now);
         for (i, s) in SCREENS.into_iter().enumerate() {
             let o = self.fades[i].at(now);
             let visible = o > 0.0 || s == self.current;
@@ -150,7 +277,12 @@ impl Ui {
                 self.node(s).set_hidden(true);
                 continue;
             }
-            self.node(s).set_opa(o);
+            // Behind the system center: scale to .94 and dim (prototype `setSheet`).
+            let behind = s == self.current && sheet > 0.0;
+            let (scale, dim) = if behind { (1.0 - 0.06 * sheet, 1.0 - 0.8 * sheet) } else { (1.0, 1.0) };
+            let n = self.node(s);
+            n.set_opa(o * dim);
+            n.set_scale(scale);
             match s {
                 Screen::Wake => {
                     if self.wake.update(now) {
@@ -175,9 +307,15 @@ impl Ui {
     }
 }
 
-/// The UI thread's loop on the device: commands in, events out, LVGL ticks.
-/// `now` returns milliseconds (the same clock LVGL's tick callback uses).
-pub fn run(mut ui: Ui, rx: Receiver<UiCommand>, tx: Sender<UiEvent>, now: impl Fn() -> u32) {
+/// The UI thread's loop on the device: commands in, events out, touch in,
+/// LVGL ticks. `now` returns milliseconds (the clock LVGL's tick uses).
+pub fn run(
+    mut ui: Ui,
+    rx: Receiver<UiCommand>,
+    tx: Sender<UiEvent>,
+    now: impl Fn() -> u32,
+    mut touch: impl FnMut() -> Option<(i32, i32)>,
+) {
     loop {
         loop {
             match rx.try_recv() {
@@ -186,6 +324,7 @@ pub fn run(mut ui: Ui, rx: Receiver<UiCommand>, tx: Sender<UiEvent>, now: impl F
                 Err(TryRecvError::Disconnected) => return,
             }
         }
+        ui.touch(now(), touch());
         ui.update(now());
         for e in ui.take_events() {
             if tx.send(e).is_err() {

@@ -3,15 +3,21 @@
 //! the framebuffer is written as PNG into ui/trial-frames/<scenario>/.
 //!
 //!   cargo run -p pull-ui --example trial -- <scenario>
-//!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe, all
+//!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
+//!              system-center, status-row, carousel-drag (these run the real hub), all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::atomic::{AtomicU32, Ordering}};
 
 use lv_bevy_ecs::functions::lv_timer_handler;
+use pull_core::beans::{Bean, PhonePick};
+use pull_core::hub::{Action, HotspotEvent, Hub, HubConfig, Input, Links, SystemStatus, WakeCause};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand};
 use pull_ui::{lvx, platform, screens::logo::Renderer, theme, Ui};
 
 static NOW: AtomicU32 = AtomicU32::new(0);
+/// Each scenario starts where the previous one ended (time never goes backwards,
+/// as on the device); frame names use the time within the scenario.
+static BASE: AtomicU32 = AtomicU32::new(0);
 const W: usize = theme::W as usize;
 const H: usize = theme::H as usize;
 
@@ -53,13 +59,15 @@ fn play(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: V
     fs::create_dir_all(&out).unwrap();
     let mut script = script.into_iter().peekable();
     let mut frame = 0;
+    let base = BASE.load(Ordering::Relaxed);
     // Step in 10 ms so commands land on time; capture every 50 ms.
     for t in (0..=end).step_by(10) {
-        NOW.store(t, Ordering::Relaxed);
-        while let Some((_, cmd)) = script.next_if(|(at, _)| *at <= t) {
-            ui.handle(t, cmd);
+        let at = base + t;
+        NOW.store(at, Ordering::Relaxed);
+        while let Some((_, cmd)) = script.next_if(|(when, _)| *when <= t) {
+            ui.handle(at, cmd);
         }
-        ui.update(t);
+        ui.update(at);
         for e in ui.take_events() {
             println!("{name} {t:5} ms: event {e:?}");
         }
@@ -70,8 +78,132 @@ fn play(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: V
             frame += 1;
         }
     }
+    BASE.store(base + end + 1_000, Ordering::Relaxed);
     println!("{name}: {frame} frames -> {}", out.display());
 }
+
+/// A scripted step for the hub-driven scenarios.
+enum Step {
+    /// An input to the hub (as the firmware would send it).
+    Hub(Input),
+    /// A finger moving in a straight line from `a` to `b` over `ms`, then lifting.
+    Drag { a: (i32, i32), b: (i32, i32), ms: u32 },
+    Tap((i32, i32)),
+}
+
+/// A drag in progress: start time, from, to, duration.
+type Finger = (u32, (i32, i32), (i32, i32), u32);
+
+/// Play a scenario through the real hub and the view: hub actions become UI
+/// commands, UI events go back to the hub, touches feed `Ui::touch`.
+fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: Vec<(u32, Step)>) {
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-frames").join(name);
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(&out).unwrap();
+    let mut hub = Hub::new(HubConfig::default(), [5; 8]);
+    let mut script = script.into_iter().peekable();
+    let mut finger: Option<Finger> = None;
+    let mut pending: Vec<(u32, Input)> = Vec::new();
+    let mut frame = 0;
+    let base = BASE.load(Ordering::Relaxed);
+    let apply = |hub: &mut Hub, ui: &mut Ui, t: u32, input: Input, pending: &mut Vec<(u32, Input)>| {
+        for a in hub.handle((base + t) as u64, input) {
+            match a {
+                Action::Ui(c) => ui.handle(base + t, c),
+                // Stand-in firmware: the hotspot comes up 300 ms later.
+                Action::StartHotspot => pending.push((t + 300, Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }))),
+                other => println!("{name} {t:5} ms: firmware action {other:?}"),
+            }
+        }
+    };
+    for t in (0..=end).step_by(10) {
+        let abs = base + t;
+        NOW.store(abs, Ordering::Relaxed);
+        while let Some((_, step)) = script.next_if(|(at, _)| *at <= t) {
+            match step {
+                Step::Hub(i) => apply(&mut hub, ui, t, i, &mut pending),
+                Step::Drag { a, b, ms } => finger = Some((t, a, b, ms)),
+                Step::Tap(p) => {
+                    ui.touch(abs, Some(p));
+                    ui.touch(abs, None);
+                }
+            }
+        }
+        let due: Vec<Input> = pending.iter().filter(|(at, _)| *at <= t).map(|(_, i)| i.clone()).collect();
+        pending.retain(|(at, _)| *at > t);
+        for i in due {
+            apply(&mut hub, ui, t, i, &mut pending);
+        }
+        if let Some((t0, a, b, ms)) = finger {
+            if t <= t0 + ms {
+                let p = (t - t0) as f32 / ms.max(1) as f32;
+                let at = (a.0 + ((b.0 - a.0) as f32 * p) as i32, a.1 + ((b.1 - a.1) as f32 * p) as i32);
+                ui.touch(abs, Some(at));
+            } else {
+                ui.touch(abs, None);
+                finger = None;
+            }
+        }
+        apply(&mut hub, ui, t, Input::Tick, &mut pending);
+        ui.update(abs);
+        for e in ui.take_events() {
+            println!("{name} {t:5} ms: ui event {e:?}");
+            apply(&mut hub, ui, t, Input::Ui(e), &mut pending);
+        }
+        lv_timer_handler();
+        if t % 50 == 0 {
+            lvx::refresh_now();
+            write_png(&fb.borrow(), &out.join(format!("{frame:04}_{t:05}ms.png")));
+            frame += 1;
+        }
+    }
+    BASE.store(base + end + 1_000, Ordering::Relaxed);
+    println!("{name}: {frame} frames -> {}", out.display());
+}
+
+/// The hub's view of the prototype beans (Gatomboya picked on the phone).
+fn hub_beans() -> Input {
+    let now = 1_795_150_000i64;
+    let b = |id: &str, name: &str, origin: &str, g: u16, added: i64, pulled: Option<i64>| Bean {
+        id: id.into(),
+        name: name.into(),
+        origin: origin.into(),
+        target_g: g,
+        added_at: now - added * 86_400,
+        last_pulled_at: pulled.map(|d| now - d * 86_400),
+    };
+    Input::Beans {
+        beans: vec![
+            b("paraiso", "Finca El Paraíso", "Colombia, thermal shock", 38, 2, None),
+            b("hartume", "Hartume", "Ethiopia, natural", 40, 1, None),
+            b("gatomboya", "Gatomboya", "Kenya, washed", 36, 20, Some(5)),
+            b("santa", "Santa Bárbara", "Colombia, washed", 34, 25, Some(1)),
+            b("kigeyo", "Kigeyo", "Rwanda, washed", 38, 30, Some(3)),
+        ],
+        pick: Some(PhonePick { bean_id: "gatomboya".into(), at: now - 600 }),
+    }
+}
+
+fn hub_boot(links: Links) -> Vec<(u32, Step)> {
+    vec![
+        (0, Step::Hub(Input::WallClock { unix: 1_795_150_000, tz_offset_s: 3600 })),
+        (0, Step::Hub(Input::Links(links))),
+        (0, Step::Hub(hub_beans())),
+        (0, Step::Hub(Input::Battery(64))),
+        (0, Step::Hub(Input::Status(SystemStatus {
+            firmware: "0.3.1".into(),
+            update_ready: Some("0.3.2".into()),
+            wifi: Some(("HomeNet".into(), -61)),
+            address: Some("192.168.1.47".into()),
+            server_host: "pull.local".into(),
+            server_error: None,
+            queued_shots: 0,
+        }))),
+        (0, Step::Hub(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None })),
+    ]
+}
+
+const ALL_UP: Links = Links { stopper: true, scale: true, server: true };
 
 fn bean(tag: &str, name: &str, origin: &str, g: u16) -> BeanCard {
     BeanCard { tag: tag.into(), name: name.into(), origin: origin.into(), target_g: g }
@@ -141,6 +273,43 @@ fn main() {
             (3000, UiCommand::ShotYield { yield_dg: 362 }),
             (4000, UiCommand::ShowBean { bean: b[3].clone(), pos: pos(3), dir: Direction::Next }),
         ]);
+    }
+    if run("system-center") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            // Pull down from the top edge and let go past 70 px: opens.
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (5000, Step::Tap((233, 200))), // Info tile
+            (7000, Step::Tap((184, 415))), // Back
+            (8000, Step::Tap((135, 200))), // Setup tile
+            (10500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
+            (12500, Step::Tap((240, 412))), // Stop hotspot
+            // Push up to close.
+            (13500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
+        ]);
+        play_hub(&fb, &mut ui, "system-center", 14_800, s);
+    }
+    if run("status-row") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Hub(Input::StopperLink { connected: false, scale: false })),
+            (8500, Step::Hub(Input::Server(false))),
+            (13000, Step::Hub(Input::StopperLink { connected: true, scale: true })),
+            (14000, Step::Hub(Input::Server(true))),
+            (14100, Step::Hub(Input::Synced(3))),
+        ]);
+        play_hub(&fb, &mut ui, "status-row", 17_500, s);
+    }
+    if run("carousel-drag") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            // A short drag springs back; past the right end it rubber-bands.
+            (3200, Step::Drag { a: (200, 220), b: (150, 222), ms: 250 }),
+            (4200, Step::Drag { a: (200, 220), b: (60, 222), ms: 300 }), // swipe left -> Santa Bárbara
+            (5200, Step::Drag { a: (200, 220), b: (60, 222), ms: 300 }), // swipe left -> Kigeyo
+            (6200, Step::Drag { a: (200, 220), b: (80, 222), ms: 300 }), // at the end: rubber band
+        ]);
+        play_hub(&fb, &mut ui, "carousel-drag", 7_500, s);
     }
     if run("carousel") {
         play(&fb, &mut ui, "carousel", 2000, vec![

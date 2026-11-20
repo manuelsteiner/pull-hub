@@ -17,7 +17,7 @@
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
-use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand, UiEvent};
+use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, HotspotInfo, InfoRow, Problems, SaveState, ShotMode, ShotPhase, SystemInfo, UiCommand, UiEvent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HubConfig {
@@ -98,6 +98,33 @@ impl Links {
     }
 }
 
+/// Facts only the firmware knows, for the system center's Info page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SystemStatus {
+    pub firmware: String,
+    /// Downloaded and verified, waiting for "Install now" or the next sleep.
+    pub update_ready: Option<String>,
+    /// SSID and RSSI when connected.
+    pub wifi: Option<(String, i8)>,
+    pub address: Option<String>,
+    /// Backend host shown when it is reachable ("pull.local").
+    pub server_host: String,
+    /// Last server error and when it happened (Unix seconds).
+    pub server_error: Option<(String, Unix)>,
+    pub queued_shots: usize,
+}
+
+/// Setup hotspot events from the firmware.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HotspotEvent {
+    /// The access point is up.
+    Up { ssid: String, password: String },
+    /// A phone joined or left.
+    Phone(bool),
+    /// The phone saved new Wi-Fi settings: the hotspot can stop.
+    Saved,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     /// Started (from deep sleep or power-on).
@@ -121,6 +148,11 @@ pub enum Input {
     /// Measured latch time loaded from NVS at boot.
     LatchMs(u32),
     Battery(u8),
+    /// Firmware facts for the Info page (send when they change).
+    Status(SystemStatus),
+    Hotspot(HotspotEvent),
+    /// Queued shots were uploaded after the server came back.
+    Synced(u32),
     Ui(UiEvent),
     PowerLongPress,
 }
@@ -140,6 +172,8 @@ pub enum Action {
     StoreLatchMs(u32),
     StartHotspot,
     StopHotspot,
+    /// Install the downloaded update (after the sleep animation).
+    InstallUpdate,
     DeepSleep,
     PowerOff,
 }
@@ -165,11 +199,18 @@ enum State {
     Shot(Shot),
     Flush { until: Ms },
     Done { id: ShotId },
-    /// Sleep animation running; then deep sleep or power off.
-    Sleeping { power_off: bool },
+    /// Sleep animation running; then deep sleep, power off or update.
+    Sleeping { after: AfterSleep },
     /// Deep sleep requested; nothing happens until the next boot.
     Asleep,
     Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterSleep {
+    DeepSleep,
+    PowerOff,
+    InstallUpdate,
 }
 
 pub struct Hub {
@@ -189,6 +230,9 @@ pub struct Hub {
     last_activity: Ms,
     system_center_open: bool,
     hotspot_until: Option<Ms>,
+    /// SSID, password and phone state once the access point is up.
+    hotspot: Option<(String, String, bool)>,
+    status: SystemStatus,
     rng: u64,
     /// Time of the input being handled.
     now: Ms,
@@ -215,6 +259,8 @@ impl Hub {
             last_activity: 0,
             system_center_open: false,
             hotspot_until: None,
+            hotspot: None,
+            status: SystemStatus::default(),
             rng: u64::from_le_bytes(seed) | 1,
             now: 0,
             last_shot: None,
@@ -265,12 +311,29 @@ impl Hub {
                 self.rebuild(now, &mut out);
             }
             Input::LatchMs(ms) => self.latch_ms = ms,
-            Input::Battery(p) => self.battery = Some(p),
+            Input::Battery(p) => {
+                if self.battery != Some(p) {
+                    self.battery = Some(p);
+                    self.push_system_info(&mut out);
+                }
+            }
+            Input::Status(st) => {
+                if st != self.status {
+                    self.status = st;
+                    self.push_system_info(&mut out);
+                }
+            }
+            Input::Hotspot(ev) => self.hotspot_event(now, ev, &mut out),
+            Input::Synced(n) => {
+                if n > 0 && self.state == State::Ready {
+                    out.push(Action::Ui(UiCommand::SyncToast { count: n }));
+                }
+            }
             Input::Ui(e) => self.ui_event(now, e, &mut out),
             Input::PowerLongPress => {
                 if !matches!(self.state, State::Off | State::Asleep) {
                     self.stop_hotspot(&mut out);
-                    self.state = State::Sleeping { power_off: true };
+                    self.state = State::Sleeping { after: AfterSleep::PowerOff };
                     out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
                 }
             }
@@ -304,6 +367,80 @@ impl Hub {
             if l.problems() != old {
                 out.push(Action::Ui(UiCommand::Problems(l.problems())));
             }
+            self.push_system_info(out);
+        }
+    }
+
+    /// Keep the view's system center filled, so it shows current lines while
+    /// it is being pulled down (before `SystemCenterOpened`).
+    fn push_system_info(&self, out: &mut Vec<Action>) {
+        if matches!(self.state, State::Ready) {
+            out.push(Action::Ui(UiCommand::SystemInfo(self.system_info())));
+        }
+    }
+
+    fn hotspot_event(&mut self, now: Ms, ev: HotspotEvent, out: &mut Vec<Action>) {
+        let Some(until) = self.hotspot_until else { return };
+        match ev {
+            HotspotEvent::Up { ssid, password } => self.hotspot = Some((ssid, password, false)),
+            HotspotEvent::Phone(c) => {
+                if let Some(h) = &mut self.hotspot {
+                    h.2 = c;
+                }
+            }
+            HotspotEvent::Saved => {
+                self.stop_hotspot(out);
+                return;
+            }
+        }
+        if let Some((ssid, password, phone)) = &self.hotspot {
+            let ends_in_s = (until.saturating_sub(now) / 1000) as u32;
+            let info = HotspotInfo { ssid: ssid.clone(), password: password.clone(), phone_connected: *phone, ends_in_s };
+            out.push(Action::Ui(UiCommand::Hotspot(Some(info))));
+        }
+    }
+
+    /// The system center's lines and Info rows (prototype `t-info`).
+    pub fn system_info(&self) -> SystemInfo {
+        let st = &self.status;
+        let (_, tz) = self.today();
+        let hhmm = |t: Unix| {
+            let m = (t + tz).rem_euclid(86_400) / 60;
+            format!("{:02}:{:02}", m / 60, m % 60)
+        };
+        let row = |label: &str, value: String, ok: Option<bool>| InfoRow { label: label.into(), value, ok };
+        let firmware = match &st.update_ready {
+            Some(v) => format!("{}, {} ready", st.firmware, v),
+            None => st.firmware.clone(),
+        };
+        let wifi = match &st.wifi {
+            Some((ssid, rssi)) => format!("{ssid}, \u{2212}{} dBm", rssi.unsigned_abs()),
+            None => "not connected".into(),
+        };
+        let server = if self.links.server {
+            row("Server", st.server_host.clone(), Some(true))
+        } else {
+            let v = match &st.server_error {
+                Some((e, t)) => format!("{e} at {}", hhmm(*t)),
+                None => "not reachable".into(),
+            };
+            row("Server", v, Some(false))
+        };
+        let battery = self.battery.map_or_else(|| "unknown".into(), |p| format!("{p}%"));
+        SystemInfo {
+            battery_percent: self.battery,
+            battery_low: self.low_battery().is_some(),
+            update_ready: st.update_ready.clone(),
+            rows: vec![
+                row("Firmware", firmware, None),
+                row("Wi-Fi", wifi, None),
+                server,
+                row("Stopper", if self.links.stopper { "telemetry on".into() } else { "not found".into() }, Some(self.links.stopper)),
+                row("Scale", if self.links.scale { "connected".into() } else { "not found".into() }, Some(self.links.scale)),
+                row("Battery", battery, None),
+                row("Queued shots", st.queued_shots.to_string(), None),
+                row("Address", st.address.clone().unwrap_or_else(|| "none".into()), None),
+            ],
         }
     }
 
@@ -423,7 +560,7 @@ impl Hub {
                 }
                 let idle = now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() {
-                    self.state = State::Sleeping { power_off: false };
+                    self.state = State::Sleeping { after: AfterSleep::DeepSleep };
                     let line = self.low_battery().map(|p| BottomLine::LowBattery { percent: p });
                     out.push(Action::Ui(UiCommand::Sleep { line }));
                 }
@@ -452,9 +589,15 @@ impl Hub {
         self.last_activity = now;
         match (&self.state, e) {
             (State::Wake, UiEvent::WakeFinished) => self.enter_ready(now, out),
-            (&State::Sleeping { power_off }, UiEvent::SleepFinished) => {
-                out.push(if power_off { Action::PowerOff } else { Action::DeepSleep });
-                self.state = if power_off { State::Off } else { State::Asleep };
+            (&State::Sleeping { after }, UiEvent::SleepFinished) => {
+                let (action, state) = match after {
+                    AfterSleep::DeepSleep => (Action::DeepSleep, State::Asleep),
+                    AfterSleep::PowerOff => (Action::PowerOff, State::Off),
+                    // The firmware reboots into the new image.
+                    AfterSleep::InstallUpdate => (Action::InstallUpdate, State::Asleep),
+                };
+                out.push(action);
+                self.state = state;
             }
             (State::Done { .. }, UiEvent::CountdownFinished) => {
                 self.state = State::Asleep;
@@ -474,7 +617,16 @@ impl Hub {
                     out.push(Action::SetShotBean { id, bean_id });
                 }
             }
-            (State::Ready, UiEvent::SystemCenterOpened) => self.system_center_open = true,
+            (State::Ready, UiEvent::SystemCenterOpened) => {
+                self.system_center_open = true;
+                out.push(Action::Ui(UiCommand::SystemInfo(self.system_info())));
+            }
+            (State::Ready, UiEvent::InstallUpdateTapped) if self.status.update_ready.is_some() => {
+                self.system_center_open = false;
+                self.stop_hotspot(out);
+                self.state = State::Sleeping { after: AfterSleep::InstallUpdate };
+                out.push(Action::Ui(UiCommand::Sleep { line: None }));
+            }
             (_, UiEvent::SystemCenterClosed) => self.system_center_open = false,
             (State::Ready, UiEvent::TileTapped(crate::ui::Tile::Setup)) => {
                 self.hotspot_until = Some(now + self.cfg.hotspot_ms);
@@ -497,6 +649,7 @@ impl Hub {
             out.push(Action::SetStopperGoal(g.min(255) as u8));
         }
         out.push(Action::Ui(UiCommand::Ready { bean, pos, problems: self.links.problems() }));
+        self.push_system_info(out);
     }
 
     /// New beans from the server: keep the selection when it still exists.
@@ -571,6 +724,8 @@ impl Hub {
 
     fn stop_hotspot(&mut self, out: &mut Vec<Action>) {
         if self.hotspot_until.take().is_some() {
+            self.hotspot = None;
+            out.push(Action::Ui(UiCommand::Hotspot(None)));
             out.push(Action::StopHotspot);
         }
     }

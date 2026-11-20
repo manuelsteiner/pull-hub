@@ -2,7 +2,8 @@
 
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems};
 
-use super::common::{breathe, BottomLine, NumberUnit, Slide, SLIDE_OUT_MS};
+use super::common::{breathe, drag_offset, BottomLine, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
+use super::status::StatusRow;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text};
 use crate::motion::{Ease, Tween};
@@ -21,8 +22,7 @@ struct Dot {
 }
 
 struct Transition {
-    start: u32,
-    dir: f32,
+    slide: Slide,
     pending: Option<(BeanCard, CarouselPos)>,
 }
 
@@ -46,6 +46,12 @@ pub struct ReadyScreen {
     trans: Option<Transition>,
     hint_since: u32,
     auto_stop: bool,
+    pub status: StatusRow,
+    /// Live drag offset (prototype px) and the spring back after it.
+    drag: Option<f32>,
+    spring: Option<Spring>,
+    /// Where the content was left by the last drag (start of the next slide).
+    rest: (f32, f32),
 }
 
 /// Prototype normal line height for a font (display px -> prototype px).
@@ -74,6 +80,7 @@ impl ReadyScreen {
 
         let weight = NumberUnit::new(&mut root, fonts.big, px(56.0), fonts.unit, "g", W / 2, px(weight_top));
         let hint = BottomLine::new(&mut root, fonts.body);
+        let status = StatusRow::new(&mut root, fonts);
         ReadyScreen {
             root,
             grab,
@@ -93,22 +100,30 @@ impl ReadyScreen {
             trans: None,
             hint_since: 0,
             auto_stop: true,
+            status,
+            drag: None,
+            spring: None,
+            rest: (0.0, 1.0),
         }
     }
 
     /// Show a bean without animation (entering the ready screen).
     pub fn show(&mut self, now: u32, bean: BeanCard, pos: CarouselPos, problems: Problems) {
         self.trans = None;
+        self.drag = None;
+        self.spring = None;
+        self.rest = (0.0, 1.0);
         self.grams = Tween::hold(bean.target_g as f32);
         self.fill(&bean);
         self.bean = Some(bean);
         self.set_dots(now, pos, false);
-        self.set_problems(problems);
+        self.set_problems(now, problems);
         self.hint_since = now;
         self.place(0.0, 1.0);
     }
 
-    pub fn set_problems(&mut self, p: Problems) {
+    pub fn set_problems(&mut self, now: u32, p: Problems) {
+        self.status.set(now, p);
         self.auto_stop = p.auto_stop();
         let hint = if self.auto_stop { "Move the paddle left to start" } else { "No auto-stop: stop with the paddle" };
         self.hint.set(&mut self.root, None, hint);
@@ -121,7 +136,10 @@ impl ReadyScreen {
             Direction::Next => 1.0,
             Direction::Prev => -1.0,
         };
-        self.trans = Some(Transition { start: now, dir: d, pending: Some((bean, pos)) });
+        let (from_dx, from_opa) = self.rest;
+        self.drag = None;
+        self.spring = None;
+        self.trans = Some(Transition { slide: Slide { start: now, dir: d, from_dx, from_opa }, pending: Some((bean, pos)) });
     }
 
     fn fill(&mut self, b: &BeanCard) {
@@ -168,6 +186,31 @@ impl ReadyScreen {
         }
     }
 
+    fn at_end(&self, dx: f32) -> bool {
+        (dx > 0.0 && self.pos.index == 0) || (dx < 0.0 && self.pos.index + 1 >= self.pos.count)
+    }
+
+    /// The finger moved the carousel by `dx` display px.
+    pub fn drag(&mut self, dx: i32) {
+        if self.trans.is_none() {
+            self.spring = None;
+            self.drag = Some(dx as f32 / crate::theme::SCALE);
+        }
+    }
+
+    /// The finger lifted. Returns the swipe direction if it was one (the
+    /// logic answers with `ShowBean`), otherwise springs back.
+    pub fn release(&mut self, now: u32, dx: i32) -> Option<Direction> {
+        let d = self.drag.take()?;
+        let dxp = dx as f32 / crate::theme::SCALE;
+        if dxp.abs() > SWIPE_MIN && !self.at_end(dxp) {
+            return Some(if dxp < 0.0 { Direction::Next } else { Direction::Prev });
+        }
+        let (from, o) = drag_offset(d, self.at_end(d));
+        self.spring = Some(Spring::new(now, from, o));
+        None
+    }
+
     /// Place the sliding texts: `dx` in prototype px for the name (tag and
     /// origin move at 0.55x), `opa` for all three.
     fn place(&mut self, dx: f32, opa: f32) {
@@ -185,11 +228,10 @@ impl ReadyScreen {
 
     pub fn update(&mut self, now: u32) {
         if let Some(tr) = &mut self.trans {
-            let slide = Slide { start: tr.start, dir: tr.dir };
-            let (dx, o, swapped, finished) = slide.at(now);
+            let (dx, o, swapped, finished) = tr.slide.at(now);
             if swapped {
                 if let Some((bean, pos)) = tr.pending.take() {
-                    let at = tr.start + SLIDE_OUT_MS;
+                    let at = tr.slide.start + SLIDE_OUT_MS;
                     self.fill(&bean);
                     let from = self.grams.at(at);
                     self.grams = Tween::new(at, COUNT_MS, from, bean.target_g as f32, Ease::OutCubic);
@@ -200,10 +242,23 @@ impl ReadyScreen {
             self.place(dx, o);
             if finished {
                 self.trans = None;
+                self.rest = (0.0, 1.0);
+            }
+        } else if let Some(dx) = self.drag {
+            let (d, o) = drag_offset(dx, self.at_end(dx));
+            self.rest = (d, o);
+            self.place(d, o);
+        } else if let Some(sp) = self.spring {
+            let (d, o, done) = sp.at(now);
+            self.place(d, o);
+            if done {
+                self.spring = None;
+                self.rest = (0.0, 1.0);
             }
         } else {
-            self.place(0.0, 1.0);
+            self.place(self.rest.0, self.rest.1);
         }
+        self.status.update(now);
         self.weight.set(&format!("{}", self.grams.at(now).round() as i32));
         self.layout_dots(now);
         self.hint.set_opa(breathe(2600, self.hint_since, now));

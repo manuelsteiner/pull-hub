@@ -15,8 +15,10 @@ use pull_ui::platform::{self, DisplayConfig, Rect};
 pub fn start() -> (Sender<UiCommand>, Receiver<UiEvent>) {
     let cfg = DisplayConfig { buffer_lines: 448 / 10, swap_bytes: true };
     platform::spawn(cfg, 32 * 1024, || {
-        |_area: Rect, _pixels: &[u16]| {
+        let flush = |_area: Rect, _pixels: &[u16]| {
             // TODO(board): esp_lcd_panel_draw_bitmap(panel, x, y, x + w, y + h, pixels)
-        }
+        };
+        let touch = || None;
+        (flush, touch)
     })
 }

@@ -2,7 +2,7 @@
 
 use pull_core::ui::{Direction, SaveState};
 
-use super::common::{centre, NumberUnit, Rise, Slide};
+use super::common::{centre, drag_offset, NumberUnit, Rise, Slide, Spring, SWIPE_MIN};
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, VCanvas, Text};
@@ -42,6 +42,9 @@ pub struct DoneScreen {
     prefix: Text,
     name: Text,
     slide: Option<(Slide, String)>,
+    drag: Option<(f32, bool)>,
+    spring: Option<Spring>,
+    rest: (f32, f32),
     yield_dg: Option<u16>,
     saved_row: Node,
     check: Check,
@@ -88,6 +91,9 @@ impl DoneScreen {
             prefix,
             name,
             slide: None,
+            drag: None,
+            spring: None,
+            rest: (0.0, 1.0),
             yield_dg: None,
             saved_row,
             check,
@@ -140,9 +146,32 @@ impl DoneScreen {
     /// countdown starts again (prototype `dc` with `onGo: countdown()`).
     pub fn go(&mut self, now: u32, bean: &str, dir: Direction) {
         let d = if dir == Direction::Next { 1.0 } else { -1.0 };
-        self.slide = Some((Slide { start: now, dir: d }, bean.to_owned()));
+        let (from_dx, from_opa) = self.rest;
+        self.drag = None;
+        self.spring = None;
+        self.slide = Some((Slide { start: now, dir: d, from_dx, from_opa }, bean.to_owned()));
         self.countdown = now;
         self.finished = false;
+    }
+
+    /// The finger moved the bean name by `dx` display px; `at_end` = no bean that way.
+    pub fn drag(&mut self, dx: i32, at_end: bool) {
+        if self.slide.is_none() {
+            self.spring = None;
+            self.drag = Some((dx as f32 / crate::theme::SCALE, at_end));
+        }
+    }
+
+    /// The finger lifted: a swipe direction, or spring back.
+    pub fn release(&mut self, now: u32, dx: i32, at_end: bool) -> Option<Direction> {
+        let (d, end) = self.drag.take()?;
+        let dxp = dx as f32 / crate::theme::SCALE;
+        if dxp.abs() > SWIPE_MIN && !at_end {
+            return Some(if dxp < 0.0 { Direction::Next } else { Direction::Prev });
+        }
+        let (from, o) = drag_offset(d, end);
+        self.spring = Some(Spring::new(now, from, o));
+        None
     }
 
     fn layout(&mut self) {
@@ -189,6 +218,20 @@ impl DoneScreen {
             self.name.node().set_opa(opa);
             if finished {
                 self.slide = None;
+                self.rest = (0.0, 1.0);
+            }
+        } else if let Some((dx, end)) = self.drag {
+            let (d, o) = drag_offset(dx, end);
+            self.rest = (d, o);
+            self.name.node().set_translate(pxf(d), 0.0);
+            self.name.node().set_opa(o);
+        } else if let Some(sp) = self.spring {
+            let (d, o, done) = sp.at(now);
+            self.name.node().set_translate(pxf(d), 0.0);
+            self.name.node().set_opa(o);
+            if done {
+                self.spring = None;
+                self.rest = (0.0, 1.0);
             }
         }
         Rise::new(t0 + 750, 600).apply(&mut self.saved_row, now);

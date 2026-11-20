@@ -1,0 +1,43 @@
+# ShotStopper simulator
+
+A BLE peripheral that behaves like a ShotStopper running the telemetry fork of
+AcaiaArduinoBLE (`FORK.md` there): name `shotStopper`, service `0x0FFE`,
+FF11 goal weight (read/write), FF12 status, FF13 time, FF14 yield and FF15
+link (read + notify), all in ArduinoBLE's 128-bit form
+`00000000-0000-0000-0000-00000000ffxx`. It plays the shots in
+`scenarios.txt`, the same file `core/tests/stopper_scenarios.rs` plays through
+the hub's protocol logic.
+
+It runs in `pull-dev` and uses the NUC's adapter through the host's system bus
+(the `host-dbus` device mounts `/run/dbus/system_bus_socket` at
+`/run/host-dbus/system_bus_socket`). No host D-Bus policy change is needed:
+BlueZ's default policy lets anyone register a GATT application and an
+advertisement. The simulator authenticates without a uid (the container's uid
+is mapped on the host), so the daemon uses the socket's peer credentials.
+
+## Run
+
+```sh
+python3 -m venv ~/.cache/pull-sim-venv && ~/.cache/pull-sim-venv/bin/pip install -r requirements.txt
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/host-dbus/system_bus_socket
+~/.cache/pull-sim-venv/bin/python sim.py              # then type: normal, flush, dropout, show, quit
+~/.cache/pull-sim-venv/bin/python sim.py --play normal
+~/.cache/pull-sim-venv/bin/python -m unittest         # scenario parser, no Bluetooth needed
+```
+
+Commands: `normal`, `flush`, `dropout` (scenarios), `link <n>`, `status <n>`,
+`time <n>`, `yield <n>`, `goal <g>`, `show`, `quit`. Like the firmware, status
+and link notify only on change; the scale "connects" (link 3) a second after
+start. `--uuid16` switches to Bluetooth base UUIDs.
+
+## Check with a phone
+
+nRF Connect (Android/iOS): scan, find `shotStopper` (the name is in the scan
+response, the 128-bit service UUID in the advertisement), connect, enable
+notifications on FF12-FF15, then type `normal` in the simulator: status goes
+1, 2 (at 3 s), 3 (28.6 s, with time 0x011E = 286), 4 with yield 0x016A = 362.
+Writing FF11 shows `write goal <- N g` in the log.
+
+The NUC has one adapter, and BlueZ cannot connect to its own advertisement,
+so a host-side client would need a second adapter. The hub's protocol logic is
+tested in-process against the same scenarios instead.

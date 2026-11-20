@@ -129,6 +129,7 @@ impl Ui {
                 self.flush.show(now);
                 self.switch(now, Screen::Flush, false);
             }
+            UiCommand::ShotYield { yield_dg } => self.done.set_yield(yield_dg),
             UiCommand::Done { tenths, yield_dg, bean_name, saved } => {
                 self.done.show(now, tenths, yield_dg, &bean_name, saved);
                 self.switch(now, Screen::Done, false);

@@ -105,6 +105,8 @@ pub enum UiCommand {
     Flush,
     /// Shot finished and saved.
     Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState },
+    /// The ShotStopper reported the final yield (about 3 s after the end).
+    ShotYield { yield_dg: u16 },
     /// Sleep animation (logo undraws), optional bottom line.
     Sleep { line: Option<BottomLine> },
 }

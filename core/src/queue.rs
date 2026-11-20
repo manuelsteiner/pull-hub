@@ -76,13 +76,15 @@ pub struct ShotRecord {
 pub enum Op {
     Create(ShotRecord),
     SetBean { id: ShotId, bean_id: Option<String> },
+    /// The final yield arrived after the shot was saved.
+    SetYield { id: ShotId, yield_dg: u16 },
 }
 
 impl Op {
     pub fn shot_id(&self) -> &ShotId {
         match self {
             Op::Create(r) => &r.id,
-            Op::SetBean { id, .. } => id,
+            Op::SetBean { id, .. } | Op::SetYield { id, .. } => id,
         }
     }
 }
@@ -149,6 +151,24 @@ impl Queue {
             }
         }
         self.push(Op::SetBean { id: id.clone(), bean_id });
+    }
+
+    /// Record the final yield. Folded into the unsent `Create` if there is one.
+    pub fn set_yield(&mut self, id: &ShotId, yield_dg: u16) {
+        for op in self.ops.iter_mut() {
+            match op {
+                Op::Create(r) if &r.id == id => {
+                    r.yield_dg = Some(yield_dg);
+                    return;
+                }
+                Op::SetYield { id: i, yield_dg: y } if *i == *id => {
+                    *y = yield_dg;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.push(Op::SetYield { id: id.clone(), yield_dg });
     }
 
     fn push(&mut self, op: Op) {
@@ -220,6 +240,11 @@ impl Queue {
                     w.str(id.as_str());
                     w.opt_str(bean_id.as_deref());
                 }
+                Op::SetYield { id, yield_dg } => {
+                    w.u8(3);
+                    w.str(id.as_str());
+                    w.u16(*yield_dg);
+                }
             }
         }
         w.0
@@ -250,6 +275,7 @@ impl Queue {
                     },
                 }),
                 2 => Op::SetBean { id: r.id()?, bean_id: r.opt_str()? },
+                3 => Op::SetYield { id: r.id()?, yield_dg: r.u16()? },
                 _ => return Err(DecodeError::Invalid),
             };
             ops.push(op);
@@ -428,6 +454,20 @@ mod tests {
     }
 
     #[test]
+    fn late_yield_folds_into_unsent_shot_or_becomes_a_patch() {
+        let mut q = Queue::new();
+        q.push_shot(ShotRecord { yield_dg: None, ..shot(1, None) });
+        q.set_yield(&id(1), 361);
+        assert!(matches!(q.next(0), Some(Op::Create(r)) if r.yield_dg == Some(361)));
+        q.ack();
+        q.set_yield(&id(1), 362);
+        q.set_yield(&id(1), 363);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.next(0), Some(&Op::SetYield { id: id(1), yield_dg: 363 }));
+        assert_eq!(q.queued_shots(), 0);
+    }
+
+    #[test]
     fn order_is_kept_and_backoff_grows() {
         let mut q = Queue::new();
         q.push_shot(shot(1, None));
@@ -475,6 +515,7 @@ mod tests {
         q.push_shot(shot(1, Some("gatomboya")));
         q.push_shot(ShotRecord { started_at: None, yield_dg: None, target_g: None, bean_id: None, stopped_by: StoppedBy::Paddle, ..shot(2, None) });
         q.set_bean(&id(9), None);
+        q.set_yield(&id(8), 355);
         let bytes = q.encode();
         assert_eq!(Queue::decode(&bytes), Ok(q.clone()));
     }

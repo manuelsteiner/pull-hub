@@ -6,4 +6,5 @@ pub mod board;
 pub mod hub;
 pub mod queue;
 pub mod reed;
+pub mod stopper;
 pub mod ui;

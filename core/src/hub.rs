@@ -112,6 +112,11 @@ pub enum Input {
     /// Yield from the ShotStopper (0.1 g; `None` for 0xFFFF).
     StopperYield(Option<u16>),
     Links(Links),
+    /// BLE link to the ShotStopper and whether it can stop at weight
+    /// (from [`crate::stopper::StopperClient`]).
+    StopperLink { connected: bool, scale: bool },
+    /// Backend reachable.
+    Server(bool),
     Beans { beans: Vec<Bean>, pick: Option<PhonePick> },
     /// Measured latch time loaded from NVS at boot.
     LatchMs(u32),
@@ -127,6 +132,8 @@ pub enum Action {
     SaveShot(ShotRecord),
     /// Correct the bean of a saved shot.
     SetShotBean { id: ShotId, bean_id: Option<String> },
+    /// The final yield of a saved shot arrived.
+    SetShotYield { id: ShotId, yield_dg: u16 },
     /// Write the target to the ShotStopper (0xFF11, whole grams).
     SetStopperGoal(u8),
     /// Store the measured latch time in NVS.
@@ -185,6 +192,8 @@ pub struct Hub {
     rng: u64,
     /// Time of the input being handled.
     now: Ms,
+    /// The last saved shot, until the next one starts (for the late yield).
+    last_shot: Option<ShotId>,
 }
 
 impl Hub {
@@ -208,6 +217,7 @@ impl Hub {
             hotspot_until: None,
             rng: u64::from_le_bytes(seed) | 1,
             now: 0,
+            last_shot: None,
         }
     }
 
@@ -239,15 +249,15 @@ impl Hub {
             Input::Valve(ValveEvent::Closed { opened_at, at, kind }) => self.valve_closed(now, at - opened_at, kind, &mut out),
             Input::Tick => self.tick(now, &mut out),
             Input::Stopper(s) => self.stopper(now, s, &mut out),
-            Input::StopperYield(y) => self.yield_dg = y,
-            Input::Links(l) => {
-                if l != self.links {
-                    let old = self.links.problems();
-                    self.links = l;
-                    if l.problems() != old {
-                        out.push(Action::Ui(UiCommand::Problems(l.problems())));
-                    }
-                }
+            Input::StopperYield(y) => self.stopper_yield(y, &mut out),
+            Input::Links(l) => self.set_links(l, &mut out),
+            Input::StopperLink { connected, scale } => {
+                let l = Links { stopper: connected, scale: connected && scale, ..self.links };
+                self.set_links(l, &mut out);
+            }
+            Input::Server(up) => {
+                let l = Links { server: up, ..self.links };
+                self.set_links(l, &mut out);
             }
             Input::Beans { beans, pick } => {
                 self.beans = beans;
@@ -287,6 +297,31 @@ impl Hub {
         out.push(Action::Ui(UiCommand::Wake { line }));
     }
 
+    fn set_links(&mut self, l: Links, out: &mut Vec<Action>) {
+        if l != self.links {
+            let old = self.links.problems();
+            self.links = l;
+            if l.problems() != old {
+                out.push(Action::Ui(UiCommand::Problems(l.problems())));
+            }
+        }
+    }
+
+    /// The ShotStopper reports the yield 3 s after the shot ended, when the
+    /// shot is already saved: attach it to that shot.
+    fn stopper_yield(&mut self, y: Option<u16>, out: &mut Vec<Action>) {
+        if let State::Shot(_) = self.state {
+            self.yield_dg = y;
+            return;
+        }
+        if let (Some(id), Some(y)) = (self.last_shot.clone(), y) {
+            out.push(Action::SetShotYield { id, yield_dg: y });
+            if matches!(self.state, State::Done { .. }) {
+                out.push(Action::Ui(UiCommand::ShotYield { yield_dg: y }));
+            }
+        }
+    }
+
     fn valve_opened(&mut self, now: Ms, at: Ms, out: &mut Vec<Action>) {
         match self.state {
             State::Off | State::Shot(_) => {}
@@ -318,6 +353,7 @@ impl Hub {
             wall_start: self.wall_at(at),
         };
         self.yield_dg = None;
+        self.last_shot = None;
         self.state = State::Shot(shot);
         out.push(Action::Ui(UiCommand::ShotStart { mode, target_g }));
         self.tick(now, out);
@@ -350,6 +386,7 @@ impl Hub {
             }
         }
         out.push(Action::SaveShot(record));
+        self.last_shot = Some(id.clone());
         let bean_name = self.selected().map_or_else(String::new, |b| b.name.clone());
         let saved = if self.links.server { SaveState::Server } else { SaveState::HubOnly };
         out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved }));

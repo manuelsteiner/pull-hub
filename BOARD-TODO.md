@@ -15,4 +15,4 @@ Things deferred until the hardware arrives:
 - [ ] AXP2101 readings and charge limits.
 - [ ] Deep sleep, EXT1 wake sources, sleep current with a USB meter.
 - [ ] Reed switch on GPIO17 with the real solenoid: GPIO edge ISR -> timestamp queue -> `core::reed::ReedDetector`; confirm 100 Hz pulses and pick `close_gap_ms` (30 to 50 ms) from a scope/log; on wake by GPIO17 call `assume_open`.
-- [ ] BLE against the real ShotStopper.
+- [ ] NimBLE client in firmware on top of `core::stopper::StopperClient`: active scan (the name is in the scan response), match service and characteristics by the last 16 bits of ArduinoBLE's 128-bit UUIDs, subscribe FF12-FF15 then read FF11/FF15/FF14/FF12 after every connect. Test against `tools/shotstopper-sim` first, then the real ShotStopper (it accepts two clients).

@@ -11,6 +11,8 @@ Host: Arch Linux + Incus. Everything builds in the container `pull-dev` (Debian 
 | `~/Projects/pull-hub` | `/work` |
 | `~/.local/share/pull-toolchains/{espressif,rustup,cargo}` | `/home/dev/.{espressif,rustup,cargo}` |
 
+The host's system D-Bus socket is mounted at `/run/host-dbus/system_bus_socket` for the ShotStopper simulator (see `tools/shotstopper-sim/README.md`).
+
 USB: an Incus `unix-hotplug` device (`vendorid=303a`, `mode=0666`) passes the board's native USB (`303a:1001`) through as `/dev/ttyACM0`, also after resets and in download mode. If the board does not show up, hold BOOT while plugging it in.
 
 ```sh
@@ -31,6 +33,7 @@ for d in espressif rustup cargo; do
   incus config device add pull-dev tc-$d disk source=$HOME/.local/share/pull-toolchains/$d path=/home/dev/.$d shift=true
 done
 incus config device add pull-dev esp-usb unix-hotplug vendorid=303a mode=0666
+incus config device add pull-dev host-dbus disk source=/run/dbus/system_bus_socket path=/run/host-dbus/system_bus_socket
 incus exec pull-dev -- sh -c 'apt-get update && apt-get install -y git curl ca-certificates build-essential pkg-config libudev-dev python3 python3-venv python3-pip cmake ninja-build sudo flex bison gperf ccache libffi-dev libssl-dev dfu-util libusb-1.0-0 clang libclang-dev'
 incus exec pull-dev -- sh -c 'useradd -M -u 1000 -s /bin/bash -G dialout,plugdev dev; cp /etc/skel/.bashrc /etc/skel/.profile /home/dev/; chown dev:dev /home/dev /home/dev/.bashrc /home/dev/.profile'
 incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.cargo/export-esp.sh\"\nalias get_idf=\". \$HOME/.espressif/esp-idf/v5.5.6/export.sh\"\n" >> /home/dev/.bashrc'
@@ -44,7 +47,7 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 | `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
 | `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
 | `design/` | Design spec and HTML prototype (the reference for the UI). | |
-| `tools/` | `prepare-fonts.sh` (Inter with tabular digits). | |
+| `tools/` | `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter). | Python |
 
 Partitions (`firmware/partitions.csv`, 16 MB): `nvs` 24K, `otadata`, `ota_0` and `ota_1` 7 MB each, `queue` 1 MB (LittleFS, offline shot queue), `coredump` 64K.
 

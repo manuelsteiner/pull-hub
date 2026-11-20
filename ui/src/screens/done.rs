@@ -45,6 +45,7 @@ pub struct DoneScreen {
     drop: Logo,
     started: u32,
     finished: bool,
+    bean: String,
 }
 
 /// Countdown timings (ms after the countdown starts).
@@ -71,16 +72,13 @@ impl DoneScreen {
         // Countdown drop: 16 x 18 at the bottom (bottom 14), stroke 6 in viewBox units.
         let dw = pxf(16.0);
         let drop = Logo::new(&mut wrap, Renderer::Vector, (W as f32 - dw) / 2.0, pxf(292.0 - 14.0 - 18.0), dw, 6.0);
-        DoneScreen { root, wrap, time, details, saved_row, check, saved, sub, drop, started: 0, finished: false }
+        DoneScreen { root, wrap, time, details, saved_row, check, saved, sub, drop, started: 0, finished: false, bean: String::new() }
     }
 
     pub fn show(&mut self, now: u32, tenths: u32, yield_dg: Option<u16>, bean: &str, saved: SaveState) {
         self.time.set(&format!("{}.{}", tenths / 10, tenths % 10));
-        let line = match yield_dg {
-            Some(y) => format!("{}.{} g, {}", y / 10, y % 10, bean),
-            None => bean.to_owned(),
-        };
-        self.details.set_text(&line);
+        self.bean = bean.to_owned();
+        self.set_details(yield_dg);
         let (col, txt, sub) = match saved {
             SaveState::Server => (color::GREEN, "Saved", ""),
             SaveState::HubOnly => (color::MUTED, "Saved on hub", "Syncs when the server is back"),
@@ -96,6 +94,20 @@ impl DoneScreen {
         self.started = now;
         self.finished = false;
         self.update(now);
+    }
+
+    fn set_details(&mut self, yield_dg: Option<u16>) {
+        let line = match yield_dg {
+            Some(y) => format!("{}.{} g, {}", y / 10, y % 10, self.bean),
+            None => self.bean.clone(),
+        };
+        self.details.set_text(&line);
+    }
+
+    /// The final yield arrived (about 3 s after the shot ended).
+    pub fn set_yield(&mut self, yield_dg: u16) {
+        self.set_details(Some(yield_dg));
+        self.layout();
     }
 
     fn layout(&mut self) {

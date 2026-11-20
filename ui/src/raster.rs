@@ -40,7 +40,7 @@ impl Raster {
         let y0 = min.y.floor().max(0.0) as usize;
         let x1 = (max.x.ceil() as isize).min(self.w as isize - 1);
         let y1 = (max.y.ceil() as isize).min(self.h as isize - 1);
-        (x1 >= x0 as isize && y1 >= y0 as isize).then(|| Bounds { x0, y0, x1: x1 as usize, y1: y1 as usize })
+        (x1 >= x0 as isize && y1 >= y0 as isize).then_some(Bounds { x0, y0, x1: x1 as usize, y1: y1 as usize })
     }
 
     /// Source-over blend `color` with the coverage scratch inside `b`, then clear it.
@@ -118,8 +118,8 @@ impl Raster {
                     }
                 }
                 xs.sort_by(f32::total_cmp);
-                for span in xs.chunks_exact(2) {
-                    let (l, r) = (span[0].max(b.x0 as f32), span[1].min(b.x1 as f32 + 1.0));
+                for [x0, x1] in xs.as_chunks::<2>().0 {
+                    let (l, r) = (x0.max(b.x0 as f32), x1.min(b.x1 as f32 + 1.0));
                     let mut x = l.floor() as usize;
                     while (x as f32) < r && x <= b.x1 {
                         let overlap = (r.min(x as f32 + 1.0) - l.max(x as f32)).max(0.0);
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     fn alpha_sum(r: &Raster) -> f32 {
-        r.px.chunks_exact(4).map(|p| p[3] as f32 / 255.0).sum()
+        r.px.as_chunks::<4>().0.iter().map(|p| p[3] as f32 / 255.0).sum()
     }
 
     #[test]

@@ -300,10 +300,7 @@ impl Arc {
             cos_phi * cxp - sin_phi * cyp + (p1.x + p2.x) / 2.0,
             sin_phi * cxp + cos_phi * cyp + (p1.y + p2.y) / 2.0,
         );
-        let angle = |ux: f32, uy: f32, vx: f32, vy: f32| {
-            let a = (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
-            a
-        };
+        let angle = |ux: f32, uy: f32, vx: f32, vy: f32| (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
         let (ux, uy) = ((x1p - cxp) / rx, (y1p - cyp) / ry);
         let (vx, vy) = ((-x1p - cxp) / rx, (-y1p - cyp) / ry);
         let theta1 = angle(1.0, 0.0, ux, uy);

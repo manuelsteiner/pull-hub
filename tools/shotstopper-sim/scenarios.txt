@@ -1,0 +1,49 @@
+# ShotStopper scenarios, shared by the BLE simulator (sim.py plays them over the air)
+# and core/tests/stopper_scenarios.rs (plays them through the hub's protocol logic).
+# The sequences follow the telemetry fork (AcaiaArduinoBLE FORK.md, shotStopper.ino):
+# a shot is status 1, 2, 3, 4; a flush (paddle back before the 3 s latch) 1, 3, 4.
+#
+#   scenario <name>               start of a scenario
+#   valve <open_ms> <close_ms>    when the brew valve is open (the hub's reed switch sees this)
+#   <ms> <char> <value>           characteristic update: status, time, yield, link (decimal,
+#                                 or hex with 0x); time in 0.1 s, yield in 0.1 g, 0xffff = no yield
+#   end
+
+scenario normal
+# 28.6 s shot, stopped at weight; the yield follows after the 3 s drip delay.
+valve 0 28600
+0 link 3
+20 status 1
+3000 status 2
+28600 time 286
+28600 status 3
+31600 yield 362
+31600 status 4
+end
+
+scenario flush
+# 2.5 s flush: paddle back before the latch.
+valve 0 2500
+0 link 3
+20 status 1
+2500 time 25
+2500 status 3
+5500 yield 3
+5500 status 4
+end
+
+scenario dropout
+# The scale disconnects 12 s in: the ShotStopper ends the shot (DISCONNECT),
+# releases its latch (the valve closes), reports no yield a second later and
+# gets the scale back after a few seconds.
+valve 0 12100
+0 link 3
+20 status 1
+3000 status 2
+12000 link 0
+12000 time 120
+12000 status 3
+13000 yield 0xffff
+13000 status 4
+16000 link 3
+end

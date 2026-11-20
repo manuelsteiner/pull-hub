@@ -1,0 +1,161 @@
+#include "pull_board.h"
+
+#include <string.h>
+
+#include "driver/spi_master.h"
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_lcd_co5300.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_touch_cst816s.h"
+#include "esp_lcd_touch_ft5x06.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+static const char *TAG = "pull_board";
+
+#define LCD_HOST SPI2_HOST
+#define LCD_H_RES 368
+#define LCD_V_RES 448
+#define LCD_CS 12
+#define LCD_PCLK 11
+#define LCD_D0 4
+#define LCD_D1 5
+#define LCD_D2 6
+#define LCD_D3 7
+#define V2_X_GAP 0x10
+#define TOUCH_I2C_HZ 400000
+
+/* Init sequence from Waveshare's BSP (both revisions). */
+static const co5300_lcd_init_cmd_t lcd_init_cmds[] = {
+    {0xFE, (uint8_t[]){0x00}, 1, 0},
+    {0xC4, (uint8_t[]){0x80}, 1, 0},
+    {0x3A, (uint8_t[]){0x55}, 1, 0},
+    {0x35, (uint8_t[]){0x00}, 1, 0},
+    {0x53, (uint8_t[]){0x20}, 1, 0},
+    {0x51, (uint8_t[]){0xFF}, 1, 0},
+    {0x63, (uint8_t[]){0xFF}, 1, 0},
+    {0x2A, (uint8_t[]){0x00, 0x00, 0x01, 0x6F}, 4, 0},
+    {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xBF}, 4, 0},
+    {0x11, (uint8_t[]){0x00}, 0, 100},
+    {0x29, (uint8_t[]){0x00}, 0, 0},
+};
+
+static esp_lcd_panel_io_handle_t s_io;
+static esp_lcd_panel_handle_t s_panel;
+static SemaphoreHandle_t s_done;
+static uint16_t *s_dma;      /* internal DMA bounce buffer */
+static size_t s_dma_pixels;
+static esp_lcd_touch_handle_t s_touch;
+
+static bool IRAM_ATTR on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *ctx)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_done, &woken);
+    return woken == pdTRUE;
+}
+
+esp_err_t pull_display_init(bool v2, int max_lines)
+{
+    s_done = xSemaphoreCreateBinary();
+    s_dma_pixels = (size_t)LCD_H_RES * (size_t)max_lines;
+    s_dma = heap_caps_malloc(s_dma_pixels * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!s_done || !s_dma) return ESP_ERR_NO_MEM;
+
+    const spi_bus_config_t bus = CO5300_PANEL_BUS_QSPI_CONFIG(LCD_PCLK, LCD_D0, LCD_D1, LCD_D2, LCD_D3, s_dma_pixels * 2);
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "spi bus");
+    const esp_lcd_panel_io_spi_config_t io_cfg = CO5300_PANEL_IO_QSPI_CONFIG(LCD_CS, on_trans_done, NULL);
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_HOST, &io_cfg, &s_io), TAG, "panel io");
+
+    co5300_vendor_config_t vendor = {
+        .init_cmds = lcd_init_cmds,
+        .init_cmds_size = sizeof(lcd_init_cmds) / sizeof(lcd_init_cmds[0]),
+        .flags = { .use_qspi_interface = 1 },
+    };
+    const esp_lcd_panel_dev_config_t panel_cfg = {
+        .reset_gpio_num = -1, /* reset is on the TCA9554 (EXIO0) */
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+        .vendor_config = &vendor,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_co5300(s_io, &panel_cfg, &s_panel), TAG, "panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "init");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(s_panel, v2 ? V2_X_GAP : 0, 0), TAG, "gap");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");
+    ESP_LOGI(TAG, "display ready (%s, x gap %d)", v2 ? "V2 CO5300" : "V1 SH8601", v2 ? V2_X_GAP : 0);
+    return ESP_OK;
+}
+
+esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixels)
+{
+    if (!s_panel) return ESP_ERR_INVALID_STATE;
+    const size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
+    if (n > s_dma_pixels) return ESP_ERR_INVALID_SIZE;
+    memcpy(s_dma, pixels, n * 2);
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, x1, y1, x2 + 1, y2 + 1, s_dma), TAG, "draw");
+    /* The flush must not return before the bounce buffer is free again. */
+    return xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+esp_err_t pull_display_brightness(uint8_t level)
+{
+    if (!s_io) return ESP_ERR_INVALID_STATE;
+    /* QSPI command framing used by the CO5300 driver: 0x02 << 24 | cmd << 8. */
+    const int cmd = (0x02 << 24) | (0x51 << 8);
+    return esp_lcd_panel_io_tx_param(s_io, cmd, &level, 1);
+}
+
+esp_err_t pull_display_on(bool on)
+{
+    if (!s_panel) return ESP_ERR_INVALID_STATE;
+    if (!on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, false), TAG, "off");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(s_panel, !on), TAG, "sleep");
+    if (on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");
+    return ESP_OK;
+}
+
+esp_err_t pull_touch_init(i2c_master_bus_handle_t bus, bool v2)
+{
+    const esp_lcd_touch_config_t cfg = {
+        .x_max = LCD_H_RES,
+        .y_max = LCD_V_RES,
+        .rst_gpio_num = -1,  /* TCA9554 EXIO2 */
+        .int_gpio_num = -1,  /* GPIO21 is used for deep-sleep wake; we poll */
+        .levels = { .reset = 0, .interrupt = 0 },
+        .flags = { .swap_xy = 0, .mirror_x = 0, .mirror_y = 0 },
+    };
+    esp_lcd_panel_io_handle_t tp_io = NULL;
+    esp_lcd_panel_io_i2c_config_t io_cfg;
+    if (v2) {
+        esp_lcd_panel_io_i2c_config_t c = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
+        io_cfg = c;
+    } else {
+        esp_lcd_panel_io_i2c_config_t c = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+        io_cfg = c;
+    }
+    io_cfg.scl_speed_hz = TOUCH_I2C_HZ;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(bus, &io_cfg, &tp_io), TAG, "touch io");
+    esp_err_t err = v2 ? esp_lcd_touch_new_i2c_cst816s(tp_io, &cfg, &s_touch) : esp_lcd_touch_new_i2c_ft5x06(tp_io, &cfg, &s_touch);
+    ESP_RETURN_ON_ERROR(err, TAG, "touch");
+    ESP_LOGI(TAG, "touch ready (%s)", v2 ? "CST820" : "FT3168");
+    return ESP_OK;
+}
+
+bool pull_touch_read(uint16_t *x, uint16_t *y)
+{
+    if (!s_touch) return false;
+    /* The CST820 sleeps between touches and NAKs: treat errors as "no touch". */
+    if (esp_lcd_touch_read_data(s_touch) != ESP_OK) return false;
+    uint16_t strength = 0;
+    uint8_t count = 0;
+    return esp_lcd_touch_get_coordinates(s_touch, x, y, &strength, &count, 1) && count > 0;
+}
+
+esp_err_t pull_touch_sleep(void)
+{
+    if (!s_touch) return ESP_ERR_INVALID_STATE;
+    return esp_lcd_touch_enter_sleep(s_touch);
+}

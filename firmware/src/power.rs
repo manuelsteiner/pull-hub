@@ -1,0 +1,77 @@
+//! Deep sleep and wake-up (milestone 3): EXT1, all sources active low
+//! (ANY_LOW): reed switch GPIO17, touch interrupt GPIO21, BOOT GPIO0, and
+//! GPIO18 when the expander's INT pin is wired to it (wake on motion).
+
+use esp_idf_svc::sys;
+use log::info;
+use pull_core::hub::WakeCause;
+
+pub const REED_GPIO: i32 = 17;
+pub const TOUCH_INT_GPIO: i32 = 21;
+pub const BOOT_GPIO: i32 = 0;
+pub const MOTION_GPIO: i32 = 18;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wake {
+    PowerOn,
+    Reed,
+    Touch,
+    Boot,
+    Motion,
+    Other(u32),
+}
+
+impl Wake {
+    pub fn cause(self) -> WakeCause {
+        match self {
+            Wake::Reed => WakeCause::Reed,
+            Wake::Touch | Wake::Motion => WakeCause::Touch,
+            Wake::Boot => WakeCause::BootButton,
+            Wake::PowerOn | Wake::Other(_) => WakeCause::PowerOn,
+        }
+    }
+}
+
+/// Why the chip started.
+pub fn wake_cause() -> Wake {
+    // SAFETY: plain ESP-IDF queries.
+    let cause = unsafe { sys::esp_sleep_get_wakeup_cause() };
+    if cause != sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_EXT1 {
+        return if cause == sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_UNDEFINED { Wake::PowerOn } else { Wake::Other(cause) };
+    }
+    // SAFETY: plain ESP-IDF query.
+    let mask = unsafe { sys::esp_sleep_get_ext1_wakeup_status() };
+    let hit = |gpio: i32| mask & (1u64 << gpio) != 0;
+    if hit(REED_GPIO) {
+        Wake::Reed
+    } else if hit(TOUCH_INT_GPIO) {
+        Wake::Touch
+    } else if hit(BOOT_GPIO) {
+        Wake::Boot
+    } else if hit(MOTION_GPIO) {
+        Wake::Motion
+    } else {
+        Wake::Other(cause)
+    }
+}
+
+/// Enter deep sleep; does not return. Call `Board::prepare_sleep` first.
+pub fn deep_sleep(motion_wire: bool) -> ! {
+    let mut pins = vec![REED_GPIO, TOUCH_INT_GPIO, BOOT_GPIO];
+    if motion_wire {
+        pins.push(MOTION_GPIO);
+    }
+    let mask = pins.iter().fold(0u64, |m, p| m | (1u64 << p));
+    info!("deep sleep, wake on GPIO {pins:?} (any low)");
+    // SAFETY: plain ESP-IDF calls; the pins are RTC-capable on the ESP32-S3.
+    unsafe {
+        // Keep the RTC pull-ups on during sleep (the reed switch pulls to ground).
+        sys::esp_sleep_pd_config(sys::esp_sleep_pd_domain_t_ESP_PD_DOMAIN_RTC_PERIPH, sys::esp_sleep_pd_option_t_ESP_PD_OPTION_ON);
+        for &p in &pins {
+            sys::rtc_gpio_pullup_en(p);
+            sys::rtc_gpio_pulldown_dis(p);
+        }
+        sys::esp_sleep_enable_ext1_wakeup_io(mask, sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW);
+        sys::esp_deep_sleep_start();
+    }
+}

@@ -1,74 +1,244 @@
+//! PULL hub firmware: wiring between the hardware, the hub logic
+//! (`pull_core::hub`) and the view (`pull_ui`). See README for the console.
+
+mod board;
+mod console;
 mod display;
 mod i2c;
+mod power;
+mod reed;
+mod settings;
 
-use std::{thread, time::Duration};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::thread;
+use std::time::Duration;
 
+use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use log::{info, warn};
-use pull_core::board::{self, BoardRevision};
+use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
+use pull_core::reed::{ShotKind, ValveEvent};
+use pull_core::ui::{UiCommand, UiEvent};
 
-// Shared I2C bus: SCL GPIO14, SDA GPIO15.
-const I2C_PORT: i32 = 0;
-const I2C_SDA: i32 = 15;
-const I2C_SCL: i32 = 14;
+use board::Board;
+use power::Wake;
+use reed::now_ms;
+use settings::Settings;
 
-// TCA9554 registers and pins.
-const TCA_REG_OUTPUT: u8 = 0x01;
-const TCA_REG_CONFIG: u8 = 0x03;
-const EXIO_LCD_RESET: u8 = 1 << 0;
-const EXIO_DSI_PWR_EN: u8 = 1 << 1;
-const EXIO_TP_RESET: u8 = 1 << 2;
-const EXIO_SD_CS: u8 = 1 << 7;
-const TCA_OUTPUTS: u8 = EXIO_LCD_RESET | EXIO_DSI_PWR_EN | EXIO_TP_RESET | EXIO_SD_CS;
+const TICK_MS: u64 = 50;
+const PMU_POLL_MS: u64 = 1_000;
+/// Set when the expander's INT pin is wired to GPIO18 (wake on motion).
+const MOTION_WIRE: bool = false;
+
+struct App {
+    hub: Hub,
+    board: Board,
+    settings: Settings,
+    ui: Sender<UiCommand>,
+    valve_tx: Sender<ValveEvent>,
+    status: SystemStatus,
+    battery: Option<u8>,
+}
 
 fn main() {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
 
-    info!("PULL hub {} says hello", env!("CARGO_PKG_VERSION"));
+    let wake = power::wake_cause();
+    info!("PULL hub {} (wake: {wake:?})", env!("CARGO_PKG_VERSION"));
 
-    if let Err(e) = scan_bus() {
-        warn!("I2C scan failed: {e}");
-    }
+    let nvs = EspDefaultNvsPartition::take().expect("nvs partition");
+    let settings = Settings::open(nvs.clone()).expect("nvs namespace");
 
-    let (ui, events) = display::start();
-    let _ = ui.send(pull_core::ui::UiCommand::Wake { line: None });
-
-    loop {
-        while let Ok(e) = events.try_recv() {
-            info!("UI event: {e:?}");
+    let board = match Board::init() {
+        Ok(b) => b,
+        Err(e) => {
+            // Without the I2C bus nothing works; keep the console alive for diagnosis.
+            warn!("board init failed: {e}");
+            let (tx, rx) = channel();
+            console::start(tx);
+            loop {
+                if let Ok(l) = rx.recv() {
+                    warn!("board init failed, ignoring '{l}'");
+                }
+            }
         }
-        thread::sleep(Duration::from_millis(100));
-    }
+    };
+
+    let (ui, ui_events) = display::start(board.is_v2(), board.bus.raw());
+    let (valve_tx, valve_rx) = channel();
+    reed::start(valve_tx.clone(), wake == Wake::Reed);
+    let (console_tx, console_rx) = channel();
+    console::start(console_tx);
+
+    let mut seed = [0u8; 8];
+    // SAFETY: fills the buffer from the hardware RNG.
+    unsafe { sys::esp_fill_random(seed.as_mut_ptr().cast(), seed.len()) };
+    let hub = Hub::new(HubConfig::default(), seed);
+    let status = SystemStatus { firmware: env!("CARGO_PKG_VERSION").into(), server_host: String::new(), ..Default::default() };
+    let mut app = App { hub, board, settings, ui, valve_tx, status, battery: None };
+    app.boot(wake);
+    app.run(valve_rx, ui_events, console_rx);
 }
 
-fn scan_bus() -> Result<(), sys::EspError> {
-    let bus = i2c::Bus::new(I2C_PORT, I2C_SDA, I2C_SCL)?;
-
-    log_scan("before reset release", &bus.scan());
-
-    // The touch controller only answers once its reset (EXIO2) is released.
-    // Sequence from Waveshare's board_variant.c: pins as outputs, hold
-    // resets low, then drive everything high.
-    bus.write(board::ADDR_EXPANDER, &[TCA_REG_CONFIG, !TCA_OUTPUTS])?;
-    bus.write(board::ADDR_EXPANDER, &[TCA_REG_OUTPUT, EXIO_SD_CS])?;
-    thread::sleep(Duration::from_millis(20));
-    bus.write(board::ADDR_EXPANDER, &[TCA_REG_OUTPUT, TCA_OUTPUTS])?;
-    thread::sleep(Duration::from_millis(150));
-
-    let found = bus.scan();
-    log_scan("after reset release", &found);
-
-    match BoardRevision::from_scan(&found) {
-        Some(rev) => info!("Board revision: {}", rev.description()),
-        None => warn!("Board revision: unknown (no touch controller at 0x15 or 0x38)"),
+impl App {
+    fn input(&mut self, i: Input) {
+        let actions = self.hub.handle(now_ms(), i);
+        for a in actions {
+            self.act(a);
+        }
     }
-    Ok(())
-}
 
-fn log_scan(label: &str, found: &[u8]) {
-    info!("I2C scan {label}: {} device(s)", found.len());
-    for &addr in found {
-        info!("  0x{addr:02X}  {}", board::device_name(addr).unwrap_or("unknown"));
+    fn boot(&mut self, wake: Wake) {
+        if let Some(ms) = self.settings.get_u32(settings::LATCH_MS) {
+            self.input(Input::LatchMs(ms));
+        }
+        self.poll_pmu();
+        self.input(Input::Status(self.status.clone()));
+        self.input(Input::Boot { cause: wake.cause(), battery_percent: self.battery, updated_to: None });
+    }
+
+    fn act(&mut self, a: Action) {
+        match a {
+            Action::Ui(c) => {
+                let _ = self.ui.send(c);
+            }
+            Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
+            Action::DeepSleep => self.sleep(),
+            Action::PowerOff => {
+                info!("power off");
+                match &self.board.pmu {
+                    Some(p) => {
+                        if let Err(e) = p.power_off() {
+                            warn!("power off failed: {e}; deep sleep instead");
+                            self.sleep();
+                        }
+                    }
+                    None => self.sleep(),
+                }
+            }
+            // Filled in by the BLE, network and OTA parts.
+            other => info!("action (not wired yet): {other:?}"),
+        }
+    }
+
+    fn sleep(&mut self) {
+        self.board.prepare_sleep(MOTION_WIRE);
+        thread::sleep(Duration::from_millis(50)); // let the log drain
+        power::deep_sleep(MOTION_WIRE);
+    }
+
+    fn poll_pmu(&mut self) {
+        let Some(pmu) = &self.board.pmu else { return };
+        match pmu.status() {
+            Ok(s) => {
+                if s.percent != self.battery {
+                    self.battery = s.percent;
+                    if let Some(p) = s.percent {
+                        self.input(Input::Battery(p));
+                    }
+                }
+            }
+            Err(e) => warn!("PMU status: {e}"),
+        }
+        match self.board.pmu.as_ref().map(|p| p.events()) {
+            Some(Ok(ev)) => {
+                if ev.long_press {
+                    info!("PWR long press");
+                    self.input(Input::PowerLongPress);
+                }
+                if ev.vbus_in || ev.vbus_out || ev.charge_done {
+                    info!("PMU events: {ev:?}");
+                }
+            }
+            Some(Err(e)) => warn!("PMU events: {e}"),
+            None => {}
+        }
+    }
+
+    fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>) {
+        let mut next_tick = now_ms();
+        let mut next_pmu = now_ms() + PMU_POLL_MS;
+        loop {
+            while let Ok(e) = valve_rx.try_recv() {
+                info!("valve: {e:?}");
+                self.input(Input::Valve(e));
+            }
+            loop {
+                match ui_events.try_recv() {
+                    Ok(e) => self.input(Input::Ui(e)),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => panic!("UI thread ended"),
+                }
+            }
+            while let Ok(line) = console_rx.try_recv() {
+                self.console(&line);
+            }
+            let t = now_ms();
+            if t >= next_tick {
+                next_tick = t + TICK_MS;
+                self.input(Input::Tick);
+            }
+            if t >= next_pmu {
+                next_pmu = t + PMU_POLL_MS;
+                self.poll_pmu();
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn console(&mut self, line: &str) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            ["help"] => println!("{}", console::HELP),
+            ["status"] => println!("state {}, battery {:?}, {:?}", self.hub.state_name(), self.battery, self.status),
+            ["scan"] => {
+                let found = self.board.bus.scan();
+                for a in found {
+                    println!("0x{a:02X} {}", pull_core::board::device_name(a).unwrap_or("unknown"));
+                }
+            }
+            ["pmu"] => match self.board.pmu.as_ref().map(|p| p.status()) {
+                Some(Ok(s)) => println!("battery {} mV, {:?} %, VBUS {}, {:?}", s.battery_mv, s.percent, s.vbus, s.charge),
+                Some(Err(e)) => println!("PMU error: {e}"),
+                None => println!("no PMU"),
+            },
+            ["exio"] => match self.board.expander.read_inputs() {
+                Ok(v) => println!("expander inputs {v:08b} (bit5 AXP_IRQ, bit6 QMI_INT1, bit4 PWR)"),
+                Err(e) => println!("expander error: {e}"),
+            },
+            ["bright", n] => match n.parse::<u8>() {
+                Ok(v) => display::brightness(v),
+                Err(_) => println!("bright <0-255>"),
+            },
+            ["imu-off"] => println!("{:?}", self.board.imu.power_down()),
+            ["wom"] => println!("{:?}", self.board.imu.wake_on_motion(48)),
+            ["sleep"] => self.sleep(),
+            ["sleep", "motion"] => {
+                self.board.prepare_sleep(true);
+                power::deep_sleep(true);
+            }
+            ["off"] => self.act(Action::PowerOff),
+            ["sim", "shot", s] => self.sim_valve(s.parse().unwrap_or(25)),
+            ["sim", "flush"] => self.sim_valve(3),
+            ["sim", "stopper", n] => match n.parse::<u8>().ok().and_then(StopperStatus::from_raw) {
+                Some(st) => self.input(Input::Stopper(st)),
+                None => println!("sim stopper <0-4>"),
+            },
+            _ => println!("unknown command '{line}' (try help)"),
+        }
+    }
+
+    /// Fake a valve opening for `secs` (no machine needed).
+    fn sim_valve(&mut self, secs: u64) {
+        let tx = self.valve_tx.clone();
+        thread::spawn(move || {
+            let at = now_ms();
+            let _ = tx.send(ValveEvent::Opened { at });
+            thread::sleep(Duration::from_secs(secs));
+            let end = now_ms();
+            let kind = if end - at < 8_000 { ShotKind::Flush } else { ShotKind::Shot };
+            let _ = tx.send(ValveEvent::Closed { opened_at: at, at: end, kind });
+        });
     }
 }

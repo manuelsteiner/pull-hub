@@ -33,3 +33,10 @@ embassy-time = { version = "0.5", features = ["generic-queue-8"] }
 
 [build-dependencies]
 embuild = "0.33.5"
+
+# Display and touch glue (C): CO5300 panel and touch drivers from the
+# component registry, exposed to Rust as `esp_idf_svc::sys::board`.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/pull_board"]
+bindings_header = "components/pull_board/include/pull_board.h"
+bindings_module = "board"

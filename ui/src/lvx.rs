@@ -301,3 +301,24 @@ pub fn refresh_now() {
     // SAFETY: NULL means "all displays"; called from the LVGL thread.
     unsafe { sys::lv_refr_now(core::ptr::null_mut()) }
 }
+
+/// Round every invalidated area to start on an even and end on an odd
+/// coordinate (CO5300/SH8601 need 2-pixel aligned windows; Waveshare BSP
+/// `rounder_event_cb`).
+pub fn add_even_rounder(display: *mut sys::lv_display_t) {
+    unsafe extern "C" fn rounder(e: *mut sys::lv_event_t) {
+        // SAFETY: LVGL passes the area being invalidated as the event parameter.
+        let area = unsafe { sys::lv_event_get_param(e) }.cast::<sys::lv_area_t>();
+        // SAFETY: non-null for LV_EVENT_INVALIDATE_AREA; we only adjust its fields.
+        if let Some(a) = unsafe { area.as_mut() } {
+            a.x1 &= !1;
+            a.y1 &= !1;
+            a.x2 |= 1;
+            a.y2 |= 1;
+        }
+    }
+    // SAFETY: valid display; the callback is a plain function with no user data.
+    unsafe {
+        sys::lv_display_add_event_cb(display, Some(rounder), sys::lv_event_code_t_LV_EVENT_INVALIDATE_AREA, core::ptr::null_mut());
+    }
+}

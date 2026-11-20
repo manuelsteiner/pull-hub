@@ -1,0 +1,55 @@
+//! Settings in NVS (namespace "pull"): survive deep sleep and updates.
+
+use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
+use esp_idf_svc::sys::EspError;
+use log::warn;
+
+pub struct Settings {
+    nvs: EspNvs<NvsDefault>,
+}
+
+impl Settings {
+    pub fn open(part: EspDefaultNvsPartition) -> Result<Settings, EspError> {
+        Ok(Settings { nvs: EspNvs::new(part, "pull", true)? })
+    }
+
+    pub fn get_u32(&self, key: &str) -> Option<u32> {
+        self.nvs.get_u32(key).unwrap_or_else(|e| {
+            warn!("nvs get {key}: {e}");
+            None
+        })
+    }
+
+    pub fn set_u32(&mut self, key: &str, v: u32) {
+        if self.get_u32(key) != Some(v) {
+            if let Err(e) = self.nvs.set_u32(key, v) {
+                warn!("nvs set {key}: {e}");
+            }
+        }
+    }
+
+    pub fn get_str(&self, key: &str) -> Option<String> {
+        let mut buf = [0u8; 256];
+        match self.nvs.get_str(key, &mut buf) {
+            Ok(v) => v.map(str::to_owned),
+            Err(e) => {
+                warn!("nvs get {key}: {e}");
+                None
+            }
+        }
+    }
+
+    pub fn set_str(&mut self, key: &str, v: &str) {
+        if self.get_str(key).as_deref() != Some(v) {
+            if let Err(e) = self.nvs.set_str(key, v) {
+                warn!("nvs set {key}: {e}");
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        let _ = self.nvs.remove(key);
+    }
+}
+
+pub const LATCH_MS: &str = "latch_ms";

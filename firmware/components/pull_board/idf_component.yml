@@ -1,0 +1,7 @@
+# Board glue for the Waveshare ESP32-S3-Touch-AMOLED-1.8 (both revisions).
+# Versions as in Waveshare's BSP waveshare/esp32_s3_touch_amoled_1_8 2.0.3.
+dependencies:
+  idf: ">=5.5"
+  espressif/esp_lcd_co5300: "^2.1.0"
+  espressif/esp_lcd_touch_cst816s: "^1.1.1~1"
+  espressif/esp_lcd_touch_ft5x06: "^1.1.0~1"

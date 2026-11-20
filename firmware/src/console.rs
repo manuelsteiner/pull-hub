@@ -1,0 +1,49 @@
+//! Serial console on the USB Serial/JTAG port for board-day tests
+//! (`espflash monitor`, type a command and Enter). Lines go to the main loop.
+
+use std::io::BufRead;
+use std::sync::mpsc::Sender;
+
+use esp_idf_svc::sys;
+
+pub const HELP: &str = "\
+commands:
+  help                 this list
+  status               hub state, links, battery
+  scan                 I2C scan
+  pmu                  battery voltage/percent, VBUS, charge state
+  exio                 expander input port (clears its interrupt)
+  bright <0-255>       display brightness
+  imu-off | wom        IMU power down | arm wake on motion (needs the GPIO18 wire)
+  sleep [motion]       deep sleep now (motion: also wake on GPIO18)
+  off                  power off through the AXP2101
+  sim shot <s> | sim flush   inject a shot (valve open for <s> seconds) or a 3 s flush
+  sim stopper <0-4>    inject a ShotStopper status
+  wifi                 Wi-Fi state
+  queue                offline queue
+  ble                  ShotStopper link
+  ota                  partitions and update state";
+
+/// Read lines from the console and forward them.
+pub fn start(tx: Sender<String>) {
+    // SAFETY: install the USB Serial/JTAG driver and route stdin through it
+    // (without it, reads from the console do not block and return nothing).
+    unsafe {
+        let mut cfg = sys::usb_serial_jtag_driver_config_t { tx_buffer_size: 1024, rx_buffer_size: 256 };
+        sys::usb_serial_jtag_driver_install(&mut cfg);
+        sys::esp_vfs_usb_serial_jtag_use_driver();
+    }
+    std::thread::Builder::new()
+        .name("console".into())
+        .stack_size(6 * 1024)
+        .spawn(move || {
+            let stdin = std::io::stdin();
+            for line in stdin.lock().lines().map_while(Result::ok) {
+                let line = line.trim().to_owned();
+                if !line.is_empty() && tx.send(line).is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("spawn console");
+}

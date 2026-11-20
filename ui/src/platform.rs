@@ -25,6 +25,10 @@ pub struct DisplayConfig {
     pub buffer_lines: usize,
     /// Swap the two bytes of each pixel (SPI/QSPI panels expect big-endian RGB565).
     pub swap_bytes: bool,
+    /// Align flush areas to even start / odd end coordinates (CO5300, SH8601).
+    pub even_areas: bool,
+    /// Log the frame rate every 5 s while frames are drawn.
+    pub log_fps: bool,
 }
 
 /// `lv_init`, tick source and the display. Must run on the UI thread.
@@ -34,8 +38,14 @@ pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, mut flush: imp
     lv_tick_set_cb(tick);
     let (w, h) = (theme::W as usize, theme::H as usize);
     let mut display = Display::new(w, h);
+    if cfg.even_areas {
+        crate::lvx::add_even_rounder(display.raw_mut());
+    }
     let mut scratch: Vec<u16> = Vec::with_capacity(w * cfg.buffer_lines);
     let swap = cfg.swap_bytes;
+    let log_fps = cfg.log_fps;
+    let mut frames = 0u32;
+    let mut since = std::time::Instant::now();
     display.register(DrawBuffer::<LvRgb565>::new(w, cfg.buffer_lines), move |r| {
         scratch.clear();
         scratch.extend(r.colors.iter().map(|&c| {
@@ -44,6 +54,15 @@ pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, mut flush: imp
         }));
         let rect = Rect { x: r.rectangle.top_left.x, y: r.rectangle.top_left.y, w: r.rectangle.size.width, h: r.rectangle.size.height };
         flush(rect, &scratch);
+        if log_fps && r.display.flush_is_last() {
+            frames += 1;
+            let dt = since.elapsed();
+            if dt.as_secs() >= 5 {
+                log::info!("UI: {:.1} frames/s", frames as f32 / dt.as_secs_f32());
+                frames = 0;
+                since = std::time::Instant::now();
+            }
+        }
     });
 }
 

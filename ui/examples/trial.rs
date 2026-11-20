@@ -25,7 +25,7 @@ fn setup() -> Rc<RefCell<Vec<u16>>> {
     let fb = Rc::new(RefCell::new(vec![0u16; W * H]));
     let fbc = fb.clone();
     // Same display path as the firmware; 1/10 screen partial buffer.
-    let cfg = platform::DisplayConfig { buffer_lines: H / 10, swap_bytes: false };
+    let cfg = platform::DisplayConfig { buffer_lines: H / 10, swap_bytes: false, even_areas: true, log_fps: false };
     platform::init(cfg, || NOW.load(Ordering::Relaxed), move |r, px| {
         let mut fb = fbc.borrow_mut();
         let w = r.w as usize;

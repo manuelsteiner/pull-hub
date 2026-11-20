@@ -21,11 +21,14 @@ pub struct ReedConfig {
     pub open_pulses: u8,
     /// Shots shorter than this are flushes and not logged (spec: 8 s).
     pub flush_below_ms: Ms,
+    /// Edges closer than this to the last counted pulse are contact bounce
+    /// (pulses at 100 Hz are 10 ms apart).
+    pub min_pulse_gap_ms: Ms,
 }
 
 impl Default for ReedConfig {
     fn default() -> Self {
-        Self { close_gap_ms: 40, open_pulses: 3, flush_below_ms: 8_000 }
+        Self { close_gap_ms: 40, open_pulses: 3, flush_below_ms: 8_000, min_pulse_gap_ms: 4 }
     }
 }
 
@@ -78,6 +81,13 @@ impl ReedDetector {
 
     /// A pulse (one closing edge of the reed switch) at `t`.
     pub fn pulse(&mut self, t: Ms) -> Option<ValveEvent> {
+        let last = match self.state {
+            State::Closed => None,
+            State::Arming { last, .. } | State::Open { last, .. } => Some(last),
+        };
+        if last.is_some_and(|l| t.saturating_sub(l) < self.cfg.min_pulse_gap_ms) {
+            return None; // bounce
+        }
         // A pulse that arrives after the gap first ends whatever was going on.
         let ended = self.poll(t);
         let gap = self.cfg.close_gap_ms;
@@ -229,6 +239,25 @@ mod tests {
         assert!(matches!(e, Some(ValveEvent::Closed { at: 9_990, .. })), "{e:?}");
         assert_eq!(d.pulse(20_010), None);
         assert_eq!(d.pulse(20_020), Some(ValveEvent::Opened { at: 20_000 }));
+    }
+
+    #[test]
+    fn contact_bounce_is_one_pulse() {
+        let mut d = ReedDetector::new(ReedConfig::default());
+        // One physical closing with three bounces, then nothing: no shot.
+        for t in [100, 101, 102, 103] {
+            assert_eq!(d.pulse(t), None);
+        }
+        assert_eq!(d.poll(200), None);
+        assert!(!d.is_open());
+        // Bouncy 100 Hz pulses still open the valve on the third real pulse.
+        let mut ev = Vec::new();
+        for k in 0..5u64 {
+            for b in 0..3 {
+                ev.extend(d.pulse(1000 + k * 10 + b));
+            }
+        }
+        assert_eq!(ev, vec![ValveEvent::Opened { at: 1000 }]);
     }
 
     #[test]

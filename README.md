@@ -46,6 +46,7 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 | `core/` | Hub state machine (`hub`), reed valve detection (`reed`), bean carousel order (`beans`), offline shot queue (`queue`), the UI interface (`ui`). No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
 | `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
 | `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
+| `backend/` | PocketBase hub API (migrations, JS hooks, tests) for the `pull-pb` container. See `backend/README.md`, `docs/hub-api.md`. | PocketBase 0.40.6 |
 | `design/` | Design spec and HTML prototype (the reference for the UI). | |
 | `tools/` | `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter). | Python |
 

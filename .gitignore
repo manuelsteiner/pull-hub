@@ -21,3 +21,6 @@ __pycache__/
 
 # Trial frame sequences (regenerate with the trial example)
 /ui/trial-frames/
+
+# PocketBase types generated next to a local data dir
+/backend/pb_data/

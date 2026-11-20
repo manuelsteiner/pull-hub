@@ -1,0 +1,13 @@
+[Unit]
+Description=PocketBase (PULL hub backend)
+After=network-online.target
+
+[Service]
+User=pb
+Group=pb
+ExecStart=/usr/local/bin/pocketbase serve --http 0.0.0.0:8090 --dir /srv/pull/pb_data --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
+Restart=on-failure
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

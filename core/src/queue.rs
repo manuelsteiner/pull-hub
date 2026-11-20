@@ -183,8 +183,8 @@ impl Queue {
         (now >= self.retry_at).then(|| self.ops.first()).flatten()
     }
 
-    /// The server accepted the first operation (or already had it: a POST
-    /// with a known id is a success too, the server must answer 2xx/409).
+    /// The server accepted the first operation (2xx; a repeated POST of the
+    /// same shot answers 200, see docs/hub-api.md).
     pub fn ack(&mut self) {
         if !self.ops.is_empty() {
             self.ops.remove(0);
@@ -201,7 +201,7 @@ impl Queue {
         self.retry_at = now + delay;
     }
 
-    /// The server rejected the first operation for good (4xx other than 409):
+    /// The server rejected the first operation for good (400, 404, 409):
     /// drop it so it does not block the rest.
     pub fn reject(&mut self) {
         self.ack();

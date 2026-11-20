@@ -1,0 +1,75 @@
+# Hub API
+
+PocketBase JS hooks in `backend/pb_hooks/hub.pb.js`. Every route needs
+`Authorization: Bearer <token>`; `pocketbase hub-add <name> [tz_offset_s]`
+creates a hub and prints its token once (only its sha256 is stored).
+Times are Unix seconds, durations tenths of a second, weights tenths of a gram.
+
+## GET /hub/state
+
+Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
+
+```json
+{
+  "version": "9f11211cba361089",
+  "server_time": 1795192232,
+  "tz_offset_s": 3600,
+  "beans": [
+    {"id": "…", "name": "Gatomboya", "origin": "Kenya, washed", "target_g": 36,
+     "added_at": 1795100000, "last_pulled_at": 1795150000}
+  ],
+  "pick": {"bean_id": "…", "at": 1795158000},
+  "firmware": "0.2.0"
+}
+```
+
+`beans` are the non-archived bags; `last_pulled_at` is the latest shot with
+that bean on any hub (`null` if never pulled). `pick` is the phone's pick for
+this hub or `null`. `version` changes whenever this content changes.
+`server_time` doubles as the hub's clock until SNTP runs. Maps to
+`core::hub::Input::{Beans, WallClock}`.
+
+## POST /hub/shots
+
+```json
+{"id": "abcdefghij12345", "started_at": 1790000000, "duration_ds": 286,
+ "yield_dg": null, "target_g": 36, "bean_id": "…", "stopped_by": "stopper"}
+```
+
+`id` is the client id from `core::queue::ShotId` (15 chars `[a-z0-9]`).
+`started_at`, `yield_dg`, `target_g`, `bean_id` may be `null`.
+
+| Status | Meaning | Queue |
+|---|---|---|
+| 201 `{"created": true, "bean_missing": false}` | stored | `ack` |
+| 200 `{"created": false}` | this hub already sent it | `ack` |
+| 400 | malformed | `reject` |
+| 409 | id used by another hub | `reject` |
+| 401 | bad token | stop syncing, show in Info |
+| network error, 5xx | | `failed` (backoff) |
+
+An unknown `bean_id` (deleted bag) is stored without bean and reported as
+`"bean_missing": true` instead of failing, so it never blocks the queue.
+
+## PATCH /hub/shots/{id}
+
+`{"bean_id": "…" | null}` and/or `{"yield_dg": 362}`. 200, 400 or 404 (not
+this hub's shot). Same queue mapping as above.
+
+## GET /hub/events
+
+Server-sent events. `event: state` with `{"version": "…"}` when the state
+changes (checked every second), `: ping` comments every 15 s, `retry: 3000`.
+The stream ends after 10 minutes; reconnect. On a new version, GET /hub/state.
+
+## GET /hub/firmware
+
+204 when there is no release. Otherwise:
+
+```json
+{"version": "0.2.0", "sha256": "…", "size": 1001776, "notes": "…",
+ "download": "/hub/firmware/<id>/download"}
+```
+
+`download` needs the same bearer token. Releases are records in the
+`firmware` collection (version, file, sha256, notes).

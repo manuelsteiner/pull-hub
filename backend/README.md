@@ -1,0 +1,52 @@
+# Backend (PocketBase)
+
+PocketBase 0.40.6 in the Incus container `pull-pb`, with the hub API as JS
+hooks. Contract: `docs/hub-api.md`.
+
+| Host | Container |
+|---|---|
+| `~/Projects/pull-hub/backend` | `/srv/pull/app` (`pb_migrations`, `pb_hooks`, `tests`) |
+| `~/.local/share/pull-pocketbase` | `/srv/pull/pb_data` (database and files) |
+
+Service: `systemctl status pocketbase` in the container, `0.0.0.0:8090`
+(from the host: `http://<pull-pb IP>:8090`, `incus list pull-pb`). Hooks
+reload on change; new migrations apply on restart.
+
+## First steps
+
+```sh
+incus exec pull-pb -- sudo -u pb pocketbase superuser upsert you@example.com 'a-long-password' --dir /srv/pull/pb_data
+incus exec pull-pb -- sudo -u pb pocketbase hub-add kitchen 3600 --dir /srv/pull/pb_data \
+    --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
+```
+
+The second command prints the hub token once; it goes into the firmware's
+git-ignored `secrets.rs` (milestone 7). Admin UI: `http://<pull-pb IP>:8090/_/`.
+
+## Tests
+
+```sh
+incus exec pull-pb -- python3 /srv/pull/app/tests/test_hub_api.py -v
+```
+
+Each run starts its own PocketBase on a free port with a temporary data dir.
+
+## Rebuild the container
+
+```sh
+incus launch images:debian/13 pull-pb
+incus config device add pull-pb app disk source=$HOME/Projects/pull-hub/backend path=/srv/pull/app shift=true
+incus config device add pull-pb data disk source=$HOME/.local/share/pull-pocketbase path=/srv/pull/pb_data shift=true
+incus exec pull-pb -- sh -c 'apt-get update && apt-get install -y unzip curl ca-certificates python3 sudo'
+incus exec pull-pb -- sh -c 'cd /tmp && V=0.40.6 &&
+  curl -sSLO https://github.com/pocketbase/pocketbase/releases/download/v$V/pocketbase_${V}_linux_amd64.zip &&
+  curl -sSLO https://github.com/pocketbase/pocketbase/releases/download/v$V/checksums.txt &&
+  grep linux_amd64.zip checksums.txt | sha256sum -c - && unzip -qo pocketbase_${V}_linux_amd64.zip pocketbase -d /usr/local/bin'
+incus exec pull-pb -- useradd -u 1000 -M -d /srv/pull -s /usr/sbin/nologin pb
+incus file push backend/pocketbase.service pull-pb/etc/systemd/system/pocketbase.service
+incus exec pull-pb -- systemctl enable --now pocketbase
+```
+
+The board reaches the server over Wi-Fi, so it needs a LAN-reachable address
+(an Incus `proxy` device on the host, or a bridged NIC). That is set up with
+milestone 7.

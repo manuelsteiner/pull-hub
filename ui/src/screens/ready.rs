@@ -2,16 +2,13 @@
 
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems};
 
-use super::common::{baseline_line_height_1, breathe, BottomLine, NumberUnit};
+use super::common::{breathe, BottomLine, NumberUnit, Slide, SLIDE_OUT_MS};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text};
 use crate::motion::{Ease, Tween};
 use crate::theme::{color, px, pxf, H, W};
 
-/// Carousel timings from the prototype.
-const OUT_MS: u32 = 180;
-const IN_MS: u32 = 340;
-const SLIDE: f32 = 44.0;
+/// Carousel timings from the prototype (slide timings in `common::Slide`).
 const PARALLAX: f32 = 0.55;
 const COUNT_MS: u32 = 320;
 const DOT_MS: u32 = 300;
@@ -77,7 +74,6 @@ impl ReadyScreen {
 
         let weight = NumberUnit::new(&mut root, fonts.big, px(56.0), fonts.unit, "g", W / 2, px(weight_top));
         let hint = BottomLine::new(&mut root, fonts.body);
-        let _ = baseline_line_height_1; // weight placement handled by NumberUnit
         ReadyScreen {
             root,
             grab,
@@ -189,30 +185,21 @@ impl ReadyScreen {
 
     pub fn update(&mut self, now: u32) {
         if let Some(tr) = &mut self.trans {
-            let t = now.saturating_sub(tr.start);
-            let d = tr.dir;
-            if t < OUT_MS {
-                // Outgoing: transform .18s ease-in, opacity .18s ease.
-                let p = t as f32 / OUT_MS as f32;
-                let dx = -d * SLIDE * Ease::EaseIn.apply(p);
-                let o = 1.0 - Ease::Ease.apply(p);
-                self.place(dx, o);
-            } else {
+            let slide = Slide { start: tr.start, dir: tr.dir };
+            let (dx, o, swapped, finished) = slide.at(now);
+            if swapped {
                 if let Some((bean, pos)) = tr.pending.take() {
-                    let at = tr.start + OUT_MS;
+                    let at = tr.start + SLIDE_OUT_MS;
                     self.fill(&bean);
                     let from = self.grams.at(at);
                     self.grams = Tween::new(at, COUNT_MS, from, bean.target_g as f32, Ease::OutCubic);
                     self.bean = Some(bean);
                     self.set_dots(at, pos, true);
                 }
-                let p = ((t - OUT_MS) as f32 / IN_MS as f32).min(1.0);
-                let dx = d * SLIDE * (1.0 - Ease::Out.apply(p));
-                let o = Ease::Ease.apply(p);
-                self.place(dx, o);
-                if p >= 1.0 {
-                    self.trans = None;
-                }
+            }
+            self.place(dx, o);
+            if finished {
+                self.trans = None;
             }
         } else {
             self.place(0.0, 1.0);

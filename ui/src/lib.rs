@@ -117,7 +117,11 @@ impl Ui {
                 self.ready.show(now, bean, pos, problems);
                 self.switch(now, Screen::Ready, self.current == Screen::Black);
             }
-            UiCommand::ShowBean { bean, pos, dir } => self.ready.go(now, bean, pos, dir),
+            UiCommand::ShowBean { bean, pos, dir } => match self.current {
+                // After a shot the swipe corrects the bean of the saved shot.
+                Screen::Done => self.done.go(now, &bean.name, dir),
+                _ => self.ready.go(now, bean, pos, dir),
+            },
             UiCommand::Problems(p) => self.ready.set_problems(p),
             UiCommand::ShotStart { mode, target_g } => {
                 self.shot.start(now, mode, target_g);

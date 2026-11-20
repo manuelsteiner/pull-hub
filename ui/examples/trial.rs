@@ -3,7 +3,7 @@
 //! the framebuffer is written as PNG into ui/trial-frames/<scenario>/.
 //!
 //!   cargo run -p pull-ui --example trial -- <scenario>
-//!   scenarios: wake-lines, wake-vector, shot-warm, carousel, done, all
+//!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe, all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::atomic::{AtomicU32, Ordering}};
 
@@ -116,6 +116,31 @@ fn main() {
         s.push((start + 3000, UiCommand::ShotPhase(ShotPhase::Latched)));
         s.sort_by_key(|(t, _)| *t);
         play(&fb, &mut ui, "shot-warm", start + 7000, s);
+    }
+    if run("cold-shot") || run("cold-late") {
+        for (name, phases) in [
+            ("cold-shot", vec![(1800, ShotPhase::Brewing), (3000, ShotPhase::Latched)]),
+            ("cold-late", vec![(4000, ShotPhase::Latched)]),
+        ] {
+            if !run(name) {
+                continue;
+            }
+            // Woke on the reed switch: no wake animation, the clock runs from 0.
+            let mut s = vec![(0, UiCommand::ShotStart { mode: ShotMode::Cold, target_g: 36 })];
+            for i in 1..=70u32 {
+                s.push((i * 100, UiCommand::ShotClock { tenths: i }));
+            }
+            s.extend(phases.into_iter().map(|(t, p)| (t, UiCommand::ShotPhase(p))));
+            s.sort_by_key(|(t, _)| *t);
+            play(&fb, &mut ui, name, 6500, s);
+        }
+    }
+    if run("done-swipe") {
+        play(&fb, &mut ui, "done-swipe", 9000, vec![
+            (0, UiCommand::Done { tenths: 286, yield_dg: None, bean_name: "Gatomboya".into(), saved: SaveState::HubOnly }),
+            (3000, UiCommand::ShotYield { yield_dg: 362 }),
+            (4000, UiCommand::ShowBean { bean: b[3].clone(), pos: pos(3), dir: Direction::Next }),
+        ]);
     }
     if run("carousel") {
         play(&fb, &mut ui, "carousel", 2000, vec![

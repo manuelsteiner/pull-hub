@@ -102,37 +102,55 @@ impl NumberUnit {
 pub enum IconKind {
     /// Breathing crema drop, 10 x 12 (viewBox 64 x 72, stroke 7).
     Drop,
+    /// Mini paddle, 16 x 16 (viewBox 24 x 24), rotates around (12, 5).
+    MiniPaddle,
 }
+
+/// Mini paddle wedge and pivot (prototype `MINI`).
+const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
 
 pub struct Icon {
     canvas: VCanvas,
     kind: IconKind,
     pub w: i32,
     pub h: i32,
+    /// Extra canvas border (the mini paddle swings outside its box).
+    margin: i32,
 }
 
 impl Icon {
     pub fn new(parent: &mut Node, kind: IconKind) -> Icon {
-        let (w, h) = match kind {
-            IconKind::Drop => (px(10.0), px(12.0)),
+        let (w, h, margin) = match kind {
+            IconKind::Drop => (px(10.0), px(12.0), 1),
+            IconKind::MiniPaddle => (px(16.0), px(16.0), px(4.0)),
         };
-        // 1 px margin around the viewBox so round strokes are not clipped.
-        let canvas = VCanvas::new(parent, 0, 0, w as u32 + 2, h as u32 + 2);
-        let mut icon = Icon { canvas, kind, w, h };
-        icon.draw();
+        let canvas = VCanvas::new(parent, 0, 0, (w + 2 * margin) as u32, (h + 2 * margin) as u32);
+        let mut icon = Icon { canvas, kind, w, h, margin };
+        match kind {
+            IconKind::Drop => icon.draw_drop(),
+            IconKind::MiniPaddle => icon.draw_mini(35.0, color::TEXT),
+        }
         icon
     }
 
-    fn draw(&mut self) {
+    fn draw_drop(&mut self) {
         self.canvas.clear();
-        match self.kind {
-            IconKind::Drop => {
-                let s = self.w as f32 / 64.0;
-                let m = Affine::translate(1.0, 1.0).then(&Affine::scale(s));
-                let drop = Path::parse(paths::DROP).transformed(&m);
-                self.canvas.stroke(&[drop.subpaths[0].pts.clone()], 7.0 * s, color::CREMA, 1.0);
-            }
-        }
+        let s = self.w as f32 / 64.0;
+        let m = Affine::translate(self.margin as f32, self.margin as f32).then(&Affine::scale(s));
+        let drop = Path::parse(paths::DROP).transformed(&m);
+        self.canvas.stroke(&[drop.subpaths[0].pts.clone()], 7.0 * s, color::CREMA, 1.0);
+        self.canvas.commit();
+    }
+
+    /// Mini paddle at `deg` (35 = brew, -35 = released) in `c`.
+    pub fn draw_mini(&mut self, deg: f32, c: u32) {
+        let s = self.w as f32 / 24.0;
+        let m = Affine::translate(self.margin as f32, self.margin as f32).then(&Affine::scale(s));
+        let lever = m.then(&Affine::rotate_about(deg, Pt::new(12.0, 5.0)));
+        let wedge = Path::parse(MINI_WEDGE).transformed(&lever).subpaths[0].pts.clone();
+        self.canvas.clear();
+        self.canvas.stroke(&[wedge], 1.5 * s, c, 1.0);
+        self.canvas.circle(m.apply(Pt::new(12.0, 5.0)), 1.4 * s, color::BG, c, 1.2 * s);
         self.canvas.commit();
     }
 
@@ -142,61 +160,98 @@ impl Icon {
 }
 
 /// The bottom line (prototype `.bl`): optional icon + text, centred, 22 px
-/// from the bottom, 12 px muted text, 6 px gap.
+/// from the bottom, 12 px muted text, 6 px gap. Each icon kind is created
+/// once and kept (LVGL holds a pointer to its pixels); others are hidden.
 pub struct BottomLine {
     pub text: Text,
-    icon: Option<Icon>,
-    icon_shown: bool,
+    icons: Vec<Icon>,
+    shown: Option<IconKind>,
     bottom: i32,
 }
 
 impl BottomLine {
     pub fn new(parent: &mut Node, font: Font) -> Self {
         let text = Text::new(parent, font, color::MUTED);
-        BottomLine { text, icon: None, icon_shown: false, bottom: px(292.0 - 22.0) }
+        BottomLine { text, icons: Vec::new(), shown: None, bottom: px(292.0 - 22.0) }
     }
 
-    /// Set the content and re-centre. The icon is created on first use.
+    /// Set the content and re-centre.
     pub fn set(&mut self, parent: &mut Node, icon: Option<IconKind>, text: &str) {
         self.text.set_text(text);
         if let Some(k) = icon {
-            if self.icon.as_ref().map(|i| i.kind) != Some(k) {
-                self.icon = Some(Icon::new(parent, k));
+            if !self.icons.iter().any(|i| i.kind == k) {
+                self.icons.push(Icon::new(parent, k));
             }
         }
-        self.icon_shown = icon.is_some();
-        if let Some(i) = &mut self.icon {
-            i.node().set_hidden(!self.icon_shown);
+        self.shown = icon;
+        for i in &mut self.icons {
+            let hide = Some(i.kind) != icon;
+            i.node().set_hidden(hide);
         }
         self.layout();
     }
 
+    /// The shown icon, if it is of `kind`.
+    pub fn icon(&mut self, kind: IconKind) -> Option<&mut Icon> {
+        if self.shown != Some(kind) {
+            return None;
+        }
+        self.icons.iter_mut().find(|i| i.kind == kind)
+    }
+
     fn layout(&mut self) {
         let lh = self.text.font.line_height;
-        let (iw, ih) = match (&self.icon, self.icon_shown) {
-            (Some(i), true) => (i.w, i.h),
-            _ => (0, 0),
-        };
-        let gap = if self.icon_shown { px(6.0) } else { 0 };
+        let shown = self.shown;
+        let (iw, ih, margin) = self.icons.iter().find(|i| Some(i.kind) == shown).map_or((0, 0, 0), |i| (i.w, i.h, i.margin));
+        let gap = if shown.is_some() { px(6.0) } else { 0 };
         let box_h = lh.max(ih);
         let top = self.bottom - box_h;
         let x0 = (W - (iw + gap + self.text.width())) / 2;
-        if let (Some(i), true) = (&mut self.icon, self.icon_shown) {
-            i.node().set_pos(x0 - 1, top + (box_h - ih) / 2 - 1);
+        if let Some(i) = self.icons.iter_mut().find(|i| Some(i.kind) == shown) {
+            i.node().set_pos(x0 - margin, top + (box_h - ih) / 2 - margin);
         }
         self.text.node().set_pos(x0 + iw + gap, top + (box_h - lh) / 2);
     }
 
     pub fn set_opa(&mut self, o: f32) {
         self.text.node().set_opa(o);
-        if let Some(i) = &mut self.icon {
+        for i in &mut self.icons {
             i.node().set_opa(o);
         }
     }
 
-    pub fn icon_opa(&mut self, o: f32) {
-        if let Some(i) = &mut self.icon {
+    /// Breathing for the drop icon (the mini paddle does not breathe).
+    pub fn drop_opa(&mut self, o: f32) {
+        if let Some(i) = self.icon(IconKind::Drop) {
             i.node().set_opa(o);
+        }
+    }
+}
+
+/// Carousel motion (prototype `mk().go()`): the outgoing content slides
+/// `SLIDE` px and fades (180 ms, transform ease-in, opacity ease), then the
+/// new content comes in from the other side (340 ms ease-out).
+#[derive(Debug, Clone, Copy)]
+pub struct Slide {
+    pub start: u32,
+    /// +1: content moves left (swipe left, `Direction::Next`).
+    pub dir: f32,
+}
+
+pub const SLIDE_OUT_MS: u32 = 180;
+pub const SLIDE_IN_MS: u32 = 340;
+const SLIDE_PX: f32 = 44.0;
+
+impl Slide {
+    /// (dx in prototype px for a factor-1 element, opacity, swapped, finished)
+    pub fn at(&self, now: u32) -> (f32, f32, bool, bool) {
+        let t = now.saturating_sub(self.start);
+        if t < SLIDE_OUT_MS {
+            let p = t as f32 / SLIDE_OUT_MS as f32;
+            (-self.dir * SLIDE_PX * Ease::EaseIn.apply(p), 1.0 - Ease::Ease.apply(p), false, false)
+        } else {
+            let p = ((t - SLIDE_OUT_MS) as f32 / SLIDE_IN_MS as f32).min(1.0);
+            (self.dir * SLIDE_PX * (1.0 - Ease::Out.apply(p)), Ease::Ease.apply(p), true, p >= 1.0)
         }
     }
 }

@@ -14,5 +14,5 @@ Things deferred until the hardware arrives:
 - [ ] Touch: logging, then gestures (swipe, pull-down) into `UiEvent`.
 - [ ] AXP2101 readings and charge limits.
 - [ ] Deep sleep, EXT1 wake sources, sleep current with a USB meter.
-- [ ] Reed switch on GPIO17 with the real solenoid.
+- [ ] Reed switch on GPIO17 with the real solenoid: GPIO edge ISR -> timestamp queue -> `core::reed::ReedDetector`; confirm 100 Hz pulses and pick `close_gap_ms` (30 to 50 ms) from a scope/log; on wake by GPIO17 call `assume_open`.
 - [ ] BLE against the real ShotStopper.

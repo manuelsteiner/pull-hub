@@ -63,4 +63,5 @@ All timing comes from `ui/src/motion.rs`, a CSS-exact `cubic-bezier` solver. LVG
 1. Panel bring-up behind `platform::spawn`'s flush (esp_lcd QSPI for the detected revision), plus the 2 px rounder.
 2. Measure the frame rate of the shot screen's release phase (clock layer scale plus paddle raster) and of the carousel. If it is under 30 fps, do the async flush with two buffers first, then trim the clock layer.
 3. Turn off unused LVGL widgets in `lv_conf.h` to win back flash.
-4. Feed touch into the view as gestures (swipe, pull-down) and map them to `UiEvent`s.
+4. View gaps found by the hub tests: the done screen ignores `ShowBean` (bean swipe after a shot, which also restarts the countdown), and the cold shot path does not draw the mini paddle hint on `ShotPhase` yet.
+5. Feed touch into the view as gestures (swipe, pull-down) and map them to `UiEvent`s.

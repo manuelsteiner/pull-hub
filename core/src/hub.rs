@@ -1,0 +1,556 @@
+//! The hub's state machine: inputs from the hardware, BLE, network and the
+//! view come in, [`Action`]s for the firmware and [`UiCommand`]s for the view
+//! go out. No hardware, no clocks of its own: every input carries `now`.
+//!
+//! States: off, sleeping (animation, then deep sleep), wake, ready, shot,
+//! flush, done. The system center and Wi-Fi setup are overlays on ready.
+//!
+//! Rules from the spec's "Behaviour rules":
+//! - The reed switch beats everything: from any state a paddle pull starts
+//!   the shot clock. Only "off" (after a PWR long press) ignores it.
+//! - Warnings inform, they never block a shot.
+//! - Shots save immediately with the bean on screen; picking a bean
+//!   afterwards is a correction.
+//! - After a shot, the pulled bean becomes the new default unless the phone
+//!   picked another.
+
+use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
+use crate::queue::{ShotId, ShotRecord, StoppedBy};
+use crate::reed::{Ms, ShotKind, ValveEvent};
+use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand, UiEvent};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubConfig {
+    /// Ready screen without interaction for this long: sleep.
+    pub idle_sleep_ms: Ms,
+    /// How long "FLUSH, Not logged" stays (spec: 1.6 s).
+    pub flush_show_ms: Ms,
+    /// Latch time before any shot was measured (spec: 3 s).
+    pub default_latch_ms: u32,
+    /// Wi-Fi setup hotspot stops after this (spec: 5 minutes).
+    pub hotspot_ms: Ms,
+    /// Below this battery level the wake and sleep screens warn.
+    pub low_battery_percent: u8,
+    /// Target used when there are no beans.
+    pub default_target_g: u16,
+}
+
+impl Default for HubConfig {
+    fn default() -> Self {
+        Self {
+            idle_sleep_ms: 60_000,
+            flush_show_ms: 1_600,
+            default_latch_ms: 3_000,
+            hotspot_ms: 300_000,
+            low_battery_percent: 15,
+            default_target_g: 36,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeCause {
+    /// Power on or reset.
+    PowerOn,
+    /// The reed switch woke it: a shot is already running.
+    Reed,
+    Touch,
+    BootButton,
+}
+
+/// ShotStopper status characteristic (0xFF12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopperStatus {
+    Idle,
+    Brewing,
+    Latched,
+    Stopped,
+    Completed,
+}
+
+impl StopperStatus {
+    pub fn from_raw(v: u8) -> Option<Self> {
+        Some(match v {
+            0 => Self::Idle,
+            1 => Self::Brewing,
+            2 => Self::Latched,
+            3 => Self::Stopped,
+            4 => Self::Completed,
+            _ => return None,
+        })
+    }
+}
+
+/// What is reachable right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Links {
+    /// BLE connection to the ShotStopper.
+    pub stopper: bool,
+    /// The ShotStopper's scale (link bit 0).
+    pub scale: bool,
+    /// The backend.
+    pub server: bool,
+}
+
+impl Links {
+    fn problems(&self) -> Problems {
+        Problems { stopper_missing: !self.stopper, scale_missing: !self.scale, server_offline: !self.server }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Input {
+    /// Started (from deep sleep or power-on).
+    Boot { cause: WakeCause, battery_percent: Option<u8>, updated_to: Option<String> },
+    /// Wall clock became known (SNTP or RTC): Unix seconds at `now`.
+    WallClock { unix: Unix, tz_offset_s: i64 },
+    /// From the reed detector.
+    Valve(ValveEvent),
+    /// Regular tick (every 50 ms is enough for the 100 ms clock).
+    Tick,
+    Stopper(StopperStatus),
+    /// Yield from the ShotStopper (0.1 g; `None` for 0xFFFF).
+    StopperYield(Option<u16>),
+    Links(Links),
+    Beans { beans: Vec<Bean>, pick: Option<PhonePick> },
+    /// Measured latch time loaded from NVS at boot.
+    LatchMs(u32),
+    Battery(u8),
+    Ui(UiEvent),
+    PowerLongPress,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Ui(UiCommand),
+    /// Queue (and persist) a new shot.
+    SaveShot(ShotRecord),
+    /// Correct the bean of a saved shot.
+    SetShotBean { id: ShotId, bean_id: Option<String> },
+    /// Write the target to the ShotStopper (0xFF11, whole grams).
+    SetStopperGoal(u8),
+    /// Store the measured latch time in NVS.
+    StoreLatchMs(u32),
+    StartHotspot,
+    StopHotspot,
+    DeepSleep,
+    PowerOff,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Shot {
+    start: Ms,
+    mode: ShotMode,
+    target_g: u16,
+    bean_id: Option<String>,
+    latched_at: Option<Ms>,
+    stopper_stopped: bool,
+    tenths: u32,
+    wall_start: Option<Unix>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum State {
+    /// Before the first input.
+    Booting,
+    Wake,
+    Ready,
+    Shot(Shot),
+    Flush { until: Ms },
+    Done { id: ShotId },
+    /// Sleep animation running; then deep sleep or power off.
+    Sleeping { power_off: bool },
+    /// Deep sleep requested; nothing happens until the next boot.
+    Asleep,
+    Off,
+}
+
+pub struct Hub {
+    cfg: HubConfig,
+    state: State,
+    links: Links,
+    beans: Vec<Bean>,
+    pick: Option<PhonePick>,
+    carousel: Option<Carousel>,
+    /// Selected carousel index.
+    index: usize,
+    latch_ms: u32,
+    yield_dg: Option<u16>,
+    battery: Option<u8>,
+    /// (monotonic ms, Unix s) pair and time zone, once known.
+    wall: Option<(Ms, Unix, i64)>,
+    last_activity: Ms,
+    system_center_open: bool,
+    hotspot_until: Option<Ms>,
+    rng: u64,
+    /// Time of the input being handled.
+    now: Ms,
+}
+
+impl Hub {
+    /// `seed`: random bytes for shot ids (hardware RNG on the board).
+    pub fn new(cfg: HubConfig, seed: [u8; 8]) -> Hub {
+        let latch_ms = cfg.default_latch_ms;
+        Hub {
+            cfg,
+            state: State::Booting,
+            links: Links::default(),
+            beans: Vec::new(),
+            pick: None,
+            carousel: None,
+            index: 0,
+            latch_ms,
+            yield_dg: None,
+            battery: None,
+            wall: None,
+            last_activity: 0,
+            system_center_open: false,
+            hotspot_until: None,
+            rng: u64::from_le_bytes(seed) | 1,
+            now: 0,
+        }
+    }
+
+    pub fn is_shot_running(&self) -> bool {
+        matches!(self.state, State::Shot(_))
+    }
+
+    pub fn state_name(&self) -> &'static str {
+        match self.state {
+            State::Booting => "booting",
+            State::Wake => "wake",
+            State::Ready => "ready",
+            State::Shot(_) => "shot",
+            State::Flush { .. } => "flush",
+            State::Done { .. } => "done",
+            State::Sleeping { .. } => "sleeping",
+            State::Asleep => "asleep",
+            State::Off => "off",
+        }
+    }
+
+    pub fn handle(&mut self, now: Ms, input: Input) -> Vec<Action> {
+        self.now = now;
+        let mut out = Vec::new();
+        match input {
+            Input::Boot { cause, battery_percent, updated_to } => self.boot(now, cause, battery_percent, updated_to, &mut out),
+            Input::WallClock { unix, tz_offset_s } => self.wall = Some((now, unix, tz_offset_s)),
+            Input::Valve(ValveEvent::Opened { at }) => self.valve_opened(now, at, &mut out),
+            Input::Valve(ValveEvent::Closed { opened_at, at, kind }) => self.valve_closed(now, at - opened_at, kind, &mut out),
+            Input::Tick => self.tick(now, &mut out),
+            Input::Stopper(s) => self.stopper(now, s, &mut out),
+            Input::StopperYield(y) => self.yield_dg = y,
+            Input::Links(l) => {
+                if l != self.links {
+                    let old = self.links.problems();
+                    self.links = l;
+                    if l.problems() != old {
+                        out.push(Action::Ui(UiCommand::Problems(l.problems())));
+                    }
+                }
+            }
+            Input::Beans { beans, pick } => {
+                self.beans = beans;
+                self.pick = pick;
+                self.rebuild(now, &mut out);
+            }
+            Input::LatchMs(ms) => self.latch_ms = ms,
+            Input::Battery(p) => self.battery = Some(p),
+            Input::Ui(e) => self.ui_event(now, e, &mut out),
+            Input::PowerLongPress => {
+                if !matches!(self.state, State::Off | State::Asleep) {
+                    self.stop_hotspot(&mut out);
+                    self.state = State::Sleeping { power_off: true };
+                    out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
+                }
+            }
+        }
+        out
+    }
+
+    // ---- inputs ----
+
+    fn boot(&mut self, now: Ms, cause: WakeCause, battery: Option<u8>, updated_to: Option<String>, out: &mut Vec<Action>) {
+        self.battery = battery;
+        self.last_activity = now;
+        if cause == WakeCause::Reed {
+            // Woke on the paddle: the shot is already running.
+            self.start_shot(now, now, true, out);
+            return;
+        }
+        self.state = State::Wake;
+        let line = match (self.low_battery(), updated_to) {
+            (Some(p), _) => Some(BottomLine::LowBattery { percent: p }),
+            (None, Some(v)) => Some(BottomLine::Updated { version: v }),
+            (None, None) => None,
+        };
+        out.push(Action::Ui(UiCommand::Wake { line }));
+    }
+
+    fn valve_opened(&mut self, now: Ms, at: Ms, out: &mut Vec<Action>) {
+        match self.state {
+            State::Off | State::Shot(_) => {}
+            // Woke from sleep or still in the wake animation: cold start.
+            State::Booting | State::Asleep | State::Wake => self.start_shot(now, at, true, out),
+            _ => self.start_shot(now, at, false, out),
+        }
+    }
+
+    fn start_shot(&mut self, now: Ms, at: Ms, cold: bool, out: &mut Vec<Action>) {
+        self.system_center_open = false;
+        self.stop_hotspot(out);
+        let auto = self.links.problems().auto_stop();
+        let mode = match (auto, cold) {
+            (false, _) => ShotMode::TimingOnly,
+            (true, true) => ShotMode::Cold,
+            (true, false) => ShotMode::Warm,
+        };
+        let bean = self.selected();
+        let target_g = bean.map_or(self.cfg.default_target_g, |b| b.target_g);
+        let shot = Shot {
+            start: at,
+            mode,
+            target_g,
+            bean_id: bean.map(|b| b.id.clone()),
+            latched_at: None,
+            stopper_stopped: false,
+            tenths: u32::MAX,
+            wall_start: self.wall_at(at),
+        };
+        self.yield_dg = None;
+        self.state = State::Shot(shot);
+        out.push(Action::Ui(UiCommand::ShotStart { mode, target_g }));
+        self.tick(now, out);
+    }
+
+    fn valve_closed(&mut self, now: Ms, duration: Ms, kind: ShotKind, out: &mut Vec<Action>) {
+        let State::Shot(shot) = &self.state else { return };
+        let shot = shot.clone();
+        self.last_activity = now;
+        if kind == ShotKind::Flush {
+            self.state = State::Flush { until: now + self.cfg.flush_show_ms };
+            out.push(Action::Ui(UiCommand::Flush));
+            return;
+        }
+        let id = self.next_id();
+        let tenths = (duration / 100) as u32;
+        let record = ShotRecord {
+            id: id.clone(),
+            started_at: shot.wall_start,
+            duration_ds: tenths,
+            yield_dg: self.yield_dg,
+            target_g: Some(shot.target_g),
+            bean_id: shot.bean_id.clone(),
+            stopped_by: if shot.latched_at.is_some() || shot.stopper_stopped { StoppedBy::Stopper } else { StoppedBy::Paddle },
+        };
+        // The pulled bean becomes the default (until the phone picks another).
+        if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {
+            if let Some(b) = self.beans.iter_mut().find(|b| &b.id == bid) {
+                b.last_pulled_at = Some(t);
+            }
+        }
+        out.push(Action::SaveShot(record));
+        let bean_name = self.selected().map_or_else(String::new, |b| b.name.clone());
+        let saved = if self.links.server { SaveState::Server } else { SaveState::HubOnly };
+        out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved }));
+        self.state = State::Done { id };
+    }
+
+    fn tick(&mut self, now: Ms, out: &mut Vec<Action>) {
+        match &mut self.state {
+            State::Shot(shot) => {
+                let tenths = (now.saturating_sub(shot.start) / 100) as u32;
+                if tenths != shot.tenths {
+                    shot.tenths = tenths;
+                    out.push(Action::Ui(UiCommand::ShotClock { tenths }));
+                }
+                // Bluetooth down during a warm shot: swing the paddle after
+                // the latch time measured on the last shot.
+                if shot.mode == ShotMode::Warm
+                    && shot.latched_at.is_none()
+                    && !self.links.stopper
+                    && now.saturating_sub(shot.start) >= self.latch_ms as Ms
+                {
+                    shot.latched_at = Some(now);
+                    out.push(Action::Ui(UiCommand::ShotPhase(ShotPhase::Latched)));
+                }
+            }
+            State::Flush { until } if now >= *until => {
+                self.enter_ready(now, out);
+            }
+            State::Ready => {
+                if let Some(t) = self.hotspot_until {
+                    if now >= t {
+                        self.stop_hotspot(out);
+                    }
+                }
+                let idle = now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
+                if idle && !self.system_center_open && self.hotspot_until.is_none() {
+                    self.state = State::Sleeping { power_off: false };
+                    let line = self.low_battery().map(|p| BottomLine::LowBattery { percent: p });
+                    out.push(Action::Ui(UiCommand::Sleep { line }));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn stopper(&mut self, now: Ms, s: StopperStatus, out: &mut Vec<Action>) {
+        let State::Shot(shot) = &mut self.state else { return };
+        match s {
+            StopperStatus::Brewing => out.push(Action::Ui(UiCommand::ShotPhase(ShotPhase::Brewing))),
+            StopperStatus::Latched if shot.latched_at.is_none() => {
+                shot.latched_at = Some(now);
+                let measured = now.saturating_sub(shot.start).min(u32::MAX as Ms) as u32;
+                self.latch_ms = measured;
+                out.push(Action::StoreLatchMs(measured));
+                out.push(Action::Ui(UiCommand::ShotPhase(ShotPhase::Latched)));
+            }
+            StopperStatus::Stopped | StopperStatus::Completed => shot.stopper_stopped = true,
+            _ => {}
+        }
+    }
+
+    fn ui_event(&mut self, now: Ms, e: UiEvent, out: &mut Vec<Action>) {
+        self.last_activity = now;
+        match (&self.state, e) {
+            (State::Wake, UiEvent::WakeFinished) => self.enter_ready(now, out),
+            (&State::Sleeping { power_off }, UiEvent::SleepFinished) => {
+                out.push(if power_off { Action::PowerOff } else { Action::DeepSleep });
+                self.state = if power_off { State::Off } else { State::Asleep };
+            }
+            (State::Done { .. }, UiEvent::CountdownFinished) => {
+                self.state = State::Asleep;
+                out.push(Action::DeepSleep);
+            }
+            (State::Ready, UiEvent::SwipeLeft) => {
+                self.swipe(Direction::Next, out);
+            }
+            (State::Ready, UiEvent::SwipeRight) => {
+                self.swipe(Direction::Prev, out);
+            }
+            (State::Done { id }, UiEvent::SwipeLeft | UiEvent::SwipeRight) => {
+                let id = id.clone();
+                let dir = if e == UiEvent::SwipeLeft { Direction::Next } else { Direction::Prev };
+                if self.swipe(dir, out) {
+                    let bean_id = self.selected().map(|b| b.id.clone());
+                    out.push(Action::SetShotBean { id, bean_id });
+                }
+            }
+            (State::Ready, UiEvent::SystemCenterOpened) => self.system_center_open = true,
+            (_, UiEvent::SystemCenterClosed) => self.system_center_open = false,
+            (State::Ready, UiEvent::TileTapped(crate::ui::Tile::Setup)) => {
+                self.hotspot_until = Some(now + self.cfg.hotspot_ms);
+                out.push(Action::StartHotspot);
+            }
+            (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
+            _ => {}
+        }
+    }
+
+    // ---- helpers ----
+
+    fn enter_ready(&mut self, now: Ms, out: &mut Vec<Action>) {
+        self.state = State::Ready;
+        self.last_activity = now;
+        self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
+        self.index = self.carousel.as_ref().map_or(0, |c| c.anchor);
+        let (bean, pos) = self.card();
+        if let Some(g) = self.selected().map(|b| b.target_g) {
+            out.push(Action::SetStopperGoal(g.min(255) as u8));
+        }
+        out.push(Action::Ui(UiCommand::Ready { bean, pos, problems: self.links.problems() }));
+    }
+
+    /// New beans from the server: keep the selection when it still exists.
+    fn rebuild(&mut self, now: Ms, out: &mut Vec<Action>) {
+        if self.state != State::Ready {
+            return;
+        }
+        let selected = self.selected().map(|b| b.id.clone());
+        let before = self.card();
+        self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
+        self.index = match (&self.carousel, selected) {
+            (Some(c), Some(id)) => c.index_of(&id).unwrap_or(c.anchor),
+            (Some(c), None) => c.anchor,
+            (None, _) => 0,
+        };
+        let after = self.card();
+        if after != before {
+            self.last_activity = now;
+            out.push(Action::Ui(UiCommand::Ready { bean: after.0, pos: after.1, problems: self.links.problems() }));
+        }
+    }
+
+    /// Move the selection; returns whether it moved.
+    fn swipe(&mut self, dir: Direction, out: &mut Vec<Action>) -> bool {
+        let Some(c) = &self.carousel else { return false };
+        let next = match dir {
+            Direction::Next if self.index + 1 < c.len() => self.index + 1,
+            Direction::Prev if self.index > 0 => self.index - 1,
+            _ => return false, // the view rubber-bands at the ends
+        };
+        self.index = next;
+        let (bean, pos) = self.card();
+        let g = bean.target_g;
+        out.push(Action::Ui(UiCommand::ShowBean { bean, pos, dir }));
+        if self.state == State::Ready {
+            out.push(Action::SetStopperGoal(g.min(255) as u8));
+        }
+        true
+    }
+
+    fn selected(&self) -> Option<&Bean> {
+        self.carousel.as_ref().and_then(|c| c.beans.get(self.index))
+    }
+
+    fn card(&self) -> (BeanCard, CarouselPos) {
+        match &self.carousel {
+            Some(c) => {
+                let (today, tz) = self.today();
+                (c.card(self.index, today, tz), c.pos(self.index))
+            }
+            None => (
+                BeanCard { tag: String::new(), name: "No beans yet".into(), origin: "Add a bag on your phone".into(), target_g: self.cfg.default_target_g },
+                CarouselPos { index: 0, count: 1, anchor: 0 },
+            ),
+        }
+    }
+
+    fn wall_at(&self, at: Ms) -> Option<Unix> {
+        self.wall.map(|(m, u, _)| u + (at as i64 - m as i64) / 1000)
+    }
+
+    fn today(&self) -> (Option<i64>, i64) {
+        match (self.wall, self.wall_at(self.now)) {
+            (Some((_, _, tz)), Some(t)) => (Some(local_day(t, tz)), tz),
+            _ => (None, 0),
+        }
+    }
+
+    fn low_battery(&self) -> Option<u8> {
+        self.battery.filter(|p| *p <= self.cfg.low_battery_percent)
+    }
+
+    fn stop_hotspot(&mut self, out: &mut Vec<Action>) {
+        if self.hotspot_until.take().is_some() {
+            out.push(Action::StopHotspot);
+        }
+    }
+
+    fn next_id(&mut self) -> ShotId {
+        // splitmix64, seeded from the hardware RNG at boot.
+        let mut next = || {
+            self.rng = self.rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        let (a, b) = (next(), next());
+        let mut bytes = [0u8; 16];
+        bytes[..8].copy_from_slice(&a.to_le_bytes());
+        bytes[8..].copy_from_slice(&b.to_le_bytes());
+        ShotId::from_random(bytes)
+    }
+}

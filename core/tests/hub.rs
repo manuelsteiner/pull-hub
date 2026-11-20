@@ -1,0 +1,346 @@
+//! Hub scenarios, driven like the firmware drives it: reed pulses through the
+//! real detector, ticks every 10 ms, BLE and UI events at given times.
+
+use pull_core::beans::{Bean, PhonePick};
+use pull_core::hub::{Action, Hub, HubConfig, Input, Links, StopperStatus, WakeCause};
+use pull_core::queue::StoppedBy;
+use pull_core::reed::{Ms, ReedConfig, ReedDetector};
+use pull_core::ui::{BottomLine, Direction, SaveState, ShotMode, ShotPhase, UiCommand, UiEvent};
+
+const DAY: i64 = 86_400;
+const NOW_UNIX: i64 = 20_000 * DAY + 8 * 3600;
+
+struct Sim {
+    hub: Hub,
+    reed: ReedDetector,
+    t: Ms,
+    log: Vec<(Ms, Action)>,
+}
+
+impl Sim {
+    fn new() -> Sim {
+        Sim { hub: Hub::new(HubConfig::default(), [7; 8]), reed: ReedDetector::new(ReedConfig::default()), t: 0, log: Vec::new() }
+    }
+
+    fn send(&mut self, input: Input) -> Vec<Action> {
+        let out = self.hub.handle(self.t, input);
+        self.log.extend(out.iter().cloned().map(|a| (self.t, a)));
+        out
+    }
+
+    /// Advance to `until`, ticking every 10 ms; `pulses` = 100 Hz reed pulses while true.
+    fn run(&mut self, until: Ms, pulses: bool) {
+        while self.t < until {
+            self.t += 10;
+            let ev = if pulses { self.reed.pulse(self.t) } else { self.reed.poll(self.t) };
+            if let Some(e) = ev {
+                self.send(Input::Valve(e));
+            }
+            self.send(Input::Tick);
+        }
+    }
+
+    fn ui(&self) -> Vec<UiCommand> {
+        self.log.iter().filter_map(|(_, a)| if let Action::Ui(c) = a { Some(c.clone()) } else { None }).collect()
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        self.log.iter().map(|(_, a)| a.clone()).filter(|a| !matches!(a, Action::Ui(_))).collect()
+    }
+
+    fn clear(&mut self) {
+        self.log.clear();
+    }
+
+    /// Boot by touch with everything connected and the prototype's beans.
+    fn ready() -> Sim {
+        let mut s = Sim::new();
+        s.send(Input::WallClock { unix: NOW_UNIX, tz_offset_s: 0 });
+        s.send(Input::Links(Links { stopper: true, scale: true, server: true }));
+        s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "gatomboya".into(), at: NOW_UNIX - 600 }) });
+        s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None });
+        s.run(2_800, false);
+        s.send(Input::Ui(UiEvent::WakeFinished));
+        s
+    }
+}
+
+fn bean(id: &str, name: &str, g: u16, added_days: i64, pulled_days: Option<i64>) -> Bean {
+    Bean {
+        id: id.into(),
+        name: name.into(),
+        origin: "Origin".into(),
+        target_g: g,
+        added_at: NOW_UNIX - added_days * DAY,
+        last_pulled_at: pulled_days.map(|d| NOW_UNIX - d * DAY),
+    }
+}
+
+fn beans() -> Vec<Bean> {
+    vec![
+        bean("paraiso", "Finca El Paraíso", 38, 2, None),
+        bean("hartume", "Hartume", 40, 1, None),
+        bean("gatomboya", "Gatomboya", 36, 20, Some(5)),
+        bean("santa", "Santa Bárbara", 34, 25, Some(1)),
+        bean("kigeyo", "Kigeyo", 38, 30, Some(3)),
+    ]
+}
+
+#[test]
+fn wake_shows_ready_with_the_phone_pick_and_sets_the_goal() {
+    let s = Sim::ready();
+    let ui = s.ui();
+    assert!(ui.contains(&UiCommand::Wake { line: None }));
+    match ui.last().unwrap() {
+        UiCommand::Ready { bean, pos, problems } => {
+            assert_eq!(bean.name, "Gatomboya");
+            assert_eq!(bean.tag, "FROM YOUR PHONE");
+            assert_eq!((pos.index, pos.count, pos.anchor), (2, 5, 2));
+            assert!(problems.auto_stop());
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(s.actions().contains(&Action::SetStopperGoal(36)));
+}
+
+#[test]
+fn warm_shot_latches_saves_and_sleeps_after_the_countdown() {
+    let mut s = Sim::ready();
+    s.clear();
+    // 28 s shot; the ShotStopper latches at 3.0 s and stops it at the end.
+    let start = s.t;
+    s.run(start + 3_000, true);
+    s.send(Input::Stopper(StopperStatus::Latched));
+    s.run(start + 28_000, true);
+    s.send(Input::StopperYield(Some(362)));
+    s.send(Input::Stopper(StopperStatus::Completed));
+    s.run(start + 28_200, false);
+
+    let ui = s.ui();
+    assert_eq!(ui[0], UiCommand::ShotStart { mode: ShotMode::Warm, target_g: 36 });
+    // The clock counts in tenths, once per change, starting at 0.0.
+    let clocks: Vec<u32> = ui.iter().filter_map(|c| if let UiCommand::ShotClock { tenths } = c { Some(*tenths) } else { None }).collect();
+    assert_eq!(clocks.first(), Some(&0));
+    assert!(clocks.windows(2).all(|w| w[1] == w[0] + 1), "clock skips or repeats");
+    assert!(ui.contains(&UiCommand::ShotPhase(ShotPhase::Latched)));
+    let done = ui.iter().find_map(|c| if let UiCommand::Done { tenths, yield_dg, bean_name, saved } = c { Some((*tenths, *yield_dg, bean_name.clone(), *saved)) } else { None });
+    assert_eq!(done, Some((279, Some(362), "Gatomboya".into(), SaveState::Server)));
+
+    let actions = s.actions();
+    let latch = actions.iter().find_map(|a| if let Action::StoreLatchMs(ms) = a { Some(*ms) } else { None }).unwrap();
+    assert!((2_990..=3_010).contains(&latch), "latch {latch}");
+    let saved = actions.iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r.clone()) } else { None }).unwrap();
+    assert_eq!(saved.duration_ds, 279);
+    assert_eq!(saved.bean_id.as_deref(), Some("gatomboya"));
+    assert_eq!(saved.stopped_by, StoppedBy::Stopper);
+    assert_eq!(saved.yield_dg, Some(362));
+    assert_eq!(saved.started_at, Some(NOW_UNIX + 2));
+    assert_eq!(saved.id.as_str().len(), 15);
+
+    s.clear();
+    s.send(Input::Ui(UiEvent::CountdownFinished));
+    assert_eq!(s.actions(), vec![Action::DeepSleep]);
+}
+
+#[test]
+fn a_flush_is_not_logged_and_returns_to_ready() {
+    let mut s = Sim::ready();
+    s.clear();
+    let start = s.t;
+    s.run(start + 4_000, true);
+    s.run(start + 4_100, false);
+    assert!(s.ui().contains(&UiCommand::Flush));
+    assert!(!s.actions().iter().any(|a| matches!(a, Action::SaveShot(_))));
+    s.run(start + 4_100 + 1_600, false);
+    assert!(matches!(s.ui().last(), Some(UiCommand::Ready { .. })));
+}
+
+#[test]
+fn no_scale_means_timing_only_and_a_paddle_stop() {
+    let mut s = Sim::ready();
+    s.send(Input::Links(Links { stopper: true, scale: false, server: true }));
+    assert!(matches!(s.ui().last(), Some(UiCommand::Problems(p)) if p.scale_missing));
+    s.clear();
+    let start = s.t;
+    s.run(start + 25_000, true);
+    s.run(start + 25_100, false);
+    assert_eq!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::TimingOnly, target_g: 36 });
+    let saved = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
+    assert_eq!(saved.stopped_by, StoppedBy::Paddle);
+}
+
+#[test]
+fn bluetooth_lost_mid_shot_swings_after_the_stored_latch_time() {
+    let mut s = Sim::ready();
+    s.send(Input::LatchMs(2_600));
+    s.clear();
+    let start = s.t;
+    s.run(start + 1_000, true);
+    s.send(Input::Links(Links { stopper: false, scale: false, server: true }));
+    s.run(start + 2_590, true);
+    assert!(!s.ui().contains(&UiCommand::ShotPhase(ShotPhase::Latched)));
+    s.run(start + 2_620, true);
+    assert!(s.ui().contains(&UiCommand::ShotPhase(ShotPhase::Latched)));
+    // A fallback latch is not a measurement.
+    assert!(!s.actions().iter().any(|a| matches!(a, Action::StoreLatchMs(_))));
+}
+
+#[test]
+fn server_offline_saves_on_the_hub() {
+    let mut s = Sim::ready();
+    s.send(Input::Links(Links { stopper: true, scale: true, server: false }));
+    s.clear();
+    let start = s.t;
+    s.run(start + 20_000, true);
+    s.run(start + 20_100, false);
+    assert!(s.ui().iter().any(|c| matches!(c, UiCommand::Done { saved: SaveState::HubOnly, .. })));
+    assert!(s.actions().iter().any(|a| matches!(a, Action::SaveShot(_))));
+}
+
+#[test]
+fn swiping_moves_the_bean_and_the_goal() {
+    let mut s = Sim::ready();
+    s.clear();
+    s.send(Input::Ui(UiEvent::SwipeLeft));
+    let ui = s.ui();
+    match &ui[0] {
+        UiCommand::ShowBean { bean, pos, dir } => {
+            assert_eq!(bean.name, "Santa Bárbara");
+            assert_eq!(bean.tag, "PULLED YESTERDAY");
+            assert_eq!(pos.index, 3);
+            assert_eq!(*dir, Direction::Next);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(s.actions(), vec![Action::SetStopperGoal(34)]);
+    // At the right end nothing happens (the view rubber-bands).
+    s.send(Input::Ui(UiEvent::SwipeLeft));
+    s.clear();
+    s.send(Input::Ui(UiEvent::SwipeLeft));
+    assert!(s.log.is_empty());
+    // The shot uses the bean on screen.
+    let start = s.t;
+    s.run(start + 20_000, true);
+    s.run(start + 20_100, false);
+    assert_eq!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::Warm, target_g: 38 });
+}
+
+#[test]
+fn swipe_on_done_corrects_the_shot() {
+    let mut s = Sim::ready();
+    let start = s.t;
+    s.run(start + 20_000, true);
+    s.run(start + 20_100, false);
+    let id = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r.id) } else { None }).unwrap();
+    s.clear();
+    s.send(Input::Ui(UiEvent::SwipeRight));
+    assert!(matches!(&s.ui()[0], UiCommand::ShowBean { bean, .. } if bean.name == "Hartume"));
+    assert_eq!(s.actions(), vec![Action::SetShotBean { id, bean_id: Some("hartume".into()) }]);
+}
+
+#[test]
+fn the_pulled_bean_becomes_the_default() {
+    let mut s = Sim::ready();
+    s.send(Input::Ui(UiEvent::SwipeLeft)); // Santa Bárbara
+    s.send(Input::Ui(UiEvent::SwipeLeft)); // Kigeyo
+    let start = s.t;
+    s.run(start + 20_000, true);
+    s.run(start + 20_100, false);
+    s.send(Input::Ui(UiEvent::CountdownFinished));
+    // Next wake: Kigeyo is in the centre, the old phone pick is older than the pull.
+    s.clear();
+    s.t += 60_000;
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(60), updated_to: None });
+    s.send(Input::Ui(UiEvent::WakeFinished));
+    match s.ui().last().unwrap() {
+        UiCommand::Ready { bean, .. } => {
+            assert_eq!(bean.name, "Kigeyo");
+            assert_eq!(bean.tag, "PULLED TODAY");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn reed_beats_everything_but_off() {
+    // During the wake animation: cold start.
+    let mut s = Sim::new();
+    s.send(Input::Links(Links { stopper: true, scale: true, server: true }));
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });
+    s.clear();
+    s.run(500, true);
+    assert_eq!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::Cold, target_g: 36 });
+
+    // During the sleep animation and with the system center open: warm start.
+    let mut s = Sim::ready();
+    s.send(Input::Ui(UiEvent::SystemCenterOpened));
+    s.send(Input::Ui(UiEvent::TileTapped(pull_core::ui::Tile::Setup)));
+    s.clear();
+    let start = s.t;
+    s.run(start + 200, true);
+    assert_eq!(s.actions(), vec![Action::StopHotspot]);
+    assert!(matches!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::Warm, .. }));
+
+    // Off (after a PWR long press) ignores the reed switch.
+    let mut s = Sim::ready();
+    s.send(Input::PowerLongPress);
+    assert!(s.ui().contains(&UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
+    s.send(Input::Ui(UiEvent::SleepFinished));
+    assert!(s.actions().contains(&Action::PowerOff));
+    s.clear();
+    let start = s.t;
+    s.run(start + 2_000, true);
+    assert!(s.ui().is_empty());
+}
+
+#[test]
+fn woken_by_the_reed_switch_starts_a_cold_shot_at_once() {
+    let mut s = Sim::new();
+    s.send(Input::Links(Links { stopper: false, scale: false, server: false }));
+    s.reed.assume_open(0);
+    s.send(Input::Boot { cause: WakeCause::Reed, battery_percent: Some(50), updated_to: None });
+    // No stopper yet: timing only, the clock runs from the wake-up (t = 0).
+    assert_eq!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::TimingOnly, target_g: 36 });
+    s.run(15_000, true);
+    s.run(15_100, false);
+    assert!(s.ui().iter().any(|c| matches!(c, UiCommand::Done { tenths: 150, .. })));
+}
+
+#[test]
+fn idle_ready_sleeps_with_the_low_battery_line() {
+    let mut s = Sim::ready();
+    s.send(Input::Battery(12));
+    s.clear();
+    let t = s.t;
+    s.run(t + 59_990, false);
+    assert!(s.ui().is_empty());
+    s.run(t + 60_010, false);
+    assert_eq!(s.ui(), vec![UiCommand::Sleep { line: Some(BottomLine::LowBattery { percent: 12 }) }]);
+    s.send(Input::Ui(UiEvent::SleepFinished));
+    assert_eq!(s.actions(), vec![Action::DeepSleep]);
+}
+
+#[test]
+fn system_center_and_hotspot_keep_it_awake_until_the_hotspot_times_out() {
+    let mut s = Sim::ready();
+    s.send(Input::Ui(UiEvent::SystemCenterOpened));
+    s.send(Input::Ui(UiEvent::TileTapped(pull_core::ui::Tile::Setup)));
+    assert!(s.actions().contains(&Action::StartHotspot));
+    s.clear();
+    let t = s.t;
+    s.run(t + 200_000, false);
+    assert!(s.ui().is_empty(), "slept while the system center was open");
+    s.send(Input::Ui(UiEvent::SystemCenterClosed));
+    s.run(t + 300_010, false);
+    assert!(s.actions().contains(&Action::StopHotspot));
+}
+
+#[test]
+fn wake_line_prefers_low_battery_over_update() {
+    let mut s = Sim::new();
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(9), updated_to: Some("0.3.2".into()) });
+    assert_eq!(s.ui(), vec![UiCommand::Wake { line: Some(BottomLine::LowBattery { percent: 9 }) }]);
+    let mut s = Sim::new();
+    s.send(Input::Boot { cause: WakeCause::BootButton, battery_percent: Some(80), updated_to: Some("0.3.2".into()) });
+    assert_eq!(s.ui(), vec![UiCommand::Wake { line: Some(BottomLine::Updated { version: "0.3.2".into() }) }]);
+}

@@ -15,13 +15,13 @@ Companion to `pull-hub-prototype.html` (interactive prototype of every state). T
 |---|---|---|
 | background | `#000000` | Always pure black (AMOLED pixels off) |
 | text | `#F2EEE7` | Primary text, logo outline, paddle outline |
-| muted | `#8C877F` | Secondary text, units, hints, countdown drop outline |
+| muted | `#8C877F` | Secondary text, units, hints, countdown drop outline, target weight when brew-by-weight is off |
 | dim | `#5F5C57` | Tertiary notes ("Not logged", "Syncs when the server is back") |
 | track | `#1F1E1D` | Empty countdown drop track |
 | hairline | `#2E2D2B` | Grab bars, pogo hint arcs, pill borders, paddle base |
 | crema | `#C9A97A` | The running shot (drop icon), logo inner curve |
 | green | `#A9C9A4` | Ready, saved, "safe to let go" (paddle released) |
-| amber | `#E3A65B` | **Warnings only** (missing scale or Stopper, server down, low battery) |
+| amber | `#E3A65B` | **Problems only** (status-row icons for missing Stopper, scale or server; low battery) |
 
 Rules: amber never appears unless something needs attention. Green means "confirmed" (saved on the server, connected, latched). A shot saved only on the hub uses a muted checkmark, not green.
 
@@ -33,9 +33,9 @@ Rules: amber never appears unless something needs attention. Green means "confir
 
 ## Layout constants (prototype px)
 
-- Status row: top 20, 11 px text, items separated by 14 px, each with a 6 px dot.
+- Status row: top 18, height 16, centred, items separated by 12 px. Empty when everything is fine.
 - Bottom hint line: bottom 22, centred, 12 px muted, optional 10–16 px icon left of the text.
-- Grab bar for the system center: 26 × 3 px, top 7, hairline color, on the ready, no-scale and Stopper screens.
+- Grab bar for the system center: 26 × 3 px, top 7, hairline color, on the ready screen.
 - Done screen: result number lifted 30 px above centre; details start 14 px below centre; countdown drop 16 × 18 px at bottom 14.
 
 ## The drop logo
@@ -53,20 +53,25 @@ Rules: amber never appears unless something needs attention. Green means "confir
 | overshoot (paddle, bounce-back) | cubic-bezier(.3, 1.4, .5, 1) |
 | screen cross-fade | 500 ms |
 | rise-in | opacity 0 → 1 and translateY 6 px → 0, 600 ms, staggered 100–150 ms |
-| breathe | opacity .35 ↔ 1, 1.6 s (status dots, drop icon) or 2.6 s (hint text) |
-| warning pulse ring | opacity .2 ↔ .85, scale .92 ↔ 1.06, 2 s |
+| breathe | opacity .35 ↔ 1, 1.6 s (running-shot drop icon) or 2.6 s (ready hint text) |
+| problem announce | fade in 500 ms, icon blinks twice (opacity 1 → .35 → 1, 1.5 s each), word folds away after 3 s (max-width collapse 500 ms ease-out) |
 
-Every motion means something. No decorative animation.
+Every motion means something. No decorative animation. Nothing loops on screen except the ready hint and the running-shot drop.
 
 ## States
 
-**Wake.** Logo outline draws in (1.4 s), crema curve follows (1 s, starts at 0.8 s), "PULL" rises in at 1 s. Optional bottom line (rises at 1.5 s): low battery (battery icon + "12%, charge soon") takes priority over "Updated to x.y.z" (green check). Then cross-fade to ready (or a warning screen) after 2.8 s, 3.6 s if a bottom line shows.
+**Wake.** Logo outline draws in (1.4 s), crema curve follows (1 s, starts at 0.8 s), "PULL" rises in at 1 s. Optional bottom line (rises at 1.5 s): low battery (battery icon + "12%, charge soon") takes priority over "Updated to x.y.z" (green check). Then cross-fade to ready after 2.8 s, 3.6 s if a bottom line shows.
 
-**Ready.** Status row: Stopper and Scale dots (green), plus a Server item (amber, breathing) only when the server is down. Small caps tag explains the bean ("FROM YOUR PHONE", "NEW BAG", "PULLED YESTERDAY"), bean name, origin line, target weight (big number + "g"), page dots, bottom hint "Move the paddle left to start" (breathing).
+**Ready.** Status row (see Problems below; empty when all is fine). Small caps tag explains the bean ("FROM YOUR PHONE", "NEW BAG", "PULLED YESTERDAY"), bean name, origin line, target weight (big number + "g"), page dots, bottom hint "Move the paddle left to start" (breathing).
 
 **Bean carousel (ready and done).** Horizontal only. Centre = phone pick, else last pulled. Swipe right = newly added unpulled bags (newest first). Swipe left = pulled history (most recent first). Page dots: current 6 px text color, others 4 px, the anchor (centre) shown as a hollow 1 px muted ring when not current. Transition: outgoing slides 44 px and fades in 180 ms ease-in; incoming slides in from the other side in 340 ms ease-out; name moves full distance, tag and origin at 0.55× (parallax); target weight counts to the new value in 320 ms (ease-out cubic). Past the ends: rubber band at 0.25× drag, spring back with overshoot.
 
-**Warning screens (scale missing, Stopper missing).** Same layout: 96 px pulsing amber ring around a line icon that draws itself in (scale: rounded rectangle with an amber dash; Stopper: the paddle wedge with an amber dash under it), title 16 medium, one muted line, bottom line "Timer still works". The status row shows the missing item amber and breathing.
+**Problems (status row).** Only problems are shown, never "connected" states (like Apple Watch: the ready screen itself means all is well; details live in the system center's Info page). There are no full-screen warnings.
+- Icons, amber, line style matching the UI, in this fixed order left to right: Stopper (the paddle wedge, 12 × 14), scale (rounded rectangle with a dash, 16 × 12), server (cloud with a slash, 16 × 12).
+- Calm rule: an icon only moves when something changes. A new problem fades in with its word ("Stopper not found", "Scale not found", "Server offline"), the icon blinks twice, and after 3 s the word folds away. Then the icon stays as a steady amber mark with no animation. When a problem clears, its icon fades out (500 ms).
+- On every wake, existing problems show their words once more (same announce animation).
+- Stopper or scale missing means no brew-by-weight: the target weight turns muted, and the bottom hint changes to "No auto-stop: stop with the paddle". The bean stays visible and swipeable.
+- Server offline changes nothing else: shots save on the hub and sync later.
 
 **Shot, warm (Stopper and scale connected, hub was awake).**
 - Starts on the reed switch. Clock counts up from 0.0 s.
@@ -87,7 +92,7 @@ Every motion means something. No decorative animation.
 
 **Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
 
-**System center.** Pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them, system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update ("0.3.2 ready · Install now", tappable). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
+**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them, system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update ("0.3.2 ready · Install now", tappable). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
 - Setup: Wi-Fi QR code on a `text`-colored rounded square (the one bright element, needed for scanning), "Join PULL-setup", status line (crema breathing "Waiting for your phone", green "Phone connected, form open"), countdown "4:59" and a "Stop hotspot" pill. Hotspot stops after 5 minutes or saving.
 - Info: read-only rows (muted label left, value right, hairline separators): Firmware, Wi-Fi, Server, Stopper, Scale, Battery, Queued shots, Address. Failing items show an amber dot and the last error with a time.
 
@@ -96,7 +101,7 @@ Every motion means something. No decorative animation.
 ## Behaviour rules
 
 - The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.
-- Status row = things that affect the next shot (Stopper, scale, server). Everything about the hub itself (battery, updates, network details) lives in the system center, plus low battery on wake and sleep.
+- Status row = only problems that affect the next shot (Stopper, scale, server), as icons. Everything about the hub itself (battery, updates, network details) lives in the system center, plus low battery on wake and sleep.
 - Warnings inform, they never block a shot.
 - Shots save immediately with the bean on screen; picking a bean afterwards is a correction, never a question.
 - After a shot, the pulled bean becomes the new default unless the phone picked another.

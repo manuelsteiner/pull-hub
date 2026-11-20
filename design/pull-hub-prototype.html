@@ -49,6 +49,12 @@ button.big{font-weight:500;min-width:130px}
 @keyframes pulse{0%,100%{opacity:.2;transform:scale(.92)}50%{opacity:.85;transform:scale(1.06)}}
 @keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes fadeout{to{opacity:0}}
+@keyframes blink2{0%,100%{opacity:1}50%{opacity:.35}}
+.chip{display:inline-flex;align-items:center;color:#E3A65B;font-size:11px;white-space:nowrap;transition:opacity .5s}
+.chip .w{display:inline-block;overflow:hidden;max-width:0;opacity:0;transition:max-width .5s cubic-bezier(.2,.8,.2,1),opacity .3s,margin .5s}
+.chip.lab .w{max-width:120px;opacity:1;margin-left:6px}
+.chip .i{display:inline-flex}
+.chip.lab .i{animation:blink2 1.5s ease-in-out 2}
 </style>
 </head>
 <body>
@@ -63,40 +69,16 @@ button.big{font-weight:500;min-width:130px}
 <div id="wline" class="bl tn" data-a="rise .6s 1.5s both"></div>
 </div>
 
-<div class="scr" id="s-noscale">
-<div class="grab"></div>
-<div class="st"><span><span class="sd" style="background:#A9C9A4"></span>Stopper</span><span><span class="sd" data-a="breathe 1.6s ease-in-out infinite" style="background:#E3A65B"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
-<div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center">
-<div data-a="pulse 2s ease-in-out infinite" style="position:absolute;inset:0;border-radius:50%;border:1.5px solid #E3A65B"></div>
-<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect data-a="draw 1s ease forwards" x="6" y="16" width="32" height="18" rx="5" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-dasharray="100" stroke-dashoffset="100"/><line data-a="draw .5s .7s ease forwards" x1="14" y1="25" x2="30" y2="25" stroke="#E3A65B" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="16" stroke-dashoffset="16"/></svg>
-</div>
-<div data-a="rise .6s .2s both" style="margin-top:18px;font-size:16px;font-weight:500">Scale not found</div>
-<div data-a="rise .6s .35s both" class="mu" style="font-size:12px;margin-top:4px">Turn it on before you pull</div>
-<div data-a="rise .6s .5s both" class="bl">Timer still works</div>
-</div>
-
-<div class="scr" id="s-stopper">
-<div class="grab"></div>
-<div class="st"><span><span class="sd" data-a="breathe 1.6s ease-in-out infinite" style="background:#E3A65B"></span>Stopper</span><span><span class="sd x-scd" style="background:#A9C9A4"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
-<div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center">
-<div data-a="pulse 2s ease-in-out infinite" style="position:absolute;inset:0;border-radius:50%;border:1.5px solid #E3A65B"></div>
-<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><path data-a="draw 1s ease forwards" d="M19 8 L25 8 L28 30.5 Q28.4 33 26 33 L18 33 Q15.6 33 16 30.5 Z" fill="none" stroke="#F2EEE7" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="80" stroke-dashoffset="80"/><line data-a="draw .5s .7s ease forwards" x1="14" y1="38" x2="30" y2="38" stroke="#E3A65B" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="16" stroke-dashoffset="16"/></svg>
-</div>
-<div data-a="rise .6s .2s both" style="margin-top:18px;font-size:16px;font-weight:500">Stopper not found</div>
-<div data-a="rise .6s .35s both" class="mu" style="font-size:12px;margin-top:4px">Stop the shot by hand</div>
-<div data-a="rise .6s .5s both" class="bl">Timer still works</div>
-</div>
-
 <div class="scr" id="s-ready">
 <div class="grab"></div>
-<div class="st" id="rstat"><span><span class="sd" style="background:#A9C9A4"></span>Stopper</span><span><span class="sd" style="background:#A9C9A4"></span>Scale</span><span class="x-srv" style="display:none"><span class="sd" style="background:#E3A65B;animation:breathe 1.6s ease-in-out infinite"></span>Server</span></div>
+<div class="st" id="rstat" style="top:18px;gap:12px;align-items:center;height:16px"></div>
 <div id="toast" style="position:absolute;top:16px;font-size:11px;color:#A9C9A4;border:1px solid #2e3a2c;border-radius:20px;padding:4px 10px;opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .5s cubic-bezier(.2,.8,.2,1)"></div>
 <div id="ctag" class="mu" style="font-size:11px;letter-spacing:.08em">FROM YOUR PHONE</div>
 <div id="cname" style="font-size:20px;font-weight:500;margin-top:6px;white-space:nowrap">Gatomboya</div>
 <div id="corig" class="mu" style="font-size:12px;margin-top:2px">Kenya, washed</div>
-<div class="tn" style="font-size:56px;margin-top:14px;line-height:1"><span id="cg">36</span><span class="u">g</span></div>
+<div class="tn" id="rtg" style="font-size:56px;margin-top:14px;line-height:1;transition:color .5s"><span id="cg">36</span><span class="u">g</span></div>
 <div id="dots" style="display:flex;gap:6px;align-items:center;margin-top:16px;height:6px"></div>
-<div class="bl" style="animation:breathe 2.6s ease-in-out infinite">Move the paddle left to start</div>
+<div class="bl" id="rhint" style="animation:breathe 2.6s ease-in-out infinite">Move the paddle left to start</div>
 </div>
 
 <div class="scr" id="s-shot">
@@ -217,17 +199,31 @@ function show(id,o){clr();if(id!=='done')clr(DT);cur=id;
 document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id==='s-'+id));
 const el=$('s-'+id);el.querySelectorAll('[data-a]').forEach(e=>{e.style.animation='none';void e.getBoundingClientRect();e.style.animation=e.dataset.a});
 paintStatus();(setup[id]||(()=>{}))(o||{})}
-function paintStatus(){document.querySelectorAll('.x-srv').forEach(e=>e.style.display=cond.server?'none':'inline');document.querySelectorAll('.x-scd').forEach(e=>{e.style.background=cond.scale?'#A9C9A4':'#E3A65B'})}
-function route(){if(!cond.stopper)show('stopper');else if(!cond.scale)show('noscale');else show('ready')}
+const AMB='#E3A65B';
+const PICON={
+stopper:'<svg width="12" height="14" viewBox="0 0 24 28" aria-hidden="true"><path d="M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z" fill="none" stroke="'+AMB+'" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+scale:'<svg width="16" height="12" viewBox="0 0 32 24" aria-hidden="true"><rect x="2" y="5" width="28" height="15" rx="4.5" fill="none" stroke="'+AMB+'" stroke-width="2.4"/><line x1="10" y1="12.5" x2="22" y2="12.5" stroke="'+AMB+'" stroke-width="2.4" stroke-linecap="round"/></svg>',
+server:'<svg width="16" height="12" viewBox="0 0 32 24" aria-hidden="true"><path d="M9 20 h15 a6 6 0 0 0 0-12 a8 8 0 0 0-15.3 2.2 A5 5 0 0 0 9 20 Z" fill="none" stroke="'+AMB+'" stroke-width="2.3" stroke-linejoin="round"/><line x1="6" y1="3" x2="27" y2="22" stroke="'+AMB+'" stroke-width="2.3" stroke-linecap="round"/></svg>'};
+const PWORD={stopper:'Stopper not found',scale:'Scale not found',server:'Server offline'};
+const PORDER=['stopper','scale','server'];
+const chipEls={},chipT={};let freshWake=false;
+function announce(k){const c=chipEls[k];if(!c)return;c.classList.remove('lab');void c.offsetWidth;c.classList.add('lab');clearTimeout(chipT[k]);chipT[k]=setTimeout(()=>c.classList.remove('lab'),3000)}
+function paintStatus(){const row=$('rstat');
+PORDER.forEach(k=>{const bad=!cond[k];
+if(bad&&!chipEls[k]){const c=document.createElement('span');c.className='chip';c.style.opacity=0;c.innerHTML='<span class="i">'+PICON[k]+'</span><span class="w">'+PWORD[k]+'</span>';chipEls[k]=c;
+const after=PORDER.slice(PORDER.indexOf(k)+1).map(x=>chipEls[x]).find(Boolean);row.insertBefore(c,after||null);requestAnimationFrame(()=>{c.style.opacity=1});announce(k)}
+if(!bad&&chipEls[k]){const c=chipEls[k];delete chipEls[k];clearTimeout(chipT[k]);c.style.opacity=0;setTimeout(()=>c.remove(),500)}});
+const noAuto=!canStop();$('rtg').style.color=noAuto?'#8C877F':'#F2EEE7';$('rhint').textContent=noAuto?'No auto-stop: stop with the paddle':'Move the paddle left to start'}
+function route(){show('ready')}
 function sleepNow(){ // after sleep animation or countdown: install a pending update quietly
 show('asleep');
 if(cond.update){cond.update=false;fw='0.3.2';justUpdated=true;syncBtns();note('Asleep. The pending update installed quietly: restart, self-test with the screen off, back to sleep')}
 else note('Asleep. The paddle, a tap or BOOT wakes it')}
 
 const setup={
-wake(){let line='';if(cond.lowbat)line=BAT+'12%, charge soon';else if(justUpdated){line=CHK+'Updated to '+fw;justUpdated=false}
+wake(){freshWake=true;let line='';if(cond.lowbat)line=BAT+'12%, charge soon';else if(justUpdated){line=CHK+'Updated to '+fw;justUpdated=false}
 $('wline').innerHTML=line;later(route,line?3600:2800)},
-ready(){idx=A;rc.reset();const b=B[A];$('ctag').textContent=b.t;$('cname').textContent=b.n;$('corig').textContent=b.o;gv=b.g;$('cg').textContent=gv;paintDots()},
+ready(){if(freshWake){freshWake=false;PORDER.forEach(announce)}idx=A;rc.reset();const b=B[A];$('ctag').textContent=b.t;$('cname').textContent=b.n;$('corig').textContent=b.o;gv=b.g;$('cg').textContent=gv;paintDots()},
 sleep(){$('sline').innerHTML=cond.lowbat?BAT+'12%, charge soon':'';later(sleepNow,3200)},
 poweroff(){},asleep(){},noscale(){},stopper(){},
 flush(){later(route,1600)},
@@ -324,7 +320,7 @@ note('Long press at 1.5 s: queue saved, sleep animation, then power off');show('
 $('tap').onclick=()=>{if(cur==='asleep')wakeUp('Tap woke it');else if(cur==='poweroff')note('Off. Only PWR turns it on');else note('Tap: nothing to do here')};
 $('swr').onclick=()=>{if(cur==='ready')rc.go(-1);else if(cur==='done')dc.go(-1);else note('Swiping works on the ready and done screens')};
 $('swl').onclick=()=>{if(cur==='ready')rc.go(1);else if(cur==='done')dc.go(1);else note('Swiping works on the ready and done screens')};
-$('swd').onclick=()=>{if(awakeIdle())openSheet();else note('The system center opens from the ready, scale and Stopper screens')};
+$('swd').onclick=()=>{if(awakeIdle())openSheet();else note('The system center opens from the ready screen')};
 $('swu').onclick=()=>closeSheet();
 $('j-wake').onclick=()=>{if(running){running=false;$('pull').textContent='Pull paddle'}closeSheet(true);$('pwr').textContent='Hold PWR';wakeUp('Wake')};
 $('j-sleep').onclick=()=>{if(running){running=false;$('pull').textContent='Pull paddle'}closeSheet(true);if(cur==='poweroff'){note('It is off');return}note('Idle timeout: sleep animation');show('sleep')};
@@ -333,8 +329,7 @@ b.textContent={scale:v?'Scale on':'Scale off',stopper:v?'Stopper found':'Stopper
 document.querySelectorAll('button.c').forEach(b=>b.onclick=()=>{const k=b.dataset.c;cond[k]=!cond[k];syncBtns();paintStatus();
 if(k==='server'&&cond.server&&queue>0){const n=queue;queue=0;if(cur==='ready'){const ts=$('toast'),st=$('rstat');ts.textContent=n+(n===1?' shot synced':' shots synced');st.style.opacity=0;ts.style.opacity=1;ts.style.transform='none';setTimeout(()=>{ts.style.opacity=0;ts.style.transform='translateY(-6px)';st.style.opacity=1},2600)}note(n+' queued '+(n===1?'shot':'shots')+' synced');return}
 if(sheetOpen){paintSys();return}
-if((k==='scale'||k==='stopper')&&awakeIdle())route();
-note({scale:cond.scale?'Scale back':'Scale off',stopper:cond.stopper?'Stopper found':'Stopper lost',server:cond.server?'Server back':'Server down: shots queue on the hub',lowbat:cond.lowbat?'Low battery: shows on wake and sleep, and in the system center':'Battery fine',update:cond.update?'Update downloaded: see the system center. It installs at the next sleep':'No update pending'}[k])});
+note({scale:cond.scale?'Scale back':'Scale off: amber icon, target dims, stop by hand',stopper:cond.stopper?'Stopper found':'Stopper lost: amber icon, target dims, stop by hand',server:cond.server?'Server back':'Server down: shots queue on the hub',lowbat:cond.lowbat?'Low battery: shows on wake and sleep, and in the system center':'Battery fine',update:cond.update?'Update downloaded: see the system center. It installs at the next sleep':'No update pending'}[k])});
 syncBtns();show('wake');note('Wake animation, then the ready screen');
 </script>
 </body>

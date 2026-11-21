@@ -147,7 +147,9 @@ Hub specifics:
 The captive-portal form the phone opens after joining PULL-setup
 (`core/src/setup/page.html`). Same type, logo and motion as the hub: the logo
 draws in (1.4 s), the crema curve follows (from 0.8 s), "PULL" rises at 1 s,
-the form rises in after it. Wi-Fi and Server sit in cards styled like the
+the form rises in after it. After Save (or an error) the page loads again
+with the header already in place: only the new part animates (the green
+check draws in from 0.3 s, "Saved" rises in). Wi-Fi and Server sit in cards styled like the
 system center tiles (18 px radius). The one main action is a filled pill in
 the `text` colour; secondary actions are hairline pills like "Stop hotspot".
 A third card, Location, picks the hub's city from a list (or "Coordinates…"

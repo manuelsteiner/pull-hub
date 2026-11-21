@@ -88,6 +88,12 @@ code{font:inherit;color:var(--muted)}
 .done h1{font-size:22px;font-weight:500;margin:0 0 8px}
 .done p{color:var(--muted);margin:0 auto;max-width:300px}
 .done b{color:var(--text);font-weight:500}
+/* After Save or an error the page loads again: the header is already there,
+   so it stays still and only the new part animates. */
+.saved .logo path,.error .logo path{animation:none;stroke-dashoffset:0}
+.saved .word,.saved header .caps,.error .word,.error header .caps{animation:none;opacity:1}
+.saved .done,.error form,.error .oops{animation-delay:.05s}
+.saved .done path{animation-delay:.3s}
 @media (prefers-reduced-motion:reduce){*{animation-duration:1ms!important;animation-delay:0s!important}}
 </style>
 </head>

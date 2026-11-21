@@ -98,6 +98,37 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 
 **Sync toast.** When queued shots upload, the status row fades out and a green pill "3 shots synced" drops in for about 2.5 s, then the status row returns.
 
+## Phone setup page (added during the firmware build)
+
+The captive-portal form the phone opens after joining PULL-setup
+(`core/src/setup/page.html`). Same type, logo and motion as the hub: the logo
+draws in (1.4 s), the crema curve follows (from 0.8 s), "PULL" rises at 1 s,
+the form rises in after it. Wi-Fi and Server sit in cards styled like the
+system center tiles (18 px radius). The one main action is a filled pill in
+the `text` colour; secondary actions are hairline pills like "Stop hotspot".
+
+It follows the phone's light or dark setting. Dark uses the palette above
+(cards `#141413`, card border `#2A2927`, list dividers `#1A1918`). Light
+keeps every role and swaps the values for warm paper:
+
+| Token | Dark | Light | Light contrast on background |
+|---|---|---|---|
+| background | `#000000` | `#F4F1EA` | |
+| card | `#141413` | `#FFFDF8` | |
+| card border | `#2A2927` | `#E3DDD2` | |
+| divider | `#1A1918` | `#ECE7DE` | |
+| hairline | `#2E2D2B` | `#D9D3C8` | |
+| text | `#F2EEE7` | `#1C1A17` | 15.4 : 1 |
+| muted | `#8C877F` | `#6B665E` | 5.0 : 1 |
+| dim | `#5F5C57` | `#8F897F` | 3.1 : 1 (notes only, as in dark) |
+| crema | `#C9A97A` | `#9C7440` | 3.7 : 1 (logo curve, focus ring, dots) |
+| green | `#A9C9A4` | `#4C7547` | 4.7 : 1 |
+| amber | `#E3A65B` | `#A85F16` | 4.3 : 1 |
+
+Light colours are darker versions of the dark ones, so crema, green and
+amber keep their meaning. Input fields use the background colour, sunk into
+the card, in both modes. The hub screen itself stays dark (see "Colors").
+
 ## Behaviour rules
 
 - The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.

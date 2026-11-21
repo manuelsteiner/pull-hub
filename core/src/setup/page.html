@@ -3,13 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F4F1EA" media="(prefers-color-scheme: light)">
 <title>PULL setup</title>
 <style>
 @font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(/f/inter-400.woff2) format("woff2")}
 @font-face{font-family:Inter;font-weight:500;font-display:swap;src:url(/f/inter-500.woff2) format("woff2")}
-:root{--bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--hair:#2E2D2B;--tile:#141413;--tile-line:#2A2927;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;--ease:cubic-bezier(.2,.8,.2,1)}
+:root{--bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--hair:#2E2D2B;--tile:#141413;--tile-line:#2A2927;--row:#1A1918;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;--amber-line:#4A3A26;--ease:cubic-bezier(.2,.8,.2,1)}
+/* Light variant (design spec "Light palette"): warm paper, same roles. */
+@media (prefers-color-scheme:light){:root{--bg:#F4F1EA;--text:#1C1A17;--muted:#6B665E;--dim:#8F897F;--hair:#D9D3C8;--tile:#FFFDF8;--tile-line:#E3DDD2;--row:#ECE7DE;--crema:#9C7440;--green:#4C7547;--amber:#A85F16;--amber-line:#E8CFB3}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--bg);-webkit-text-size-adjust:100%}
@@ -46,8 +49,8 @@ input:user-invalid{border-color:var(--amber)}
 .rescan{height:32px;margin:0 -6px 0 0;padding:0 12px;font:inherit;font-size:13px;color:var(--muted);background:none;border:1px solid var(--hair);border-radius:999px;cursor:pointer}
 .rescan:disabled{opacity:.5}
 .nets{margin:0 -16px}
-.net{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:0 16px;font:inherit;color:var(--text);text-align:left;background:none;border:0;border-top:1px solid #1A1918;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.net:active{background:#1A1918}
+.net{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:0 16px;font:inherit;color:var(--text);text-align:left;background:none;border:0;border-top:1px solid var(--row);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.net:active{background:var(--row)}
 .net .tick{flex:none;width:18px;height:18px;fill:none;stroke:var(--text);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
 .net[aria-checked=true] .tick{visibility:visible}
 .net .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -57,7 +60,7 @@ input:user-invalid{border-color:var(--amber)}
 .net .bars rect{fill:var(--hair);stroke:none}
 .net .bars rect.lit{fill:var(--muted)}
 .net small{font-size:12px;color:var(--dim)}
-.searching{display:flex;align-items:center;gap:10px;min-height:50px;font-size:14px;color:var(--muted);border-top:1px solid #1A1918;margin:0 -16px;padding:0 16px}
+.searching{display:flex;align-items:center;gap:10px;min-height:50px;font-size:14px;color:var(--muted);border-top:1px solid var(--row);margin:0 -16px;padding:0 16px}
 .searching i{width:6px;height:6px;border-radius:50%;background:var(--crema);animation:breathe 1.6s ease-in-out infinite alternate}
 @keyframes breathe{from{opacity:.35}to{opacity:1}}
 .list-on #other{display:none}
@@ -69,7 +72,7 @@ code{font:inherit;color:var(--muted)}
 .primary{display:block;width:100%;height:52px;margin-top:16px;font:inherit;font-weight:500;color:var(--bg);background:var(--text);border:0;border-radius:999px;cursor:pointer;transition:opacity .2s,transform .1s}
 .primary:active{transform:scale(.98)}
 .primary:disabled{opacity:.5}
-.oops{display:none;align-items:center;gap:10px;font-size:14px;color:var(--amber);border:1px solid #4a3a26;border-radius:14px;padding:12px 14px;margin-bottom:14px}
+.oops{display:none;align-items:center;gap:10px;font-size:14px;color:var(--amber);border:1px solid var(--amber-line);border-radius:14px;padding:12px 14px;margin-bottom:14px}
 .oops i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--amber)}
 .error .oops{display:flex}
 .done{display:none;text-align:center;padding-top:8px}

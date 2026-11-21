@@ -57,8 +57,6 @@ enum TouchMode {
     Sheet { was_open: bool },
     /// Dragging the bean carousel (ready) or the bean name (done).
     Carousel,
-    /// Taps on the open system center.
-    SheetTaps,
     /// On the brightness slider, pressed at display x. A first move that is
     /// mostly vertical hands the touch to the sheet (push up to close).
     Slider { x0: i32, engaged: bool },
@@ -222,7 +220,8 @@ impl Ui {
                 self.touch_mode = if self.system.slider_hit(x, y) {
                     Some(TouchMode::Slider { x0: x, engaged: false })
                 } else if self.system.is_open() {
-                    Some(if self.system.page() == Page::Menu { TouchMode::Sheet { was_open: true } } else { TouchMode::SheetTaps })
+                    // Push up closes it from every page; taps still reach the buttons.
+                    Some(TouchMode::Sheet { was_open: true })
                 } else if self.current == Screen::Ready && y < PULL_ZONE_PX {
                     Some(TouchMode::Sheet { was_open: false })
                 } else if matches!(self.current, Screen::Ready | Screen::Done) {
@@ -254,7 +253,12 @@ impl Ui {
             Touch::Release { dx, dy } => {
                 match self.touch_mode {
                     Some(TouchMode::Sheet { .. }) => {
+                        let page = self.system.page();
                         if let Some(e) = self.system.release(now, dy) {
+                            // Leaving the Setup page means the same as "Stop hotspot".
+                            if e == UiEvent::SystemCenterClosed && page == Page::Setup {
+                                self.events.push(UiEvent::StopHotspotTapped);
+                            }
                             self.events.push(e);
                         }
                     }

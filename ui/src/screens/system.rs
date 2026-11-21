@@ -45,6 +45,13 @@ struct Rect {
 }
 
 impl Rect {
+    /// The touch area of a small button: invisibly larger than what is drawn,
+    /// about 7 mm tall at the panel's ~320 ppi (the pills themselves are ~3 mm).
+    fn hit(self) -> Rect {
+        let (dx, dy) = (px(10.0), px(16.0));
+        Rect { x: self.x - dx, y: self.y - dy, w: self.w + 2 * dx, h: self.h + 2 * dy }
+    }
+
     fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
@@ -316,7 +323,7 @@ impl SystemCenter {
         let (bw, bh) = back.size();
         let back_rect = Rect { x: (W - bw) / 2, y: H - px(14.0) - bh, w: bw, h: bh };
         back.node.set_pos(back_rect.x, back_rect.y);
-        let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect };
+        let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect: back_rect.hit() };
 
         let mut sc = SystemCenter {
             sheet,
@@ -479,7 +486,7 @@ impl SystemCenter {
                 let (pw, ph) = m.install.size();
                 let (px0, py0) = ((W - pw) / 2, y + lh + px(10.0));
                 m.install.node.set_pos(px0, py0);
-                m.update_rect = Rect { x: px0, y: py0, w: pw, h: ph };
+                m.update_rect = Rect { x: px0, y: py0, w: pw, h: ph }.hit();
             }
             None => m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 },
         }
@@ -585,15 +592,14 @@ impl SystemCenter {
         if self.hotspot.is_some() {
             let s = &mut self.setup;
             let left = s.ends_at.saturating_sub(now) / 1000;
-            s.countdown.set_text(&format!("{}:{:02}", left / 60, left % 60));
+            // Countdown line, the "Stop hotspot" pill under it (like the menu's update line).
+            s.countdown.set_text(&format!("Stops in {}:{:02}", left / 60, left % 60));
             let (cw, (pw, ph)) = (s.countdown.width(), s.stop.size());
-            let gap = px(10.0);
-            let x = (W - cw - gap - pw) / 2;
             let y = H - px(16.0) - ph;
             let lh = s.countdown.font.line_height;
-            s.countdown.node().set_pos(x, y + (ph - lh) / 2);
-            s.stop.node.set_pos(x + cw + gap, y);
-            s.stop_rect = Rect { x: x + cw + gap, y, w: pw, h: ph };
+            s.countdown.node().set_pos((W - cw) / 2, y - px(10.0) - lh);
+            s.stop.node.set_pos((W - pw) / 2, y);
+            s.stop_rect = Rect { x: (W - pw) / 2, y, w: pw, h: ph }.hit();
             let dot = if s.phone { 1.0 } else { breathe(1600, s.status_since, now) };
             s.status_dot.set_opa(dot);
         }

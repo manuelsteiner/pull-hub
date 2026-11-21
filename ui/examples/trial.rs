@@ -298,9 +298,8 @@ fn main() {
             (7000, Step::Tap((184, 415))), // Back
             (8000, Step::Tap((135, 200))), // Setup tile
             (10500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
-            (12500, Step::Tap((240, 412))), // Stop hotspot
-            // Push up to close.
-            (13500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
+            // Push up on the Setup page: closes and stops the hotspot.
+            (12500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
         ]);
         play_hub(&fb, &mut ui, "system-center", 14_800, s);
     }

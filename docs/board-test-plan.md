@@ -32,7 +32,7 @@ board. Work through it in order; each step names the console command
    too dark or too bright, change `BRIGHTNESS_MIN` or `panel_level` in
    `core/src/ui.rs`. Sleep and wake: the setting is kept (`brightness` in NVS).
    `bright 30` sets it from the console without storing it.
-9. Appearance: tap the pill next to the slider: Light (the panel dims, comes
+9. Appearance: tap the round button next to the slider: Light (the panel dims, comes
    back light, the system center stays open), Auto, Dark. Sleep and wake:
    kept. Auto: `location 48.2082,16.3738`, `theme auto`; around sunset the
    ready screen turns dark within 30 s. Setup page QR in light: scans with

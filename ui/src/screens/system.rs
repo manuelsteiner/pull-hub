@@ -6,7 +6,8 @@
 //! Addition to the spec: a brightness slider under the tiles (small sun,
 //! track, large sun). Drag or tap; the view applies it at once and reports
 //! the final value with `BrightnessSet` when the finger lifts. Next to it a
-//! pill cycles the appearance: Dark, Light, Auto (light from sunrise to sunset).
+//! round button cycles the appearance: Dark (moon), Light (sun), Auto (half
+//! circle: light from sunrise to sunset).
 
 use pull_core::ui::{HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
 
@@ -174,10 +175,10 @@ struct Menu {
     setup: TileView,
     info: TileView,
     slider: Slider,
-    appearance: Pill,
+    _appearance: Node,
+    /// One icon per setting (LVGL holds their pixels); only the current one shows.
+    appearance_icons: [Icon; 3],
     appearance_rect: Rect,
-    /// Fixed width of the appearance pill (its widest label).
-    appearance_w: i32,
     theme_mode: ThemeMode,
     battery_icon: Icon,
     battery: Text,
@@ -261,16 +262,23 @@ impl SystemCenter {
         let x0 = (W - 2 * tiles - gap) / 2;
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
-        // Slider row: the slider, then the appearance pill (Dark / Light / Auto) at the right end.
+        // Slider row: the slider, then the round appearance button at the right end
+        // (moon Dark, sun Light, half circle Auto; a tap cycles).
         let row_w = 2 * tiles + gap;
+        let (bd, bgap) = (px(30.0), px(14.0));
         let slider_top = tiles_top + tiles + px(20.0);
-        let mut appearance = Pill::new(&mut page, fonts, "Light");
-        let appearance_w = ["Dark", "Light", "Auto"].iter().map(|l| { appearance.text.set_text(l); appearance.size().0 }).max().unwrap_or(0);
-        let (_, ph) = appearance.size();
-        let (ax, ay) = (x0 + row_w - appearance_w, slider_top + slider_h / 2 - ph / 2);
-        appearance.node.set_pos(ax, ay);
-        let slider = Slider::new(&mut page, x0, slider_top, row_w - appearance_w - px(12.0));
-        let appearance_rect = Rect { x: ax, y: ay, w: appearance_w, h: ph }.hit();
+        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap);
+        let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
+        let mut button = Node::container(&mut page, bx, by, bd, bd);
+        button.set_radius(bd);
+        button.set_border(1, color::HAIRLINE);
+        let appearance_icons = [IconKind::ThemeDark, IconKind::ThemeLight, IconKind::ThemeAuto].map(|k| {
+            let mut i = Icon::new(&mut button, k);
+            let (w, h) = (i.w, i.h);
+            i.place((bd - w) / 2, (bd - h) / 2);
+            i
+        });
+        let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
         let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
@@ -283,9 +291,9 @@ impl SystemCenter {
             setup,
             info,
             slider,
-            appearance,
+            _appearance: button,
+            appearance_icons,
             appearance_rect,
-            appearance_w,
             theme_mode: ThemeMode::Dark,
             battery_icon,
             battery,
@@ -447,15 +455,17 @@ impl SystemCenter {
         self.menu.slider.set(percent);
     }
 
-    /// The appearance setting shown on the pill.
+    /// The appearance setting shown on the round button.
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
-        let menu = &mut self.menu;
-        menu.theme_mode = m;
-        menu.appearance.text.set_text(m.label());
-        let (w, ph) = (menu.appearance_w, menu.appearance.size().1);
-        menu.appearance.node.set_size(w, ph);
-        let tw = menu.appearance.text.width();
-        menu.appearance.text.node().set_pos((w - tw) / 2, px(4.0));
+        self.menu.theme_mode = m;
+        let shown = match m {
+            ThemeMode::Dark => 0,
+            ThemeMode::Light => 1,
+            ThemeMode::Auto => 2,
+        };
+        for (i, icon) in self.menu.appearance_icons.iter_mut().enumerate() {
+            icon.node().set_hidden(i != shown);
+        }
     }
 
     pub fn theme_mode(&self) -> ThemeMode {

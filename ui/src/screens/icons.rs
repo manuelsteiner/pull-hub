@@ -22,6 +22,10 @@ pub enum IconKind {
     Info,
     /// Brightness slider: small sun, muted.
     SunLow,
+    /// Appearance button, 16 x 16: moon (Dark), sun (Light), half circle (Auto).
+    ThemeDark,
+    ThemeLight,
+    ThemeAuto,
     /// Update ready (green arrow into a tray), 12 x 12.
     Download,
     /// Status row problem icons (amber).
@@ -80,6 +84,17 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),
             stroke("M4.5 16.5 V19 A1.5 1.5 0 0 0 6 20.5 H18 A1.5 1.5 0 0 0 19.5 19 V16.5", GREEN, 2.2),
+        ]),
+        IconKind::ThemeDark => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke("M19.5 14.6 A8 8 0 1 1 9.4 4.5 A6.4 6.4 0 0 0 19.5 14.6 Z", TEXT, 1.7),
+        ]),
+        IconKind::ThemeLight => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke("M12 8 A4 4 0 1 1 12 16 A4 4 0 1 1 12 8 Z", TEXT, 1.7),
+            stroke("M12 2 V4.2 M12 19.8 V22 M2 12 H4.2 M19.8 12 H22 M4.9 4.9 L6.5 6.5 M17.5 17.5 L19.1 19.1 M4.9 19.1 L6.5 17.5 M17.5 6.5 L19.1 4.9", TEXT, 1.7),
+        ]),
+        IconKind::ThemeAuto => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke("M12 3.5 A8.5 8.5 0 1 1 12 20.5 A8.5 8.5 0 1 1 12 3.5 Z", TEXT, 1.6),
+            fill("M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z", TEXT),
         ]),
         IconKind::SunLow => ((24.0, 24.0), (11.0, 11.0), sun()),
         IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![

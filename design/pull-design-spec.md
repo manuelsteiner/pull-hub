@@ -92,7 +92,7 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 
 **Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
 
-**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them the brightness slider (small sun, track) with the appearance pill (Dark / Light / Auto) at its right end. Then system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update (download icon + "Update 0.3.2 ready", an "Install now" pill under it). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
+**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them the brightness slider (small sun, track) with the round appearance button (moon / sun / half circle for Dark / Light / Auto) at its right end. Then system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update (download icon + "Update 0.3.2 ready", an "Install now" pill under it). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
 - Setup: Wi-Fi QR code on a `text`-colored rounded square (the one bright element, needed for scanning), "Join PULL-setup", status line (crema breathing "Waiting for your phone", green "Phone connected, form open"), countdown "4:59" and a "Stop hotspot" pill. Hotspot stops after 5 minutes or saving.
 - Info: read-only rows (muted label left, value right, hairline separators): Firmware, Wi-Fi, Server, Stopper, Scale, Battery, Queued shots, Address. Failing items show an amber dot and the last error with a time.
 
@@ -124,9 +124,10 @@ versions of the dark ones, so crema, green and amber keep their meaning.
 | sync toast border | `#2E3A2C` | `#C9D8C5` | |
 
 Hub specifics:
-- Switch: an appearance pill at the right end of the brightness slider row
-  in the system center (where the large sun was), labelled with the
-  setting; a tap cycles Dark, Light, Auto. Auto is light from sunrise to
+- Switch: a round 30 px appearance button (hairline border) at the right end
+  of the brightness slider row in the system center. Its icon shows the
+  setting: moon (Dark), sun (Light), half-filled circle (Auto); a tap
+  cycles them. Auto is light from sunrise to
   sunset at the hub's location (sunrise equation, checked every 30 s; dark
   while the time is unknown). The location is set on the phone setup page
   (city list or coordinates; default Vienna). When the theme changes the

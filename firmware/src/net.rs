@@ -585,10 +585,43 @@ fn dns(ip: [u8; 4], running: &AtomicBool) {
     }
 }
 
-/// The setup form on every URL (captive portal).
+/// What the setup page prefills: SSID, server, and whether a password and a token are stored.
+#[derive(Clone, Default)]
+struct Shown {
+    ssid: String,
+    server: String,
+    has_password: bool,
+    has_token: bool,
+}
+
+impl Shown {
+    fn page(&self, status: setup::PageStatus) -> String {
+        setup::page(&setup::PageState {
+            ssid: &self.ssid,
+            server: &self.server,
+            has_password: self.has_password,
+            has_token: self.has_token,
+            status,
+        })
+    }
+}
+
+/// The setup form on every URL (captive portal), plus its two font files.
 fn portal(creds: Creds, saved: Sender<setup::SetupForm>) -> Result<EspHttpServer<'static>, sys::EspError> {
     let mut server = EspHttpServer::new(&ServerCfg { uri_match_wildcard: true, stack_size: 8 * 1024, ..Default::default() }).map_err(|e| e.0)?;
-    let shown = Arc::new(Mutex::new((creds.ssid.clone(), creds.server.clone())));
+    let shown = Arc::new(Mutex::new(Shown {
+        ssid: creds.ssid.clone(),
+        server: creds.server.clone(),
+        has_password: !creds.pass.is_empty(),
+        has_token: !creds.token.is_empty(),
+    }));
+    // Registered before the wildcard page so they match first.
+    for (uri, font) in [("/f/inter-400.woff2", setup::FONT_400), ("/f/inter-500.woff2", setup::FONT_500)] {
+        server.fn_handler(uri, Method::Get, move |req| -> Result<(), String> {
+            let headers = [("Content-Type", "font/woff2"), ("Cache-Control", "max-age=86400")];
+            req.into_response(200, None, &headers).map_err(|e| format!("{e:?}"))?.write_all(font).map_err(|e| format!("{e:?}"))
+        })?;
+    }
     let s = shown.clone();
     server.fn_handler("/save", Method::Post, move |mut req| -> Result<(), String> {
         let mut body = vec![0u8; (req.content_len().unwrap_or(0) as usize).min(2048)];
@@ -601,23 +634,25 @@ fn portal(creds: Creds, saved: Sender<setup::SetupForm>) -> Result<EspHttpServer
             got += n;
         }
         let form = setup::parse_form(&String::from_utf8_lossy(&body[..got]));
-        let ok = form.is_some();
+        let status = if form.is_some() { setup::PageStatus::Saved } else { setup::PageStatus::Invalid };
         if let Some(f) = form {
             let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(v) = &f.ssid {
-                g.0 = v.clone();
+                g.ssid = v.clone();
             }
             if let Some(v) = &f.server {
-                g.1 = v.clone();
+                g.server = v.clone();
             }
+            g.has_password |= f.password.is_some();
+            g.has_token |= f.token.is_some();
             let _ = saved.send(f);
         }
-        let (ssid, server) = s.lock().map(|g| g.clone()).unwrap_or_default();
-        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(setup::page(&ssid, &server, ok).as_bytes()).map_err(|e| format!("{e:?}"))
+        let page = s.lock().map(|g| g.page(status)).unwrap_or_default();
+        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(page.as_bytes()).map_err(|e| format!("{e:?}"))
     })?;
     server.fn_handler("/*", Method::Get, move |req| -> Result<(), String> {
-        let (ssid, server) = shown.lock().map(|g| g.clone()).unwrap_or_default();
-        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(setup::page(&ssid, &server, false).as_bytes()).map_err(|e| format!("{e:?}"))
+        let page = shown.lock().map(|g| g.page(setup::PageStatus::Form)).unwrap_or_default();
+        req.into_ok_response().map_err(|e| format!("{e:?}"))?.write_all(page.as_bytes()).map_err(|e| format!("{e:?}"))
     })?;
     Ok(server)
 }

@@ -15,27 +15,45 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// The setup page. `ssid` and `server` are prefilled; secrets never are.
-pub fn page(ssid: &str, server: &str, saved: bool) -> String {
-    let note = if saved { "<p class=ok>Saved. The hub joins your Wi-Fi now; you can close this page.</p>" } else { "" };
-    format!(
-        "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>\
-<title>PULL setup</title><style>\
-body{{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#000;color:#F2EEE7}}\
-h1{{font-size:20px;font-weight:500;margin:0 0 16px}}label{{display:block;color:#8C877F;font-size:13px;margin:16px 0 6px}}\
-input{{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141413;color:#F2EEE7;border:1px solid #2A2927;border-radius:10px}}\
-button{{margin-top:24px;width:100%;padding:14px;font:inherit;font-weight:500;border:0;border-radius:12px;background:#F2EEE7;color:#000}}\
-.ok{{color:#A9C9A4}}small{{color:#5F5C57}}</style></head><body>\
-<h1>PULL setup</h1>{note}<form method=post action=/save>\
-<label>Wi-Fi name</label><input name=ssid value=\"{ssid}\" autocomplete=off>\
-<label>Wi-Fi password</label><input name=password type=password placeholder='unchanged'>\
-<label>Server</label><input name=server value=\"{server}\" placeholder='http://192.168.1.10:8090' inputmode=url>\
-<label>Hub token</label><input name=token type=password placeholder='unchanged'>\
-<small>Empty fields keep their current value.</small>\
-<button>Save</button></form></body></html>",
-        ssid = escape(ssid),
-        server = escape(server),
-    )
+/// Inter 4.1 (OFL-1.1), Latin subset as WOFF2, served at `/f/inter-400.woff2`
+/// and `/f/inter-500.woff2` so the page looks the same offline.
+pub const FONT_400: &[u8] = include_bytes!("inter-400.woff2");
+pub const FONT_500: &[u8] = include_bytes!("inter-500.woff2");
+
+const TEMPLATE: &str = include_str!("page.html");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageStatus {
+    Form,
+    Saved,
+    /// The posted form could not be read.
+    Invalid,
+}
+
+/// What the setup page shows. `ssid` and `server` are prefilled; secrets
+/// never are, only whether one is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageState<'a> {
+    pub ssid: &'a str,
+    pub server: &'a str,
+    pub has_password: bool,
+    pub has_token: bool,
+    pub status: PageStatus,
+}
+
+pub fn page(st: &PageState) -> String {
+    let state = match st.status {
+        PageStatus::Form => "",
+        PageStatus::Saved => "saved",
+        PageStatus::Invalid => "error",
+    };
+    let hint = |stored: bool| if stored { "Unchanged" } else { "" };
+    TEMPLATE
+        .replace("{{STATE}}", state)
+        .replace("{{PASSWORD_HINT}}", hint(st.has_password))
+        .replace("{{TOKEN_HINT}}", hint(st.has_token))
+        .replace("{{SSID}}", &escape(st.ssid))
+        .replace("{{SERVER}}", &escape(st.server))
 }
 
 fn url_decode(s: &str) -> Option<String> {
@@ -134,10 +152,12 @@ mod tests {
     }
 
     #[test]
-    fn page_escapes_values() {
-        let p = page("<script>", "http://x\"", true);
-        assert!(p.contains("&lt;script&gt;") && p.contains("http://x&quot;") && p.contains("Saved."));
-        assert!(!p.contains("<script>"));
+    fn page_escapes_values_and_fills_every_placeholder() {
+        let st = PageState { ssid: "<b>x", server: "http://x\"", has_password: true, has_token: false, status: PageStatus::Saved };
+        let p = page(&st);
+        assert!(p.contains("&lt;b&gt;x") && p.contains("http://x&quot;") && p.contains("<body class=\"saved\">"));
+        assert!(!p.contains("<b>x") && !p.contains("{{"));
+        assert!(p.contains("placeholder=\"Unchanged\"") && p.contains("id=\"token\" name=\"token\" type=\"password\" placeholder=\"\""));
     }
 
     fn query(name: &str, qtype: u16) -> Vec<u8> {

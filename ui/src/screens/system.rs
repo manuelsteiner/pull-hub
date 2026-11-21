@@ -171,8 +171,9 @@ struct Menu {
     slider: Slider,
     battery_icon: Icon,
     battery: Text,
-    update_dot: Node,
+    update_icon: Icon,
     update: Text,
+    install: Pill,
     update_rect: Rect,
     lines_top: i32,
 }
@@ -238,9 +239,11 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 20, slider, 20, two system lines (6 apart), centred.
+        // Column: "PULL", 16, tiles, 20, slider, 20, two system lines (6 apart),
+        // 10, the "Install now" pill (space kept when there is no update), centred.
         let slider_h = px(15.0);
-        let col = lh_small + px(16.0) + tiles + px(20.0) + slider_h + px(20.0) + 2 * lh_small + px(6.0);
+        let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
+        let col = lh_small + px(16.0) + tiles + px(20.0) + slider_h + px(20.0) + 2 * lh_small + px(6.0) + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -252,8 +255,9 @@ impl SystemCenter {
         let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
-        let update_dot = Node::rect(&mut page, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
+        let update_icon = Icon::new(&mut page, IconKind::Download);
         let update = Text::new(&mut page, fonts.small, color::MUTED);
+        let install = Pill::new(&mut page, fonts, "Install now");
         let grab = Node::rect(&mut sheet, (W - px(26.0)) / 2, H - px(14.0) - px(3.0), px(26.0), px(3.0), px(2.0), color::HAIRLINE);
         let menu = Menu {
             page,
@@ -262,8 +266,9 @@ impl SystemCenter {
             slider,
             battery_icon,
             battery,
-            update_dot,
+            update_icon,
             update,
+            install,
             update_rect: Rect { x: 0, y: 0, w: 0, h: 0 },
             lines_top,
         };
@@ -458,24 +463,25 @@ impl SystemCenter {
         let bh = m.battery_icon.h;
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);
-        // Update line: green dot + "0.3.2 ready · Install now".
+        // Update line: download icon + "Update 0.3.2 ready", the "Install now" pill under it.
         let y = m.lines_top + lh + px(6.0);
+        let shown = info.update_ready.is_some();
+        m.update_icon.node().set_hidden(!shown);
+        m.update.node().set_hidden(!shown);
+        m.install.node.set_hidden(!shown);
         match &info.update_ready {
             Some(v) => {
-                m.update.set_text(&format!("{v} ready \u{b7} Install now"));
-                let (dw, gap) = (px(6.0), px(6.0));
-                let x = (W - dw - gap - m.update.width()) / 2;
-                m.update_dot.set_hidden(false);
-                m.update_dot.set_pos(x, y + (lh - dw) / 2);
-                m.update.node().set_hidden(false);
-                m.update.node().set_pos(x + dw + gap, y);
-                m.update_rect = Rect { x: x - px(8.0), y: y - px(6.0), w: dw + gap + m.update.width() + px(16.0), h: lh + px(12.0) };
+                m.update.set_text(&format!("Update {v} ready"));
+                let (iw, ih, gap) = (m.update_icon.w, m.update_icon.h, px(6.0));
+                let x = (W - iw - gap - m.update.width()) / 2;
+                m.update_icon.place(x, y + (lh - ih) / 2);
+                m.update.node().set_pos(x + iw + gap, y);
+                let (pw, ph) = m.install.size();
+                let (px0, py0) = ((W - pw) / 2, y + lh + px(10.0));
+                m.install.node.set_pos(px0, py0);
+                m.update_rect = Rect { x: px0, y: py0, w: pw, h: ph };
             }
-            None => {
-                m.update_dot.set_hidden(true);
-                m.update.node().set_hidden(true);
-                m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 };
-            }
+            None => m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 },
         }
         self.set_rows(info);
     }

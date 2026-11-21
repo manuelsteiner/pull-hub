@@ -23,6 +23,8 @@ pub enum IconKind {
     /// Brightness slider ends: small (dim) and large (bright) sun, muted.
     SunLow,
     SunHigh,
+    /// Update ready (green arrow into a tray), 12 x 12.
+    Download,
     /// Status row problem icons (amber).
     ProblemStopper,
     ProblemScale,
@@ -75,6 +77,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 3.5 A8.5 8.5 0 1 1 12 20.5 A8.5 8.5 0 1 1 12 3.5 Z", TEXT, 1.5),
             stroke("M12 11 V16.5", TEXT, 1.5),
             fill("M12 7 A.8 .8 0 1 1 12 8.6 A.8 .8 0 1 1 12 7 Z", TEXT),
+        ]),
+        IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
+            stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),
+            stroke("M4.5 16.5 V19 A1.5 1.5 0 0 0 6 20.5 H18 A1.5 1.5 0 0 0 19.5 19 V16.5", GREEN, 2.2),
         ]),
         IconKind::SunLow => ((24.0, 24.0), (11.0, 11.0), sun()),
         IconKind::SunHigh => ((24.0, 24.0), (15.0, 15.0), sun()),

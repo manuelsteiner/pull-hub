@@ -98,7 +98,7 @@ pub struct InfoRow {
 pub struct SystemInfo {
     pub battery_percent: Option<u8>,
     pub battery_low: bool,
-    /// A downloaded update waiting to be installed ("0.3.2 ready · Install now").
+    /// A downloaded update waiting to be installed ("Update 0.3.2 ready" and an "Install now" button).
     pub update_ready: Option<String>,
     pub rows: Vec<InfoRow>,
 }
@@ -156,7 +156,7 @@ pub enum UiEvent {
     SystemCenterOpened,
     SystemCenterClosed,
     TileTapped(Tile),
-    /// "Install now" on the update line of the system center.
+    /// The "Install now" button in the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
     /// The done-screen countdown ran out (the logic decides to sleep).

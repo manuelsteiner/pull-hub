@@ -83,6 +83,10 @@ If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
    the shot is in the `shots` collection.
 4. System center, Setup: QR code; join with the phone, the form opens (captive
    portal); "Phone connected, form open"; save: the hub uses the new settings.
+5. Clock: after Wi-Fi, `clock` shows system time and the RTC agreeing. Hold
+   PWR to power off, unplug Wi-Fi (or stop the router), power on, pull a
+   shot: log `clock from the RTC`, and once the server is back the shot's
+   `started_at` is the real time, not the upload time.
 
 ## 8. OTA (milestone 8)
 

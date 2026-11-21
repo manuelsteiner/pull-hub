@@ -22,6 +22,7 @@ commands:
   wifi                 Wi-Fi state
   queue                offline queue
   ble                  ShotStopper link
+  clock                system time, RTC, hub wall clock
   ota                  partitions and update state";
 
 /// Read lines from the console and forward them.

@@ -1,7 +1,7 @@
 //! Register maps and pure decode/encode helpers for the board's I2C chips.
 //! No I/O here: the firmware drivers read and write bytes, this module
 //! turns them into values (tested on the host). Sources: XPowersLib
-//! (AXP2101), SensorLib (QMI8658), the TCA9554 datasheet and Waveshare's BSP.
+//! (AXP2101), SensorLib (QMI8658, PCF85063), the TCA9554 datasheet and Waveshare's BSP.
 
 /// TCA9554 I/O expander at 0x20.
 pub mod tca9554 {
@@ -178,6 +178,89 @@ pub mod qmi8658 {
     }
 }
 
+/// PCF85063 real-time clock at 0x51: keeps UTC across power-off, so shots
+/// logged offline after a cold start still get a start time.
+pub mod pcf85063 {
+    pub const ADDR: u8 = 0x51;
+    pub const CTRL1: u8 = 0x00;
+    /// CTRL1: bit 5 STOP, bit 1 12-hour mode (we use 24 h).
+    pub const CTRL1_STOP: u8 = 1 << 5;
+    pub const CTRL1_12H: u8 = 1 << 1;
+    /// Seconds .. years, read and written as one 7-byte burst.
+    pub const SECONDS: u8 = 0x04;
+    /// Seconds register bit 7: the oscillator stopped, the time is not valid.
+    const OS: u8 = 1 << 7;
+
+    /// Earliest time we accept as set (2025-01-01), anything before is a reset clock.
+    pub const VALID_FROM: i64 = 1_735_689_600;
+
+    fn bcd(v: u8) -> Option<u32> {
+        let (hi, lo) = (v >> 4, v & 0x0F);
+        (hi < 10 && lo < 10).then_some(u32::from(hi * 10 + lo))
+    }
+
+    fn to_bcd(v: u32) -> u8 {
+        ((v / 10) << 4 | (v % 10)) as u8
+    }
+
+    /// Days since 1970-01-01 for a civil date (H. Hinnant's algorithm).
+    fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = i64::from((m + 9) % 12);
+        let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146_097 + doe - 719_468
+    }
+
+    fn civil_from_days(z: i64) -> (i64, u32, u32) {
+        let z = z + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        (yoe + era * 400 + i64::from(m <= 2), m, d)
+    }
+
+    /// Unix seconds from registers 0x04..=0x0A, or `None` when the oscillator
+    /// stopped (battery ran flat) or the contents make no sense.
+    pub fn decode(r: [u8; 7]) -> Option<i64> {
+        if r[0] & OS != 0 {
+            return None;
+        }
+        let (s, min, h) = (bcd(r[0] & 0x7F)?, bcd(r[1] & 0x7F)?, bcd(r[2] & 0x3F)?);
+        let (d, m, y) = (bcd(r[3] & 0x3F)?, bcd(r[5] & 0x1F)?, bcd(r[6])?);
+        if s > 59 || min > 59 || h > 23 || !(1..=31).contains(&d) || !(1..=12).contains(&m) {
+            return None;
+        }
+        let days = days_from_civil(2000 + i64::from(y), m, d);
+        let unix = days * 86_400 + i64::from(h * 3600 + min * 60 + s);
+        (unix >= VALID_FROM).then_some(unix)
+    }
+
+    /// Registers 0x04..=0x0A for Unix seconds (UTC; years 2000-2099).
+    /// Writing the seconds also clears the oscillator-stop flag.
+    pub fn encode(unix: i64) -> [u8; 7] {
+        let days = unix.div_euclid(86_400);
+        let secs = unix.rem_euclid(86_400) as u32;
+        let (y, m, d) = civil_from_days(days);
+        let weekday = (days + 4).rem_euclid(7) as u8; // 1970-01-01 was a Thursday; 0 = Sunday
+        [
+            to_bcd(secs % 60),
+            to_bcd(secs / 60 % 60),
+            to_bcd(secs / 3600),
+            to_bcd(d),
+            weekday,
+            to_bcd(m),
+            to_bcd((y - 2000).rem_euclid(100) as u32),
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +296,29 @@ mod tests {
     fn tca9554_config_keeps_inputs() {
         assert_eq!(tca9554::CONFIG & tca9554::AXP_IRQ, tca9554::AXP_IRQ);
         assert_eq!(tca9554::CONFIG & tca9554::DSI_PWR_EN, 0);
+    }
+
+    #[test]
+    fn rtc_round_trip_and_known_dates() {
+        use super::pcf85063::*;
+        // 2026-11-21 14:05:09 UTC, a Saturday.
+        let t = 1_795_269_909;
+        let r = encode(t);
+        assert_eq!(r, [0x09, 0x05, 0x14, 0x21, 6, 0x11, 0x26]);
+        assert_eq!(decode(r), Some(t));
+        // Leap day and the turn of a year.
+        for t in [1_835_481_599, 1_835_481_600, 1_798_761_599, 1_798_761_600, VALID_FROM] {
+            assert_eq!(decode(encode(t)), Some(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn rtc_rejects_a_stopped_or_unset_clock() {
+        use super::pcf85063::*;
+        let mut r = encode(1_795_269_909);
+        r[0] |= 0x80;
+        assert_eq!(decode(r), None, "oscillator stopped");
+        assert_eq!(decode([0, 0, 0, 1, 6, 1, 0]), None, "2000-01-01 is a reset clock");
+        assert_eq!(decode([0x5A, 0, 0, 1, 0, 1, 0x26]), None, "not BCD");
     }
 }

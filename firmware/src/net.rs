@@ -63,6 +63,8 @@ pub enum NetEvent {
     Wifi { ssid: Option<String>, rssi: i8, ip: Option<String> },
     Server { host: String, error: Option<String> },
     UpdateReady(String),
+    /// SNTP set the system clock (the server may still be unreachable).
+    SntpSynced,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -297,6 +299,7 @@ impl Net {
         if !self.clock_sent && self.sntp.as_ref().is_some_and(|s| s.get_sync_status() == SyncStatus::Completed) {
             self.clock_sent = true;
             info!("SNTP: time set");
+            self.send(NetEvent::SntpSynced);
         }
         if self.refresh.swap(false, Ordering::SeqCst) || t >= self.next_state {
             self.next_state = t + STATE_EVERY_MS;

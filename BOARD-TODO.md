@@ -12,3 +12,6 @@ The step-by-step plan with console commands and expected results is
 - [ ] BLE against the simulator, then the real ShotStopper.
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
 - [ ] OTA install, self-test and rollback.
+- [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
+- [ ] Brightness range: is 10 % readable, is 100 % needed?
+- [ ] Which edge the USB-C port is on (decides the screen orientation).

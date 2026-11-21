@@ -57,6 +57,8 @@ struct App {
     /// First boot after an update: deadline and what to do once it passed.
     self_test: Option<(u64, String)>,
     wake: Wake,
+    /// The RTC was set from the network since boot.
+    rtc_synced: bool,
 }
 
 fn main() {
@@ -124,6 +126,7 @@ fn main() {
         wall: None,
         self_test,
         wake,
+        rtc_synced: false,
     };
     if app.self_test.is_none() {
         app.boot();
@@ -143,7 +146,52 @@ impl App {
         self.shared.busy.store(self.hub.is_shot_running(), Ordering::SeqCst);
     }
 
+    /// System time (kept through deep sleep) or else the RTC (kept through
+    /// power-off); `None` after a cold start with a flat RTC.
+    fn clock_at_boot(&self) -> Option<i64> {
+        let sys_now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        if sys_now >= pull_core::regs::pcf85063::VALID_FROM {
+            return Some(sys_now);
+        }
+        match self.board.rtc.read() {
+            Ok(Some(t)) => {
+                set_system_time(t);
+                info!("clock from the RTC: {t}");
+                Some(t)
+            }
+            Ok(None) => {
+                warn!("RTC not set; no wall clock until Wi-Fi");
+                None
+            }
+            Err(e) => {
+                warn!("RTC read failed: {e}");
+                None
+            }
+        }
+    }
+
+    /// The server or SNTP told the time: keep the system clock and the RTC on it.
+    fn clock_from_network(&mut self, unix: i64, tz_offset_s: i64) {
+        self.settings.set_u32(settings::TZ_OFFSET, tz_offset_s as i32 as u32);
+        let sys_now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let off = (sys_now - unix).abs() > 2;
+        if off {
+            set_system_time(unix);
+        }
+        // Once per boot, and whenever the clock had drifted.
+        if off || !self.rtc_synced {
+            match self.board.rtc.write(unix) {
+                Ok(()) => self.rtc_synced = true,
+                Err(e) => warn!("RTC write failed: {e}"),
+            }
+        }
+    }
+
     fn boot(&mut self) {
+        if let Some(unix) = self.clock_at_boot() {
+            let tz = self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32));
+            self.input(Input::WallClock { unix, tz_offset_s: tz });
+        }
         if let Some(ms) = self.settings.get_u32(settings::LATCH_MS) {
             self.input(Input::LatchMs(ms));
         }
@@ -230,6 +278,9 @@ impl App {
     fn net_event(&mut self, e: NetEvent) {
         match e {
             NetEvent::Input(i) => {
+                if let Input::WallClock { unix, tz_offset_s } = i {
+                    self.clock_from_network(unix, tz_offset_s);
+                }
                 let synced = matches!(i, Input::Synced(_));
                 self.input(i);
                 if synced {
@@ -245,6 +296,14 @@ impl App {
                 self.status.server_host = host;
                 let unix = self.wall.map(|(ms, u)| u + ((now_ms() - ms) / 1000) as i64).unwrap_or(0);
                 self.status.server_error = error.map(|e| (e, unix));
+            }
+            NetEvent::SntpSynced => {
+                // The system clock is right now; tell the hub (with the last known offset) and the RTC.
+                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                let tz = self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32));
+                self.clock_from_network(unix, tz);
+                self.input(Input::WallClock { unix, tz_offset_s: tz });
+                return;
             }
             NetEvent::UpdateReady(v) => {
                 info!("OTA: {v} ready (installs at the next sleep)");
@@ -383,12 +442,18 @@ impl App {
                 println!("queue: {} operation(s), {} shot(s) not uploaded", q.0, q.1);
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
+            ["clock"] => self.clock(),
             ["ota"] => {
                 let pending = ota::pending_verify();
                 println!("running {} (pending verify: {pending}), update ready: {:?}", ota::version(), self.status.update_ready);
             }
             _ => println!("unknown command '{line}' (try help)"),
         }
+    }
+
+    fn clock(&self) {
+        let sys_now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        println!("system {sys_now}, RTC {:?}, hub wall clock known: {}", self.board.rtc.read(), self.wall.is_some());
     }
 
     /// Fake a valve opening for `secs` (no machine needed).
@@ -403,4 +468,10 @@ impl App {
             let _ = tx.send(ValveEvent::Closed { opened_at: at, at: end, kind });
         });
     }
+}
+
+fn set_system_time(unix: i64) {
+    let tv = sys::timeval { tv_sec: unix as _, tv_usec: 0 };
+    // SAFETY: plain libc call with a valid timeval; no timezone argument.
+    unsafe { sys::settimeofday(&tv, core::ptr::null()) };
 }

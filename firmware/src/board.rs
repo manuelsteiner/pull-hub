@@ -1,5 +1,5 @@
 //! Board bring-up and the I2C chips: TCA9554 expander, AXP2101 PMU,
-//! QMI8658 IMU, plus revision detection. Register values come from
+//! QMI8658 IMU, PCF85063 RTC, plus revision detection. Register values come from
 //! `pull_core::regs` (host-tested); this file only moves bytes.
 
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::time::Duration;
 use esp_idf_svc::sys::{self, EspError};
 use log::{info, warn};
 use pull_core::board::{self as facts, BoardRevision};
-use pull_core::regs::{axp2101 as axp, qmi8658 as qmi, tca9554 as tca};
+use pull_core::regs::{axp2101 as axp, pcf85063 as rtc, qmi8658 as qmi, tca9554 as tca};
 
 use crate::i2c::Bus;
 
@@ -189,12 +189,36 @@ impl Imu {
     }
 }
 
+/// PCF85063 real-time clock (UTC).
+pub struct Rtc {
+    bus: Arc<Bus>,
+}
+
+impl Rtc {
+    /// Unix seconds, or `None` when the clock was never set or lost power.
+    pub fn read(&self) -> Result<Option<i64>, EspError> {
+        let mut r = [0u8; 7];
+        self.bus.write_read(rtc::ADDR, &[rtc::SECONDS], &mut r)?;
+        Ok(rtc::decode(r))
+    }
+
+    /// Set the clock (running, 24-hour mode).
+    pub fn write(&self, unix: i64) -> Result<(), EspError> {
+        self.bus.update_reg(rtc::ADDR, rtc::CTRL1, rtc::CTRL1_STOP | rtc::CTRL1_12H, 0)?;
+        let mut data = [0u8; 8];
+        data[0] = rtc::SECONDS;
+        data[1..].copy_from_slice(&rtc::encode(unix));
+        self.bus.write(rtc::ADDR, &data)
+    }
+}
+
 pub struct Board {
     pub bus: Arc<Bus>,
     pub expander: Expander,
     pub revision: Option<BoardRevision>,
     pub pmu: Option<Pmu>,
     pub imu: Imu,
+    pub rtc: Rtc,
 }
 
 impl Board {
@@ -217,7 +241,7 @@ impl Board {
                 None
             }
         };
-        Ok(Board { imu: Imu::new(bus.clone()), bus, expander, revision, pmu })
+        Ok(Board { imu: Imu::new(bus.clone()), rtc: Rtc { bus: bus.clone() }, bus, expander, revision, pmu })
     }
 
     pub fn is_v2(&self) -> bool {

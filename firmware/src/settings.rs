@@ -53,3 +53,4 @@ impl Settings {
 }
 
 pub const LATCH_MS: &str = "latch_ms";
+pub const BRIGHTNESS: &str = "brightness";

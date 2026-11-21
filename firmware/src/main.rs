@@ -92,7 +92,7 @@ fn main() {
 
     let (ui, ui_events) = display::start(board.is_v2(), board.bus.raw());
     if pending {
-        display::brightness(0); // the self-test runs with the screen dark
+        let _ = ui.send(UiCommand::Brightness(0)); // the self-test runs with the screen dark
     }
     let (valve_tx, valve_rx) = channel();
     reed::start(valve_tx.clone(), wake == Wake::Reed);
@@ -147,6 +147,8 @@ impl App {
         if let Some(ms) = self.settings.get_u32(settings::LATCH_MS) {
             self.input(Input::LatchMs(ms));
         }
+        let bright = self.settings.get_u32(settings::BRIGHTNESS).map_or(pull_core::ui::BRIGHTNESS_DEFAULT, |v| v.min(100) as u8);
+        self.input(Input::Brightness(bright));
         self.poll_pmu();
         self.update_queue_count();
         self.input(Input::Status(self.status.clone()));
@@ -174,6 +176,7 @@ impl App {
                 let _ = self.ble.send(ble::BleCmd::SetGoal(g));
             }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
+            Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
             Action::StartHotspot => {
                 let _ = self.net.send(NetCmd::StartHotspot);
             }
@@ -293,8 +296,7 @@ impl App {
                 self.board.prepare_sleep(MOTION_WIRE);
                 power::deep_sleep(MOTION_WIRE);
             }
-            display::brightness(255);
-            self.boot();
+            self.boot(); // restores the stored brightness
         } else if now_ms() >= deadline {
             ota::rollback();
         }
@@ -358,8 +360,8 @@ impl App {
                 Err(e) => println!("expander error: {e}"),
             },
             ["bright", n] => match n.parse::<u8>() {
-                Ok(v) => display::brightness(v),
-                Err(_) => println!("bright <0-255>"),
+                Ok(v) if v <= 100 => self.input(Input::Brightness(v)),
+                _ => println!("bright <10-100> (percent, not stored)"),
             },
             ["imu-off"] => println!("{:?}", self.board.imu.power_down()),
             ["wom"] => println!("{:?}", self.board.imu.wake_on_motion(48)),

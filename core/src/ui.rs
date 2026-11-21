@@ -144,6 +144,8 @@ pub enum UiCommand {
     Hotspot(Option<HotspotInfo>),
     /// Queued shots were uploaded: "3 shots synced".
     SyncToast { count: u32 },
+    /// Screen brightness in percent (`0` = dark, for the post-update self-test).
+    Brightness(u8),
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -163,6 +165,8 @@ pub enum UiEvent {
     WakeFinished,
     /// The sleep animation finished; the screen is black.
     SleepFinished,
+    /// The brightness slider was let go at this percentage.
+    BrightnessSet(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,9 +175,34 @@ pub enum Tile {
     Info,
 }
 
+/// Lowest slider position (percent), so the screen never goes black by accident.
+pub const BRIGHTNESS_MIN: u8 = 10;
+pub const BRIGHTNESS_DEFAULT: u8 = 100;
+
+/// Panel brightness register value (0x51, 0..=255) for a percentage.
+/// Squared, so the lower half of the slider has finer steps (perceived
+/// brightness is far from linear); 0 % is off, any other value at least 1.
+pub fn panel_level(percent: u8) -> u8 {
+    let p = u32::from(percent.min(100));
+    if p == 0 {
+        return 0;
+    }
+    ((p * p * 255 + 5_000) / 10_000).max(1) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_level_is_squared_and_never_off_above_zero() {
+        assert_eq!(panel_level(0), 0);
+        assert_eq!(panel_level(1), 1);
+        assert_eq!(panel_level(BRIGHTNESS_MIN), 3);
+        assert_eq!(panel_level(50), 64);
+        assert_eq!(panel_level(100), 255);
+        assert_eq!(panel_level(200), 255);
+    }
 
     #[test]
     fn auto_stop_needs_stopper_and_scale() {

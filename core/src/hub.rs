@@ -155,6 +155,8 @@ pub enum Input {
     Synced(u32),
     Ui(UiEvent),
     PowerLongPress,
+    /// Brightness in percent (stored setting at boot, or the console).
+    Brightness(u8),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -170,6 +172,8 @@ pub enum Action {
     SetStopperGoal(u8),
     /// Store the measured latch time in NVS.
     StoreLatchMs(u32),
+    /// Store the brightness (percent) in NVS.
+    StoreBrightness(u8),
     StartHotspot,
     StopHotspot,
     /// Install the downloaded update (after the sleep animation).
@@ -311,6 +315,7 @@ impl Hub {
                 self.rebuild(now, &mut out);
             }
             Input::LatchMs(ms) => self.latch_ms = ms,
+            Input::Brightness(p) => out.push(Action::Ui(UiCommand::Brightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100)))),
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -633,6 +638,8 @@ impl Hub {
                 out.push(Action::StartHotspot);
             }
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
+            // The view already shows it; only persist.
+            (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
             _ => {}
         }
     }

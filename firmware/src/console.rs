@@ -13,7 +13,7 @@ commands:
   scan                 I2C scan
   pmu                  battery voltage/percent, VBUS, charge state
   exio                 expander input port (clears its interrupt)
-  bright <0-255>       display brightness
+  bright <10-100>      display brightness in percent (not stored)
   imu-off | wom        IMU power down | arm wake on motion (needs the GPIO18 wire)
   sleep [motion]       deep sleep now (motion: also wake on GPIO18)
   off                  power off through the AXP2101

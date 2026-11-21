@@ -40,10 +40,18 @@ fn setup() -> Rc<RefCell<Vec<u16>>> {
 }
 
 fn write_png(fb: &[u16], path: &PathBuf) {
+    write_png_lit(fb, path, 255);
+}
+
+/// `panel`: the panel brightness (0x51 value). Light output is taken as
+/// linear in it, so pixels are scaled by (panel/255)^(1/2.2) in sRGB.
+fn write_png_lit(fb: &[u16], path: &PathBuf, panel: u8) {
+    let gain = (f32::from(panel) / 255.0).powf(1.0 / 2.2);
+    let lit = |v: u16| (f32::from(v) * gain).round() as u8;
     let mut rgb = Vec::with_capacity(W * H * 3);
     for &p in fb {
         let (r, g, b) = ((p >> 11) & 0x1F, (p >> 5) & 0x3F, p & 0x1F);
-        rgb.extend_from_slice(&[((r * 527 + 23) >> 6) as u8, ((g * 259 + 33) >> 6) as u8, ((b * 527 + 23) >> 6) as u8]);
+        rgb.extend_from_slice(&[lit((r * 527 + 23) >> 6), lit((g * 259 + 33) >> 6), lit((b * 527 + 23) >> 6)]);
     }
     let file = fs::File::create(path).unwrap();
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
@@ -105,6 +113,7 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
     let mut finger: Option<Finger> = None;
     let mut pending: Vec<(u32, Input)> = Vec::new();
     let mut frame = 0;
+    let mut panel = 255u8;
     let base = BASE.load(Ordering::Relaxed);
     let apply = |hub: &mut Hub, ui: &mut Ui, t: u32, input: Input, pending: &mut Vec<(u32, Input)>| {
         for a in hub.handle((base + t) as u64, input) {
@@ -150,10 +159,13 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
             println!("{name} {t:5} ms: ui event {e:?}");
             apply(&mut hub, ui, t, Input::Ui(e), &mut pending);
         }
+        if let Some(l) = ui.take_backlight() {
+            panel = l;
+        }
         lv_timer_handler();
         if t % 50 == 0 {
             lvx::refresh_now();
-            write_png(&fb.borrow(), &out.join(format!("{frame:04}_{t:05}ms.png")));
+            write_png_lit(&fb.borrow(), &out.join(format!("{frame:04}_{t:05}ms.png")), panel);
             frame += 1;
         }
     }
@@ -279,6 +291,9 @@ fn main() {
         s.extend([
             // Pull down from the top edge and let go past 70 px: opens.
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            // Brightness: drag the knob from 100 % down, then tap near the right end.
+            (4000, Step::Drag { a: (271, 279), b: (150, 281), ms: 500 }),
+            (4600, Step::Tap((255, 280))),
             (5000, Step::Tap((233, 200))), // Info tile
             (7000, Step::Tap((184, 415))), // Back
             (8000, Step::Tap((135, 200))), // Setup tile

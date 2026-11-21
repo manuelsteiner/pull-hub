@@ -453,4 +453,16 @@ mod system_center {
         s.send(Input::Synced(2));
         assert!(s.ui().is_empty());
     }
+
+    #[test]
+    fn brightness_is_shown_and_stored_within_limits() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Brightness(3));
+        assert_eq!(s.ui(), vec![UiCommand::Brightness(pull_core::ui::BRIGHTNESS_MIN)]);
+        s.clear();
+        s.send(Input::Ui(UiEvent::BrightnessSet(60)));
+        assert_eq!(s.actions(), vec![Action::StoreBrightness(60)]);
+        assert!(s.ui().is_empty(), "the slider already shows it");
+    }
 }

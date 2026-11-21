@@ -59,6 +59,9 @@ enum TouchMode {
     Carousel,
     /// Taps on the open system center.
     SheetTaps,
+    /// On the brightness slider, pressed at display x. A first move that is
+    /// mostly vertical hands the touch to the sheet (push up to close).
+    Slider { x0: i32, engaged: bool },
 }
 
 pub struct Ui {
@@ -76,6 +79,8 @@ pub struct Ui {
     touch_mode: Option<TouchMode>,
     /// Carousel position (from `Ready`/`ShowBean`), for the rubber band on the done screen.
     pos: CarouselPos,
+    /// Panel brightness (0x51 value) not yet sent to the panel.
+    backlight: Option<u8>,
 }
 
 impl Ui {
@@ -98,6 +103,7 @@ impl Ui {
             gestures: Gestures::new(),
             touch_mode: None,
             pos: CarouselPos { index: 0, count: 1, anchor: 0 },
+            backlight: None,
         };
         for s in SCREENS {
             let n = ui.node(s);
@@ -194,6 +200,12 @@ impl Ui {
             UiCommand::SystemInfo(info) => self.system.set_info(&info),
             UiCommand::Hotspot(h) => self.system.set_hotspot(now, h),
             UiCommand::SyncToast { count } => self.ready.status.toast(now, count),
+            UiCommand::Brightness(p) => {
+                if p > 0 {
+                    self.system.set_brightness(p);
+                }
+                self.backlight = Some(pull_core::ui::panel_level(p));
+            }
         }
     }
 
@@ -206,8 +218,10 @@ impl Ui {
         let Some(t) = self.gestures.sample(sample) else { return };
         let h = theme::H as f32;
         match t {
-            Touch::Down { y, .. } => {
-                self.touch_mode = if self.system.is_open() {
+            Touch::Down { x, y } => {
+                self.touch_mode = if self.system.slider_hit(x, y) {
+                    Some(TouchMode::Slider { x0: x, engaged: false })
+                } else if self.system.is_open() {
                     Some(if self.system.page() == Page::Menu { TouchMode::Sheet { was_open: true } } else { TouchMode::SheetTaps })
                 } else if self.current == Screen::Ready && y < PULL_ZONE_PX {
                     Some(TouchMode::Sheet { was_open: false })
@@ -220,6 +234,16 @@ impl Ui {
             Touch::Drag { dx, dy } => match self.touch_mode {
                 Some(TouchMode::Sheet { was_open: false }) => self.system.drag(now, dy.max(0) as f32 / h),
                 Some(TouchMode::Sheet { was_open: true }) => self.system.drag(now, 1.0 + dy.min(0) as f32 / h),
+                Some(TouchMode::Slider { engaged: false, .. }) if dy.abs() > dx.abs() => {
+                    self.touch_mode = Some(TouchMode::Sheet { was_open: true });
+                    self.system.drag(now, 1.0 + dy.min(0) as f32 / h);
+                }
+                Some(TouchMode::Slider { x0, .. }) => {
+                    self.touch_mode = Some(TouchMode::Slider { x0, engaged: true });
+                    if let Some(p) = self.system.slide(now, x0 + dx) {
+                        self.backlight = Some(pull_core::ui::panel_level(p));
+                    }
+                }
                 Some(TouchMode::Carousel) if self.current == Screen::Ready => self.ready.drag(dx),
                 Some(TouchMode::Carousel) if self.current == Screen::Done => {
                     let end = self.carousel_at_end(dx);
@@ -234,6 +258,7 @@ impl Ui {
                             self.events.push(e);
                         }
                     }
+                    Some(TouchMode::Slider { .. }) => self.events.push(UiEvent::BrightnessSet(self.system.brightness())),
                     Some(TouchMode::Carousel) => {
                         let swipe = match self.current {
                             Screen::Ready => self.ready.release(now, dx),
@@ -256,6 +281,9 @@ impl Ui {
             Touch::Tap { x, y } => {
                 if self.system.is_open() {
                     if let Some(e) = self.system.tap(now, x, y) {
+                        if let UiEvent::BrightnessSet(p) = e {
+                            self.backlight = Some(pull_core::ui::panel_level(p));
+                        }
                         self.events.push(e);
                     }
                 }
@@ -305,16 +333,24 @@ impl Ui {
     pub fn take_events(&mut self) -> Vec<UiEvent> {
         core::mem::take(&mut self.events)
     }
+
+    /// A new panel brightness (0x51 value) to apply, if it changed.
+    pub fn take_backlight(&mut self) -> Option<u8> {
+        self.backlight.take()
+    }
 }
 
 /// The UI thread's loop on the device: commands in, events out, touch in,
 /// LVGL ticks. `now` returns milliseconds (the clock LVGL's tick uses).
+/// `backlight` sets the panel brightness (0x51 value), on this thread so it
+/// never interleaves with a flush.
 pub fn run(
     mut ui: Ui,
     rx: Receiver<UiCommand>,
     tx: Sender<UiEvent>,
     now: impl Fn() -> u32,
     mut touch: impl FnMut() -> Option<(i32, i32)>,
+    mut backlight: impl FnMut(u8),
 ) {
     loop {
         loop {
@@ -326,6 +362,9 @@ pub fn run(
         }
         ui.touch(now(), touch());
         ui.update(now());
+        if let Some(level) = ui.take_backlight() {
+            backlight(level);
+        }
         for e in ui.take_events() {
             if tx.send(e).is_err() {
                 return;

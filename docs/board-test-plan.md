@@ -27,6 +27,11 @@ board. Work through it in order; each step names the console command
    Pull the system center down a few times for a heavy case.
 7. Touch: drag the carousel, pull down from the top edge. If the axes are
    swapped or mirrored, note how (the BSP uses none).
+8. Brightness: drag the slider in the system center from end to end. 10 % should
+   still be readable in a dim kitchen, 100 % in daylight; if the low end is
+   too dark or too bright, change `BRIGHTNESS_MIN` or `panel_level` in
+   `core/src/ui.rs`. Sleep and wake: the setting is kept (`brightness` in NVS).
+   `bright 30` sets it from the console without storing it.
 
 ## 2. Power (milestone 2)
 

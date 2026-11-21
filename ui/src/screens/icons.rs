@@ -20,6 +20,9 @@ pub enum IconKind {
     Wifi,
     /// Info tile, 24 x 24.
     Info,
+    /// Brightness slider ends: small (dim) and large (bright) sun, muted.
+    SunLow,
+    SunHigh,
     /// Status row problem icons (amber).
     ProblemStopper,
     ProblemScale,
@@ -41,6 +44,14 @@ const fn fill(d: &'static str, c: u32) -> Shape {
 
 /// Mini paddle wedge (prototype `MINI`), 24 x 24 viewBox, pivot (12, 5).
 const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
+
+fn sun() -> Vec<Shape> {
+    use color::MUTED;
+    vec![
+        stroke("M12 7.5 A4.5 4.5 0 1 1 12 16.5 A4.5 4.5 0 1 1 12 7.5 Z", MUTED, 2.0),
+        stroke("M12 1.5 V4 M12 20 V22.5 M1.5 12 H4 M20 12 H22.5 M4.6 4.6 L6.3 6.3 M17.7 17.7 L19.4 19.4 M4.6 19.4 L6.3 17.7 M17.7 6.3 L19.4 4.6", MUTED, 2.0),
+    ]
+}
 
 /// (viewBox w, h), (size w, h in prototype px), shapes.
 fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
@@ -65,6 +76,8 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 11 V16.5", TEXT, 1.5),
             fill("M12 7 A.8 .8 0 1 1 12 8.6 A.8 .8 0 1 1 12 7 Z", TEXT),
         ]),
+        IconKind::SunLow => ((24.0, 24.0), (11.0, 11.0), sun()),
+        IconKind::SunHigh => ((24.0, 24.0), (15.0, 15.0), sun()),
         IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![
             stroke("M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z", AMBER, 2.2),
         ]),

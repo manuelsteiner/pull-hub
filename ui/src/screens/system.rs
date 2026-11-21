@@ -2,8 +2,12 @@
 //! the ready screen with the menu (Setup, Info tiles, battery and update
 //! lines), the Wi-Fi setup page (QR code, hotspot countdown) and the
 //! read-only Info page.
+//!
+//! Addition to the spec: a brightness slider under the tiles (small sun,
+//! track, large sun). Drag or tap; the view applies it at once and reports
+//! the final value with `BrightnessSet` when the finger lifts.
 
-use pull_core::ui::{HotspotInfo, SystemInfo, Tile, UiEvent};
+use pull_core::ui::{HotspotInfo, SystemInfo, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
 
 use super::common::{breathe, IconKind};
 use super::icons::Icon;
@@ -104,10 +108,67 @@ fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
     t
 }
 
+/// Brightness slider (menu page).
+struct Slider {
+    _low: Icon,
+    _high: Icon,
+    _track: Node,
+    fill: Node,
+    knob: Node,
+    /// Track span in display px (x of 0 % and 100 %) and its centre line.
+    x0: i32,
+    x1: i32,
+    cy: i32,
+    /// Touch area (the whole row, generous vertically).
+    rect: Rect,
+    percent: u8,
+}
+
+impl Slider {
+    fn new(parent: &mut Node, x: i32, y: i32, w: i32) -> Slider {
+        let mut low = Icon::new(parent, IconKind::SunLow);
+        let mut high = Icon::new(parent, IconKind::SunHigh);
+        let row_h = high.h;
+        let cy = y + row_h / 2;
+        low.place(x, cy - low.h / 2);
+        high.place(x + w - high.w, cy - high.h / 2);
+        let gap = px(10.0);
+        let (x0, x1) = (x + low.w + gap, x + w - high.w - gap);
+        let th = px(3.0);
+        let track = Node::rect(parent, x0, cy - th / 2, x1 - x0, th, th, color::HAIRLINE);
+        let fill = Node::rect(parent, x0, cy - th / 2, 1, th, th, color::MUTED);
+        let k = px(12.0);
+        let knob = Node::rect(parent, x0, cy - k / 2, k, k, k, color::TEXT);
+        let pad = px(12.0);
+        let rect = Rect { x: x - pad, y: y - pad, w: w + 2 * pad, h: row_h + 2 * pad };
+        let mut s = Slider { _low: low, _high: high, _track: track, fill, knob, x0, x1, cy, rect, percent: 0 };
+        s.set(BRIGHTNESS_DEFAULT);
+        s
+    }
+
+    fn set(&mut self, percent: u8) {
+        self.percent = percent.clamp(BRIGHTNESS_MIN, 100);
+        let f = f32::from(self.percent - BRIGHTNESS_MIN) / f32::from(100 - BRIGHTNESS_MIN);
+        let x = self.x0 + ((self.x1 - self.x0) as f32 * f).round() as i32;
+        let th = px(3.0);
+        self.fill.set_size((x - self.x0).max(1), th);
+        let k = px(12.0);
+        self.knob.set_pos(x - k / 2, self.cy - k / 2);
+    }
+
+    /// Percentage for a finger at display x (whole steps of 5 %).
+    fn percent_at(&self, x: i32) -> u8 {
+        let f = ((x - self.x0) as f32 / (self.x1 - self.x0) as f32).clamp(0.0, 1.0);
+        let p = f32::from(BRIGHTNESS_MIN) + f * f32::from(100 - BRIGHTNESS_MIN);
+        ((p / 5.0).round() * 5.0).clamp(f32::from(BRIGHTNESS_MIN), 100.0) as u8
+    }
+}
+
 struct Menu {
     page: Node,
     setup: TileView,
     info: TileView,
+    slider: Slider,
     battery_icon: Icon,
     battery: Text,
     update_dot: Node,
@@ -177,8 +238,9 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 18, two system lines (6 apart), centred.
-        let col = lh_small + px(16.0) + tiles + px(18.0) + 2 * lh_small + px(6.0);
+        // Column: "PULL", 16, tiles, 20, slider, 20, two system lines (6 apart), centred.
+        let slider_h = px(15.0);
+        let col = lh_small + px(16.0) + tiles + px(20.0) + slider_h + px(20.0) + 2 * lh_small + px(6.0);
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -186,7 +248,8 @@ impl SystemCenter {
         let x0 = (W - 2 * tiles - gap) / 2;
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
-        let lines_top = tiles_top + tiles + px(18.0);
+        let slider = Slider::new(&mut page, x0, tiles_top + tiles + px(20.0), 2 * tiles + gap);
+        let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
         let update_dot = Node::rect(&mut page, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
@@ -196,6 +259,7 @@ impl SystemCenter {
             page,
             setup,
             info,
+            slider,
             battery_icon,
             battery,
             update_dot,
@@ -323,10 +387,39 @@ impl SystemCenter {
         }
     }
 
+    /// Whether a touch at (x, y) grabs the brightness slider.
+    pub fn slider_hit(&self, x: i32, y: i32) -> bool {
+        self.open && self.page == Page::Menu && self.menu.slider.rect.contains(x, y)
+    }
+
+    /// The finger is on the slider at display x. Returns the new percentage
+    /// when it changed (the caller applies it to the panel).
+    pub fn slide(&mut self, now: u32, x: i32) -> Option<u8> {
+        self.last_touch = now;
+        let p = self.menu.slider.percent_at(x);
+        (p != self.menu.slider.percent).then(|| {
+            self.menu.slider.set(p);
+            p
+        })
+    }
+
+    pub fn brightness(&self) -> u8 {
+        self.menu.slider.percent
+    }
+
+    /// Brightness from the logic (stored setting, console).
+    pub fn set_brightness(&mut self, percent: u8) {
+        self.menu.slider.set(percent);
+    }
+
     /// A tap at (x, y) while open. Returns the event for the logic, if any.
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
         self.last_touch = now;
         match self.page {
+            Page::Menu if self.menu.slider.rect.contains(x, y) => {
+                self.slide(now, x);
+                Some(UiEvent::BrightnessSet(self.menu.slider.percent))
+            }
             Page::Menu if self.menu.setup.rect.contains(x, y) => {
                 self.show_page(now, Page::Setup, false);
                 Some(UiEvent::TileTapped(Tile::Setup))

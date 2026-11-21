@@ -42,12 +42,13 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
             // SAFETY: plain C call with two out-pointers.
             unsafe { sys::board::pull_touch_read(&mut x, &mut y) }.then_some((x as i32, y as i32))
         };
-        (flush, touch)
+        let backlight = |level: u8| {
+            // SAFETY: plain C call on the UI thread, between flushes.
+            let rc = unsafe { sys::board::pull_display_brightness(level) };
+            if rc != sys::ESP_OK {
+                error!("brightness {level} failed: {rc}");
+            }
+        };
+        (flush, touch, backlight)
     })
-}
-
-/// Panel brightness 0..=255 (command 0x51).
-pub fn brightness(level: u8) {
-    // SAFETY: plain C call; harmless before init (returns an error).
-    let _ = unsafe { sys::board::pull_display_brightness(level) };
 }

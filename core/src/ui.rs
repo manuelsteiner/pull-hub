@@ -146,8 +146,10 @@ pub enum UiCommand {
     SyncToast { count: u32 },
     /// Screen brightness in percent (`0` = dark, for the post-update self-test).
     Brightness(u8),
-    /// Colour theme (stored setting at boot).
+    /// Colour theme to show now (the logic resolves Auto).
     Theme(Theme),
+    /// The appearance setting, for the system center's pill.
+    ThemeMode(ThemeMode),
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -169,8 +171,8 @@ pub enum UiEvent {
     SleepFinished,
     /// The brightness slider was let go at this percentage.
     BrightnessSet(u8),
-    /// The appearance button in the system center switched the theme.
-    ThemeSet(Theme),
+    /// The appearance pill in the system center was tapped: the new setting.
+    ThemeModeSet(ThemeMode),
 }
 
 /// The hub's colour theme. Dark is the design; light is the same design on
@@ -182,11 +184,43 @@ pub enum Theme {
     Light,
 }
 
-impl Theme {
-    pub fn toggled(self) -> Theme {
+/// The appearance setting: a fixed theme, or light from sunrise to sunset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+    Auto,
+}
+
+impl ThemeMode {
+    /// The pill cycles Dark, Light, Auto.
+    pub fn next(self) -> ThemeMode {
         match self {
-            Theme::Dark => Theme::Light,
-            Theme::Light => Theme::Dark,
+            ThemeMode::Dark => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::Auto,
+            ThemeMode::Auto => ThemeMode::Dark,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeMode::Dark => "Dark",
+            ThemeMode::Light => "Light",
+            ThemeMode::Auto => "Auto",
+        }
+    }
+
+    /// Stored as a number in NVS.
+    pub fn to_u32(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_u32(v: u32) -> ThemeMode {
+        match v {
+            1 => ThemeMode::Light,
+            2 => ThemeMode::Auto,
+            _ => ThemeMode::Dark,
         }
     }
 }

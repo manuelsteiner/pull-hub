@@ -92,7 +92,7 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 
 **Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
 
-**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them the brightness slider (small sun, track, large sun) with the appearance button at its right end. Then system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update (download icon + "Update 0.3.2 ready", an "Install now" pill under it). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
+**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them the brightness slider (small sun, track) with the appearance pill (Dark / Light / Auto) at its right end. Then system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update (download icon + "Update 0.3.2 ready", an "Install now" pill under it). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
 - Setup: Wi-Fi QR code on a `text`-colored rounded square (the one bright element, needed for scanning), "Join PULL-setup", status line (crema breathing "Waiting for your phone", green "Phone connected, form open"), countdown "4:59" and a "Stop hotspot" pill. Hotspot stops after 5 minutes or saving.
 - Info: read-only rows (muted label left, value right, hairline separators): Firmware, Wi-Fi, Server, Stopper, Scale, Battery, Queued shots, Address. Failing items show an amber dot and the last error with a time.
 
@@ -124,11 +124,15 @@ versions of the dark ones, so crema, green and amber keep their meaning.
 | sync toast border | `#2E3A2C` | `#C9D8C5` | |
 
 Hub specifics:
-- Switch: a round 30 px appearance button (half-filled circle, hairline
-  border) at the right end of the brightness slider row in the system
-  center. Tapping it dims the panel to dark (160 ms), redraws everything in
-  the other theme, and brings the panel back (280 ms). Stored; kept through
-  sleep. Asked for anywhere else (console), it applies at the next wake.
+- Switch: an appearance pill at the right end of the brightness slider row
+  in the system center (where the large sun was), labelled with the
+  setting; a tap cycles Dark, Light, Auto. Auto is light from sunrise to
+  sunset at the hub's location (sunrise equation, checked every 30 s; dark
+  while the time is unknown). The location is set on the phone setup page
+  (city list or coordinates; default Vienna). When the theme changes the
+  panel dims to dark (160 ms), everything is redrawn in the other theme and
+  the panel comes back (280 ms). On a shot or the done screen the change
+  waits for the next wake. Stored; kept through sleep.
 - Tiles are lighter than the background in both themes (raised).
 - The Setup QR code is always dark modules on a light square: the `text`
   square on black, a white tile with a hairline border on paper.
@@ -145,7 +149,9 @@ draws in (1.4 s), the crema curve follows (from 0.8 s), "PULL" rises at 1 s,
 the form rises in after it. Wi-Fi and Server sit in cards styled like the
 system center tiles (18 px radius). The one main action is a filled pill in
 the `text` colour; secondary actions are hairline pills like "Stop hotspot".
-It follows the phone's light or dark setting with the palette above. Input
+A third card, Location, picks the hub's city from a list (or "Coordinates…"
+for a typed latitude, longitude) for the Auto appearance. It follows the
+phone's light or dark setting with the palette above. Input
 fields use the background colour, sunk into the card, in both themes.
 
 ## Behaviour rules

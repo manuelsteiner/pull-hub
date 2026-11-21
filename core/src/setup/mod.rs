@@ -3,12 +3,23 @@
 //! Pure functions; the firmware runs the access point, HTTP and UDP.
 
 /// What the phone may change. Empty fields keep the current value.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetupForm {
     pub ssid: Option<String>,
     pub password: Option<String>,
     pub server: Option<String>,
     pub token: Option<String>,
+    /// Degrees north and east, for the Auto appearance.
+    pub location: Option<(f64, f64)>,
+}
+
+/// "48.2082, 16.3738" (comma and/or spaces between) to (lat, lon) in range.
+pub fn parse_location(s: &str) -> Option<(f64, f64)> {
+    let mut it = s.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty());
+    let lat: f64 = it.next()?.parse().ok()?;
+    let lon: f64 = it.next()?.parse().ok()?;
+    let ok = it.next().is_none() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
+    ok.then_some((lat, lon))
 }
 
 fn escape(s: &str) -> String {
@@ -38,7 +49,19 @@ pub struct PageState<'a> {
     pub server: &'a str,
     pub has_password: bool,
     pub has_token: bool,
+    /// Current location as "lat,lon" (empty: not set, Vienna is used).
+    pub location: &'a str,
     pub status: PageStatus,
+}
+
+/// The "keep" option of the location picker: the matching city, or the coordinates.
+fn location_label(current: &str) -> String {
+    let Some((lat, lon)) = parse_location(current) else { return "Vienna (default)".into() };
+    let near = |(a, b): (f64, f64)| (a - lat).abs() < 0.01 && (b - lon).abs() < 0.01;
+    if near(crate::sun::VIENNA) {
+        return "Vienna".into();
+    }
+    format!("{lat:.2}, {lon:.2}")
 }
 
 pub fn page(st: &PageState) -> String {
@@ -52,6 +75,7 @@ pub fn page(st: &PageState) -> String {
         .replace("{{STATE}}", state)
         .replace("{{PASSWORD_HINT}}", hint(st.has_password))
         .replace("{{TOKEN_HINT}}", hint(st.has_token))
+        .replace("{{LOCATION}}", &location_label(st.location))
         .replace("{{SSID}}", &escape(st.ssid))
         .replace("{{SERVER}}", &escape(st.server))
 }
@@ -123,6 +147,7 @@ fn url_decode(s: &str) -> Option<String> {
 /// Parse an `application/x-www-form-urlencoded` body. `None` if malformed.
 pub fn parse_form(body: &str) -> Option<SetupForm> {
     let mut f = SetupForm::default();
+    let (mut picked, mut custom): (Option<String>, Option<String>) = (None, None);
     for pair in body.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         let v = url_decode(v)?;
@@ -133,8 +158,15 @@ pub fn parse_form(body: &str) -> Option<SetupForm> {
             "password" => f.password = v,
             "server" => f.server = v.map(|s| s.trim_end_matches('/').to_owned()),
             "token" => f.token = v,
+            // The city picker's value, or "other" with the typed coordinates.
+            "location" => picked = v,
+            "location_custom" => custom = v,
             _ => {}
         }
+    }
+    let location = if picked.as_deref() == Some("other") { custom } else { picked };
+    if let Some(l) = location {
+        f.location = Some(parse_location(&l)?);
     }
     Some(f)
 }
@@ -193,12 +225,22 @@ mod tests {
         assert_eq!(f.password.as_deref(), Some("p@ss&w0rd"));
         assert_eq!(f.server.as_deref(), Some("http://pull.local:8090"));
         assert_eq!(f.token, None);
+        assert_eq!(f.location, None);
         assert_eq!(parse_form("ssid=%zz"), None);
+        assert_eq!(parse_form("location=48.2082%2C+16.3738").unwrap().location, Some((48.2082, 16.3738)));
+        assert_eq!(parse_form("location=somewhere"), None, "bad coordinates are an error, not ignored");
+        assert_eq!(parse_form("location=other&location_custom=-33.87+151.21").unwrap().location, Some((-33.87, 151.21)));
+        assert_eq!(parse_form("location=other&location_custom=").unwrap().location, None);
+        assert_eq!(parse_location("-33.87 151.21"), Some((-33.87, 151.21)));
+        assert_eq!(parse_location("91,0"), None);
+        assert_eq!(location_label(""), "Vienna (default)");
+        assert_eq!(location_label("48.21,16.37"), "Vienna");
+        assert_eq!(location_label("52.52,13.405"), "52.52, 13.40");
     }
 
     #[test]
     fn page_escapes_values_and_fills_every_placeholder() {
-        let st = PageState { ssid: "<b>x", server: "http://x\"", has_password: true, has_token: false, status: PageStatus::Saved };
+        let st = PageState { ssid: "<b>x", server: "http://x\"", has_password: true, has_token: false, location: "", status: PageStatus::Saved };
         let p = page(&st);
         assert!(p.contains("&lt;b&gt;x") && p.contains("http://x&quot;") && p.contains("<body class=\"saved\">"));
         assert!(!p.contains("<b>x") && !p.contains("{{"));

@@ -475,7 +475,8 @@ impl Net {
         let (saved_tx, saved_rx) = channel();
         // First scan right away, before a phone has joined.
         let scan: SharedScan = Arc::new(Mutex::new(Scan { wanted: true, ..Default::default() }));
-        let server = match portal(self.creds.clone(), saved_tx, scan.clone()) {
+        let location = self.settings.get_str(crate::settings::LOCATION).unwrap_or_default();
+        let server = match portal(self.creds.clone(), location, saved_tx, scan.clone()) {
             Ok(s) => s,
             Err(e) => return warn!("hotspot server: {e}"),
         };
@@ -519,6 +520,11 @@ impl Net {
             if let Some(v) = val {
                 self.settings.set_str(key, v);
             }
+        }
+        if let Some((lat, lon)) = f.location {
+            self.settings.set_str(crate::settings::LOCATION, &format!("{lat},{lon}"));
+            info!("location set: {lat},{lon}");
+            self.send(NetEvent::Input(Input::Location { lat, lon }));
         }
         self.creds = Creds::load(&self.settings);
         self.unauthorized = false;
@@ -639,6 +645,7 @@ struct Shown {
     server: String,
     has_password: bool,
     has_token: bool,
+    location: String,
 }
 
 impl Shown {
@@ -648,19 +655,21 @@ impl Shown {
             server: &self.server,
             has_password: self.has_password,
             has_token: self.has_token,
+            location: &self.location,
             status,
         })
     }
 }
 
 /// The setup form on every URL (captive portal), plus its two font files.
-fn portal(creds: Creds, saved: Sender<setup::SetupForm>, scan: SharedScan) -> Result<EspHttpServer<'static>, sys::EspError> {
+fn portal(creds: Creds, location: String, saved: Sender<setup::SetupForm>, scan: SharedScan) -> Result<EspHttpServer<'static>, sys::EspError> {
     let mut server = EspHttpServer::new(&ServerCfg { uri_match_wildcard: true, stack_size: 8 * 1024, ..Default::default() }).map_err(|e| e.0)?;
     let shown = Arc::new(Mutex::new(Shown {
         ssid: creds.ssid.clone(),
         server: creds.server.clone(),
         has_password: !creds.pass.is_empty(),
         has_token: !creds.token.is_empty(),
+        location,
     }));
     // Registered before the wildcard page so they match first.
     for (uri, font) in [("/f/inter-400.woff2", setup::FONT_400), ("/f/inter-500.woff2", setup::FONT_500)] {
@@ -705,6 +714,9 @@ fn portal(creds: Creds, saved: Sender<setup::SetupForm>, scan: SharedScan) -> Re
             }
             if let Some(v) = &f.server {
                 g.server = v.clone();
+            }
+            if let Some((lat, lon)) = f.location {
+                g.location = format!("{lat},{lon}");
             }
             g.has_password |= f.password.is_some();
             g.has_token |= f.token.is_some();

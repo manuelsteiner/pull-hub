@@ -6,9 +6,9 @@
 //! Addition to the spec: a brightness slider under the tiles (small sun,
 //! track, large sun). Drag or tap; the view applies it at once and reports
 //! the final value with `BrightnessSet` when the finger lifts. Next to it a
-//! round appearance button switches between the dark and the light theme.
+//! pill cycles the appearance: Dark, Light, Auto (light from sunrise to sunset).
 
-use pull_core::ui::{HotspotInfo, SystemInfo, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
+use pull_core::ui::{HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
 
 use crate::theme::color::theme;
 
@@ -119,7 +119,6 @@ fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
 /// Brightness slider (menu page).
 struct Slider {
     _low: Icon,
-    _high: Icon,
     _track: Node,
     fill: Node,
     knob: Node,
@@ -135,13 +134,11 @@ struct Slider {
 impl Slider {
     fn new(parent: &mut Node, x: i32, y: i32, w: i32) -> Slider {
         let mut low = Icon::new(parent, IconKind::SunLow);
-        let mut high = Icon::new(parent, IconKind::SunHigh);
-        let row_h = high.h;
+        let row_h = px(15.0);
         let cy = y + row_h / 2;
         low.place(x, cy - low.h / 2);
-        high.place(x + w - high.w, cy - high.h / 2);
         let gap = px(10.0);
-        let (x0, x1) = (x + low.w + gap, x + w - high.w - gap);
+        let (x0, x1) = (x + low.w + gap, x + w - px(6.0));
         let th = px(3.0);
         let track = Node::rect(parent, x0, cy - th / 2, x1 - x0, th, th, color::HAIRLINE);
         let fill = Node::rect(parent, x0, cy - th / 2, 1, th, th, color::MUTED);
@@ -149,7 +146,7 @@ impl Slider {
         let knob = Node::rect(parent, x0, cy - k / 2, k, k, k, color::TEXT);
         let pad = px(12.0);
         let rect = Rect { x: x - pad, y: y - pad, w: w + 2 * pad, h: row_h + 2 * pad };
-        let mut s = Slider { _low: low, _high: high, _track: track, fill, knob, x0, x1, cy, rect, percent: 0 };
+        let mut s = Slider { _low: low, _track: track, fill, knob, x0, x1, cy, rect, percent: 0 };
         s.set(BRIGHTNESS_DEFAULT);
         s
     }
@@ -177,8 +174,11 @@ struct Menu {
     setup: TileView,
     info: TileView,
     slider: Slider,
-    _appearance: (Node, Icon),
+    appearance: Pill,
     appearance_rect: Rect,
+    /// Fixed width of the appearance pill (its widest label).
+    appearance_w: i32,
+    theme_mode: ThemeMode,
     battery_icon: Icon,
     battery: Text,
     update_icon: Icon,
@@ -261,19 +261,16 @@ impl SystemCenter {
         let x0 = (W - 2 * tiles - gap) / 2;
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
-        // Slider row: the slider, then the round appearance button at the right end.
+        // Slider row: the slider, then the appearance pill (Dark / Light / Auto) at the right end.
         let row_w = 2 * tiles + gap;
-        let (bd, bgap) = (px(30.0), px(14.0));
         let slider_top = tiles_top + tiles + px(20.0);
-        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap);
-        let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
-        let mut button = Node::container(&mut page, bx, by, bd, bd);
-        button.set_radius(bd);
-        button.set_border(1, color::HAIRLINE);
-        let mut contrast = Icon::new(&mut button, IconKind::Contrast);
-        let (cw, ch) = (contrast.w, contrast.h);
-        contrast.place((bd - cw) / 2, (bd - ch) / 2);
-        let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
+        let mut appearance = Pill::new(&mut page, fonts, "Light");
+        let appearance_w = ["Dark", "Light", "Auto"].iter().map(|l| { appearance.text.set_text(l); appearance.size().0 }).max().unwrap_or(0);
+        let (_, ph) = appearance.size();
+        let (ax, ay) = (x0 + row_w - appearance_w, slider_top + slider_h / 2 - ph / 2);
+        appearance.node.set_pos(ax, ay);
+        let slider = Slider::new(&mut page, x0, slider_top, row_w - appearance_w - px(12.0));
+        let appearance_rect = Rect { x: ax, y: ay, w: appearance_w, h: ph }.hit();
         let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
@@ -286,8 +283,10 @@ impl SystemCenter {
             setup,
             info,
             slider,
-            _appearance: (button, contrast),
+            appearance,
             appearance_rect,
+            appearance_w,
+            theme_mode: ThemeMode::Dark,
             battery_icon,
             battery,
             update_icon,
@@ -364,6 +363,7 @@ impl SystemCenter {
             hotspot: None,
         };
         sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![] });
+        sc.set_theme_mode(ThemeMode::Dark);
         sc
     }
 
@@ -447,6 +447,21 @@ impl SystemCenter {
         self.menu.slider.set(percent);
     }
 
+    /// The appearance setting shown on the pill.
+    pub fn set_theme_mode(&mut self, m: ThemeMode) {
+        let menu = &mut self.menu;
+        menu.theme_mode = m;
+        menu.appearance.text.set_text(m.label());
+        let (w, ph) = (menu.appearance_w, menu.appearance.size().1);
+        menu.appearance.node.set_size(w, ph);
+        let tw = menu.appearance.text.width();
+        menu.appearance.text.node().set_pos((w - tw) / 2, px(4.0));
+    }
+
+    pub fn theme_mode(&self) -> ThemeMode {
+        self.menu.theme_mode
+    }
+
     /// Open at once on the menu (after the UI was built again for a theme switch).
     pub fn open_now(&mut self, now: u32) {
         self.open = true;
@@ -460,7 +475,11 @@ impl SystemCenter {
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
         self.last_touch = now;
         match self.page {
-            Page::Menu if self.menu.appearance_rect.contains(x, y) => Some(UiEvent::ThemeSet(theme().toggled())),
+            Page::Menu if self.menu.appearance_rect.contains(x, y) => {
+                let m = self.menu.theme_mode.next();
+                self.set_theme_mode(m);
+                Some(UiEvent::ThemeModeSet(m))
+            }
             Page::Menu if self.menu.slider.rect.contains(x, y) => {
                 self.slide(now, x);
                 Some(UiEvent::BrightnessSet(self.menu.slider.percent))

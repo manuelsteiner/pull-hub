@@ -10,4 +10,5 @@ pub mod reed;
 pub mod regs;
 pub mod setup;
 pub mod stopper;
+pub mod sun;
 pub mod ui;

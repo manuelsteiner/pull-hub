@@ -17,6 +17,9 @@
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
+/// How often Auto looks at the sun (a switch lands within this of sunrise/sunset).
+const THEME_CHECK_MS: Ms = 30_000;
+
 use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, HotspotInfo, InfoRow, Problems, SaveState, ShotMode, ShotPhase, SystemInfo, UiCommand, UiEvent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,8 +160,10 @@ pub enum Input {
     PowerLongPress,
     /// Brightness in percent (stored setting at boot, or the console).
     Brightness(u8),
-    /// Colour theme (stored setting at boot, or the console).
-    Theme(crate::ui::Theme),
+    /// Appearance setting (stored at boot, or the console).
+    ThemeMode(crate::ui::ThemeMode),
+    /// Where the hub is (degrees north, east), for Auto's sunrise and sunset.
+    Location { lat: f64, lon: f64 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -176,8 +181,8 @@ pub enum Action {
     StoreLatchMs(u32),
     /// Store the brightness (percent) in NVS.
     StoreBrightness(u8),
-    /// Store the colour theme in NVS.
-    StoreTheme(crate::ui::Theme),
+    /// Store the appearance setting in NVS.
+    StoreThemeMode(crate::ui::ThemeMode),
     StartHotspot,
     StopHotspot,
     /// Install the downloaded update (after the sleep animation).
@@ -238,6 +243,12 @@ pub struct Hub {
     last_activity: Ms,
     system_center_open: bool,
     hotspot_until: Option<Ms>,
+    theme_mode: crate::ui::ThemeMode,
+    /// (lat, lon) for Auto.
+    location: (f64, f64),
+    /// The theme the view shows.
+    theme_shown: Option<crate::ui::Theme>,
+    next_theme_check: Ms,
     /// SSID, password and phone state once the access point is up.
     hotspot: Option<(String, String, bool)>,
     status: SystemStatus,
@@ -267,6 +278,10 @@ impl Hub {
             last_activity: 0,
             system_center_open: false,
             hotspot_until: None,
+            theme_mode: crate::ui::ThemeMode::Dark,
+            location: crate::sun::VIENNA,
+            theme_shown: Some(crate::ui::Theme::Dark), // the view starts dark
+            next_theme_check: 0,
             hotspot: None,
             status: SystemStatus::default(),
             rng: u64::from_le_bytes(seed) | 1,
@@ -298,10 +313,18 @@ impl Hub {
         let mut out = Vec::new();
         match input {
             Input::Boot { cause, battery_percent, updated_to } => self.boot(now, cause, battery_percent, updated_to, &mut out),
-            Input::WallClock { unix, tz_offset_s } => self.wall = Some((now, unix, tz_offset_s)),
+            Input::WallClock { unix, tz_offset_s } => {
+                self.wall = Some((now, unix, tz_offset_s));
+                self.update_theme(now, &mut out);
+            }
             Input::Valve(ValveEvent::Opened { at }) => self.valve_opened(now, at, &mut out),
             Input::Valve(ValveEvent::Closed { opened_at, at, kind }) => self.valve_closed(now, at - opened_at, kind, &mut out),
-            Input::Tick => self.tick(now, &mut out),
+            Input::Tick => {
+                self.tick(now, &mut out);
+                if now >= self.next_theme_check {
+                    self.update_theme(now, &mut out);
+                }
+            }
             Input::Stopper(s) => self.stopper(now, s, &mut out),
             Input::StopperYield(y) => self.stopper_yield(y, &mut out),
             Input::Links(l) => self.set_links(l, &mut out),
@@ -320,7 +343,15 @@ impl Hub {
             }
             Input::LatchMs(ms) => self.latch_ms = ms,
             Input::Brightness(p) => out.push(Action::Ui(UiCommand::Brightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100)))),
-            Input::Theme(t) => out.push(Action::Ui(UiCommand::Theme(t))),
+            Input::ThemeMode(m) => {
+                self.theme_mode = m;
+                out.push(Action::Ui(UiCommand::ThemeMode(m)));
+                self.update_theme(now, &mut out);
+            }
+            Input::Location { lat, lon } => {
+                self.location = (lat, lon);
+                self.update_theme(now, &mut out);
+            }
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -645,12 +676,35 @@ impl Hub {
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
             // The view already shows it; only persist.
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
-            (_, UiEvent::ThemeSet(t)) => out.push(Action::StoreTheme(t)),
+            (_, UiEvent::ThemeModeSet(m)) => {
+                self.theme_mode = m;
+                out.push(Action::StoreThemeMode(m));
+                self.update_theme(now, out);
+            }
             _ => {}
         }
     }
 
     // ---- helpers ----
+
+    /// The theme to show now: fixed, or for Auto light while the sun is up
+    /// (dark until the wall clock is known). Sent when it changes.
+    fn update_theme(&mut self, now: Ms, out: &mut Vec<Action>) {
+        use crate::ui::{Theme, ThemeMode};
+        self.next_theme_check = now + THEME_CHECK_MS;
+        let theme = match self.theme_mode {
+            ThemeMode::Dark => Theme::Dark,
+            ThemeMode::Light => Theme::Light,
+            ThemeMode::Auto => match self.wall_at(now) {
+                Some(t) if crate::sun::is_day(t, self.location.0, self.location.1) => Theme::Light,
+                _ => Theme::Dark,
+            },
+        };
+        if self.theme_shown != Some(theme) {
+            self.theme_shown = Some(theme);
+            out.push(Action::Ui(UiCommand::Theme(theme)));
+        }
+    }
 
     fn enter_ready(&mut self, now: Ms, out: &mut Vec<Action>) {
         self.state = State::Ready;

@@ -28,7 +28,7 @@ use esp_idf_svc::sys;
 use log::{info, warn};
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
 use pull_core::reed::{ShotKind, ValveEvent};
-use pull_core::ui::{Theme, UiCommand, UiEvent};
+use pull_core::ui::{ThemeMode, UiCommand, UiEvent};
 
 use board::Board;
 use net::{NetCmd, NetEvent, Shared};
@@ -197,8 +197,11 @@ impl App {
         }
         let bright = self.settings.get_u32(settings::BRIGHTNESS).map_or(pull_core::ui::BRIGHTNESS_DEFAULT, |v| v.min(100) as u8);
         self.input(Input::Brightness(bright));
-        let theme = if self.settings.get_u32(settings::THEME) == Some(1) { Theme::Light } else { Theme::Dark };
-        self.input(Input::Theme(theme));
+        if let Some((lat, lon)) = self.settings.get_str(settings::LOCATION).and_then(|s| pull_core::setup::parse_location(&s)) {
+            self.input(Input::Location { lat, lon });
+        }
+        let mode = self.settings.get_u32(settings::THEME).map_or(ThemeMode::Dark, ThemeMode::from_u32);
+        self.input(Input::ThemeMode(mode));
         self.poll_pmu();
         self.update_queue_count();
         self.input(Input::Status(self.status.clone()));
@@ -227,7 +230,7 @@ impl App {
             }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
             Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
-            Action::StoreTheme(t) => self.settings.set_u32(settings::THEME, u32::from(t == Theme::Light)),
+            Action::StoreThemeMode(m) => self.settings.set_u32(settings::THEME, m.to_u32()),
             Action::StartHotspot => {
                 let _ = self.net.send(NetCmd::StartHotspot);
             }
@@ -447,9 +450,17 @@ impl App {
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
             ["theme", t] => match *t {
-                "light" => self.input(Input::Theme(Theme::Light)),
-                "dark" => self.input(Input::Theme(Theme::Dark)),
-                _ => println!("theme <dark|light> (not stored)"),
+                "dark" => self.input(Input::ThemeMode(ThemeMode::Dark)),
+                "light" => self.input(Input::ThemeMode(ThemeMode::Light)),
+                "auto" => self.input(Input::ThemeMode(ThemeMode::Auto)),
+                _ => println!("theme <dark|light|auto> (not stored)"),
+            },
+            ["location", l] => match pull_core::setup::parse_location(l) {
+                Some((lat, lon)) => {
+                    self.settings.set_str(settings::LOCATION, &format!("{lat},{lon}"));
+                    self.input(Input::Location { lat, lon });
+                }
+                None => println!("location <lat,lon> e.g. location 48.2082,16.3738"),
             },
             ["ota"] => {
                 let pending = ota::pending_verify();

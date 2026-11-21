@@ -66,6 +66,11 @@ input:user-invalid{border-color:var(--amber)}
 .list-on #other{display:none}
 .list-on.other-on #other{display:block}
 #other{padding-top:2px}
+.select{position:relative}
+.select::after{content:"";position:absolute;right:18px;top:19px;width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+select{width:100%;height:48px;padding:0 40px 0 14px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--tile-line);border-radius:12px;outline:none;-webkit-appearance:none;appearance:none}
+select:focus{border-color:var(--crema)}
+#coords{margin-top:2px}
 .hint{font-size:13px;color:var(--dim);margin:8px 2px 0}
 code{font:inherit;color:var(--muted)}
 .note{font-size:13px;color:var(--dim);text-align:center;margin:18px 0 0}
@@ -91,7 +96,7 @@ code{font:inherit;color:var(--muted)}
 <header>
 <svg class="logo" viewBox="0 0 64 72" aria-hidden="true"><path class="o" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z"/><path class="c" d="M24 46 a8 8 0 0 0 8 8"/></svg>
 <div class="word">PULL</div>
-<div class="caps">Wi-Fi setup</div>
+<div class="caps">Setup</div>
 </header>
 
 <div class="oops" role="alert"><i></i>That did not come through. Please try again.</div>
@@ -116,6 +121,75 @@ code{font:inherit;color:var(--muted)}
 <label for="token">Hub token</label>
 <div class="field"><input id="token" name="token" type="password" placeholder="{{TOKEN_HINT}}" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" class="eye" aria-controls="token" aria-label="Show token"><svg class="open" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4 L20 20"/></svg></button></div>
 <p class="hint">Printed by <code>pocketbase hub-add</code> on the server.</p>
+</section>
+
+<section class="card">
+<h2 class="caps">Location</h2>
+<label for="location">City</label>
+<div class="select"><select id="location" name="location">
+<option value="" selected>{{LOCATION}}</option>
+<optgroup label="Cities">
+<option value="52.37,4.9">Amsterdam</option>
+<option value="37.98,23.73">Athens</option>
+<option value="-36.85,174.76">Auckland</option>
+<option value="41.39,2.17">Barcelona</option>
+<option value="52.52,13.4">Berlin</option>
+<option value="46.95,7.45">Bern</option>
+<option value="48.15,17.11">Bratislava</option>
+<option value="50.85,4.35">Brussels</option>
+<option value="47.5,19.04">Budapest</option>
+<option value="-34.6,-58.38">Buenos Aires</option>
+<option value="-33.92,18.42">Cape Town</option>
+<option value="41.88,-87.63">Chicago</option>
+<option value="55.68,12.57">Copenhagen</option>
+<option value="25.2,55.27">Dubai</option>
+<option value="53.35,-6.26">Dublin</option>
+<option value="55.95,-3.19">Edinburgh</option>
+<option value="50.11,8.68">Frankfurt</option>
+<option value="46.2,6.15">Geneva</option>
+<option value="47.07,15.44">Graz</option>
+<option value="53.55,9.99">Hamburg</option>
+<option value="60.17,24.94">Helsinki</option>
+<option value="22.32,114.17">Hong Kong</option>
+<option value="47.27,11.39">Innsbruck</option>
+<option value="41.01,28.98">Istanbul</option>
+<option value="46.62,14.31">Klagenfurt</option>
+<option value="48.31,14.29">Linz</option>
+<option value="38.72,-9.14">Lisbon</option>
+<option value="46.06,14.51">Ljubljana</option>
+<option value="51.51,-0.13">London</option>
+<option value="34.05,-118.24">Los Angeles</option>
+<option value="40.42,-3.7">Madrid</option>
+<option value="-37.81,144.96">Melbourne</option>
+<option value="19.43,-99.13">Mexico City</option>
+<option value="45.46,9.19">Milan</option>
+<option value="19.08,72.88">Mumbai</option>
+<option value="48.14,11.58">Munich</option>
+<option value="40.71,-74.01">New York</option>
+<option value="59.91,10.75">Oslo</option>
+<option value="48.86,2.35">Paris</option>
+<option value="50.08,14.44">Prague</option>
+<option value="41.9,12.5">Rome</option>
+<option value="47.81,13.04">Salzburg</option>
+<option value="37.77,-122.42">San Francisco</option>
+<option value="-23.55,-46.63">São Paulo</option>
+<option value="37.57,126.98">Seoul</option>
+<option value="1.35,103.82">Singapore</option>
+<option value="59.33,18.07">Stockholm</option>
+<option value="-33.87,151.21">Sydney</option>
+<option value="35.68,139.69">Tokyo</option>
+<option value="43.65,-79.38">Toronto</option>
+<option value="48.2082,16.3738">Vienna</option>
+<option value="52.23,21.01">Warsaw</option>
+<option value="47.38,8.54">Zurich</option>
+</optgroup>
+<option value="other">Coordinates…</option>
+</select></div>
+<div id="coords" hidden>
+<label for="location_custom">Latitude, longitude</label>
+<input id="location_custom" name="location_custom" inputmode="decimal" placeholder="48.2082, 16.3738" autocapitalize="none" autocorrect="off" spellcheck="false">
+</div>
+<p class="hint">For the Auto appearance: light from sunrise to sunset.</p>
 </section>
 
 <button class="primary">Save</button>
@@ -179,6 +253,8 @@ function poll(){
     if(card.classList.contains("other-on"))ssid.value=keep;
   }).catch(function(){});
 }
+var loc=$("#location");
+loc.onchange=function(){var o=loc.value==="other";$("#coords").hidden=!o;if(o)$("#location_custom").focus()};
 rescan.onclick=function(){rescan.disabled=true;searching.hidden=false;fetch("/scan",{method:"POST"}).then(function(){setTimeout(poll,1500)}).catch(function(){})};
 poll();
 })();

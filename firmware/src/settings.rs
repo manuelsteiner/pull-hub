@@ -54,7 +54,9 @@ impl Settings {
 
 pub const LATCH_MS: &str = "latch_ms";
 pub const BRIGHTNESS: &str = "brightness";
-/// Colour theme: 0 dark, 1 light.
+/// Appearance: 0 dark, 1 light, 2 auto.
 pub const THEME: &str = "theme";
+/// Location for Auto, "lat,lon" in degrees.
+pub const LOCATION: &str = "location";
 /// Local time offset from the server (seconds, stored as the bits of an i32).
 pub const TZ_OFFSET: &str = "tz_offset";

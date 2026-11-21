@@ -246,6 +246,7 @@ impl Ui {
                 self.backlight = Some(pull_core::ui::panel_level(p));
             }
             UiCommand::Theme(t) => self.set_theme(now, t),
+            UiCommand::ThemeMode(m) => self.system.set_theme_mode(m),
         }
     }
 
@@ -328,13 +329,9 @@ impl Ui {
             Touch::Tap { x, y } => {
                 if self.system.is_open() {
                     if let Some(e) = self.system.tap(now, x, y) {
-                        match e {
-                            UiEvent::BrightnessSet(p) => {
-                                self.brightness = p;
-                                self.backlight = Some(pull_core::ui::panel_level(p));
-                            }
-                            UiEvent::ThemeSet(t) => self.set_theme(now, t),
-                            _ => {}
+                        if let UiEvent::BrightnessSet(p) = e {
+                            self.brightness = p;
+                            self.backlight = Some(pull_core::ui::panel_level(p));
                         }
                         self.events.push(e);
                     }
@@ -428,6 +425,7 @@ impl Ui {
         fresh.backlight = self.backlight.take();
         fresh.brightness = self.brightness;
         fresh.system.set_brightness(self.brightness.max(pull_core::ui::BRIGHTNESS_MIN));
+        fresh.system.set_theme_mode(self.system.theme_mode());
         fresh.events = core::mem::take(&mut self.events);
         fresh.pos = self.pos;
         fresh.dip = self.dip;

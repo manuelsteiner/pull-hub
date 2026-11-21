@@ -319,12 +319,13 @@ fn main() {
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            // The appearance button at the right end of the slider row.
-            (4500, Step::Tap((299, 280))),
-            (6000, Step::Tap((299, 280))),
-            (7500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
+            // The appearance pill at the right end of the slider row: Light, Auto, Dark.
+            (4500, Step::Tap((295, 280))),
+            (6000, Step::Tap((295, 280))),
+            (7000, Step::Tap((295, 280))),
+            (8500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
         ]);
-        play_hub(&fb, &mut ui, "theme", 8_800, s);
+        play_hub(&fb, &mut ui, "theme", 9_800, s);
     }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);

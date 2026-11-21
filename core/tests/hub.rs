@@ -467,15 +467,42 @@ mod system_center {
     }
 
     #[test]
-    fn theme_is_shown_at_boot_and_stored_when_switched() {
-        use pull_core::ui::Theme;
+    fn theme_mode_fixed_and_auto_by_the_sun() {
+        use pull_core::ui::{Theme, ThemeMode};
+        // Vienna, 2026-11-21: sunrise about 06:20 UTC, sunset 15:15 UTC.
+        let noon = 1_795_219_200 + 8 * 3600; // 08:00 UTC
+        let night = noon + 11 * 3600; // 19:00 UTC
+        let themes = |s: &Sim| s.ui().into_iter().filter(|c| matches!(c, UiCommand::Theme(_) | UiCommand::ThemeMode(_))).collect::<Vec<_>>();
+
         let mut s = Sim::ready();
         s.clear();
-        s.send(Input::Theme(Theme::Light));
-        assert_eq!(s.ui(), vec![UiCommand::Theme(Theme::Light)]);
+        s.send(Input::ThemeMode(ThemeMode::Light));
+        assert_eq!(themes(&s), vec![UiCommand::ThemeMode(ThemeMode::Light), UiCommand::Theme(Theme::Light)]);
         s.clear();
-        s.send(Input::Ui(UiEvent::ThemeSet(Theme::Dark)));
-        assert_eq!(s.actions(), vec![Action::StoreTheme(Theme::Dark)]);
-        assert!(s.ui().is_empty(), "the view switched already");
+        s.send(Input::Ui(UiEvent::ThemeModeSet(ThemeMode::Auto)));
+        assert!(s.actions().contains(&Action::StoreThemeMode(ThemeMode::Auto)));
+        s.send(Input::WallClock { unix: night, tz_offset_s: 3600 });
+        assert_eq!(themes(&s), vec![UiCommand::Theme(Theme::Dark)], "after sunset");
+        s.clear();
+        // Next morning: the regular check switches to light.
+        s.send(Input::WallClock { unix: noon + 86_400, tz_offset_s: 3600 });
+        assert_eq!(themes(&s), vec![UiCommand::Theme(Theme::Light)]);
+        s.clear();
+        s.send(Input::Ui(UiEvent::ThemeModeSet(ThemeMode::Light)));
+        assert!(themes(&s).is_empty(), "already light");
+    }
+
+    #[test]
+    fn auto_switches_on_its_own_at_sunset() {
+        use pull_core::ui::{Theme, ThemeMode};
+        let mut s = Sim::ready();
+        let t0 = s.t;
+        // 15:10 UTC in Vienna on 2026-11-21, a few minutes before sunset.
+        s.send(Input::WallClock { unix: 1_795_219_200 + 15 * 3600 + 600, tz_offset_s: 3600 });
+        s.send(Input::ThemeMode(ThemeMode::Auto));
+        s.clear();
+        s.run(t0 + 20 * 60_000, false);
+        let themes: Vec<_> = s.ui().into_iter().filter(|c| matches!(c, UiCommand::Theme(_))).collect();
+        assert_eq!(themes, vec![UiCommand::Theme(Theme::Dark)]);
     }
 }

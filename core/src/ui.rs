@@ -148,8 +148,11 @@ pub enum UiCommand {
     Brightness(u8),
     /// Colour theme to show now (the logic resolves Auto).
     Theme(Theme),
-    /// The appearance setting, for the system center's pill.
+    /// The appearance setting, for the system center's button.
     ThemeMode(ThemeMode),
+    /// The next shot is manual (sent after `Ready` when it is armed, and on
+    /// every change): target muted, hint "Manual: stop with the paddle".
+    Manual(bool),
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -171,8 +174,10 @@ pub enum UiEvent {
     SleepFinished,
     /// The brightness slider was let go at this percentage.
     BrightnessSet(u8),
-    /// The appearance pill in the system center was tapped: the new setting.
+    /// The appearance button in the system center was tapped: the new setting.
     ThemeModeSet(ThemeMode),
+    /// The target weight on the ready screen was tapped (manual next shot on/off).
+    TargetTapped,
 }
 
 /// The hub's colour theme. Dark is the design; light is the same design on

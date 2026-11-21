@@ -164,6 +164,9 @@ pub enum Input {
     ThemeMode(crate::ui::ThemeMode),
     /// Where the hub is (degrees north, east), for Auto's sunrise and sunset.
     Location { lat: f64, lon: f64 },
+    /// The ShotStopper's "manual next shot" (FF16): whether it has it, and
+    /// whether an arm is still pending (false once a manual shot used it).
+    StopperManual { available: bool, armed: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,6 +186,8 @@ pub enum Action {
     StoreBrightness(u8),
     /// Store the appearance setting in NVS.
     StoreThemeMode(crate::ui::ThemeMode),
+    /// Arm or disarm the ShotStopper's manual next shot (FF16).
+    SetStopperManual(bool),
     StartHotspot,
     StopHotspot,
     /// Install the downloaded update (after the sleep animation).
@@ -201,6 +206,8 @@ struct Shot {
     stopper_stopped: bool,
     tenths: u32,
     wall_start: Option<Unix>,
+    /// Manual shot: the paddle ends it, the ShotStopper does not.
+    manual: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -249,6 +256,10 @@ pub struct Hub {
     /// The theme the view shows.
     theme_shown: Option<crate::ui::Theme>,
     next_theme_check: Ms,
+    /// The ShotStopper offers manual shots (FF16).
+    manual_available: bool,
+    /// The next shot is manual: no latch, no stop at weight.
+    manual_armed: bool,
     /// SSID, password and phone state once the access point is up.
     hotspot: Option<(String, String, bool)>,
     status: SystemStatus,
@@ -282,6 +293,8 @@ impl Hub {
             location: crate::sun::VIENNA,
             theme_shown: Some(crate::ui::Theme::Dark), // the view starts dark
             next_theme_check: 0,
+            manual_available: false,
+            manual_armed: false,
             hotspot: None,
             status: SystemStatus::default(),
             rng: u64::from_le_bytes(seed) | 1,
@@ -348,6 +361,12 @@ impl Hub {
                 out.push(Action::Ui(UiCommand::ThemeMode(m)));
                 self.update_theme(now, &mut out);
             }
+            Input::StopperManual { available, armed } => {
+                self.manual_available = available;
+                if self.manual_armed && !armed {
+                    self.set_manual(false, false, &mut out);
+                }
+            }
             Input::Location { lat, lon } => {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
@@ -379,7 +398,30 @@ impl Hub {
                 }
             }
         }
+        // Going to sleep or off disarms: a manual shot is for the shot you are about to pull.
+        if self.manual_armed && matches!(self.state, State::Sleeping { .. } | State::Asleep | State::Off) {
+            let mut disarm = Vec::new();
+            self.set_manual(false, true, &mut disarm);
+            // Before a DeepSleep / PowerOff in the same batch, so the write goes out first.
+            let at = out.iter().position(|a| matches!(a, Action::DeepSleep | Action::PowerOff)).unwrap_or(out.len());
+            out.splice(at..at, disarm);
+        }
         out
+    }
+
+    /// Arm or disarm the manual next shot. `tell_stopper`: write FF16 (not
+    /// needed when the ShotStopper itself reported the arm as spent).
+    fn set_manual(&mut self, on: bool, tell_stopper: bool, out: &mut Vec<Action>) {
+        if self.manual_armed == on {
+            return;
+        }
+        self.manual_armed = on;
+        if tell_stopper {
+            out.push(Action::SetStopperManual(on));
+        }
+        if matches!(self.state, State::Ready) {
+            out.push(Action::Ui(UiCommand::Manual(on)));
+        }
     }
 
     // ---- inputs ----
@@ -512,7 +554,8 @@ impl Hub {
     fn start_shot(&mut self, now: Ms, at: Ms, cold: bool, out: &mut Vec<Action>) {
         self.system_center_open = false;
         self.stop_hotspot(out);
-        let auto = self.links.problems().auto_stop();
+        let manual = self.manual_armed;
+        let auto = self.links.problems().auto_stop() && !manual;
         let mode = match (auto, cold) {
             (false, _) => ShotMode::TimingOnly,
             (true, true) => ShotMode::Cold,
@@ -529,6 +572,7 @@ impl Hub {
             stopper_stopped: false,
             tenths: u32::MAX,
             wall_start: self.wall_at(at),
+            manual,
         };
         self.yield_dg = None;
         self.last_shot = None;
@@ -541,6 +585,10 @@ impl Hub {
         let State::Shot(shot) = &self.state else { return };
         let shot = shot.clone();
         self.last_activity = now;
+        if shot.manual {
+            // One shot only (the ShotStopper resets FF16 too; this covers a missed shot).
+            self.set_manual(false, true, out);
+        }
         if kind == ShotKind::Flush {
             self.state = State::Flush { until: now + self.cfg.flush_show_ms };
             out.push(Action::Ui(UiCommand::Flush));
@@ -555,7 +603,7 @@ impl Hub {
             yield_dg: self.yield_dg,
             target_g: Some(shot.target_g),
             bean_id: shot.bean_id.clone(),
-            stopped_by: if shot.latched_at.is_some() || shot.stopper_stopped { StoppedBy::Stopper } else { StoppedBy::Paddle },
+            stopped_by: if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) { StoppedBy::Stopper } else { StoppedBy::Paddle },
         };
         // The pulled bean becomes the default (until the phone picks another).
         if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {
@@ -676,6 +724,11 @@ impl Hub {
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
             // The view already shows it; only persist.
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
+            // Manual next shot: only where auto-stop would happen otherwise.
+            (State::Ready, UiEvent::TargetTapped) if self.manual_armed || (self.manual_available && self.links.problems().auto_stop()) => {
+                let on = !self.manual_armed;
+                self.set_manual(on, true, out);
+            }
             (_, UiEvent::ThemeModeSet(m)) => {
                 self.theme_mode = m;
                 out.push(Action::StoreThemeMode(m));
@@ -716,6 +769,9 @@ impl Hub {
             out.push(Action::SetStopperGoal(g.min(255) as u8));
         }
         out.push(Action::Ui(UiCommand::Ready { bean, pos, problems: self.links.problems() }));
+        if self.manual_armed {
+            out.push(Action::Ui(UiCommand::Manual(true)));
+        }
         self.push_system_info(out);
     }
 
@@ -736,6 +792,9 @@ impl Hub {
         if after != before {
             self.last_activity = now;
             out.push(Action::Ui(UiCommand::Ready { bean: after.0, pos: after.1, problems: self.links.problems() }));
+            if self.manual_armed {
+                out.push(Action::Ui(UiCommand::Manual(true)));
+            }
         }
     }
 

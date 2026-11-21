@@ -43,6 +43,7 @@ fn load() -> BTreeMap<String, Scenario> {
                     "goal" => (Char::Goal, vec![num(v) as u8]),
                     "time" => (Char::Time, (num(v) as u16).to_le_bytes().to_vec()),
                     "yield" => (Char::Yield, (num(v) as u16).to_le_bytes().to_vec()),
+                    "manual" => (Char::Manual, vec![num(v) as u8]),
                     other => panic!("unknown characteristic {other}"),
                 };
                 cur.as_mut().unwrap().1.updates.push((num(t), c, bytes));
@@ -69,32 +70,46 @@ impl Run {
 }
 
 /// Hub awake on the ready screen, ShotStopper connected (goal 36 on the
-/// device), server up; then the scenario starts at t = 1000.
+/// device, FF16 0), server up; with `arm` the target weight is tapped (manual
+/// next shot); then the scenario starts at t = 1000.
 fn play(s: &Scenario, until: Ms) -> Run {
+    play_with(s, until, false)
+}
+
+fn play_with(s: &Scenario, until: Ms, arm: bool) -> Run {
     let mut hub = Hub::new(HubConfig::default(), [3; 8]);
     let mut client = StopperClient::new();
     let mut reed = ReedDetector::new(ReedConfig::default());
     let mut run = Run { actions: vec![], ops: vec![] };
-    let feed = |hub: &mut Hub, t: Ms, input: Input, run: &mut Run| {
-        run.actions.extend(hub.handle(t, input).into_iter().map(|a| (t, a)));
+    // Hub actions for the ShotStopper go through the protocol client, like the firmware's BLE thread.
+    let feed = |hub: &mut Hub, t: Ms, input: Input, run: &mut Run, client: &mut StopperClient| {
+        for a in hub.handle(t, input) {
+            if let Action::SetStopperManual(on) = a {
+                run.ops.extend(client.set_manual(on).ops);
+            }
+            run.actions.push((t, a));
+        }
     };
 
-    feed(&mut hub, 0, Input::Server(true), &mut run);
-    feed(&mut hub, 0, Input::Boot { cause: WakeCause::Touch, battery_percent: Some(70), updated_to: None }, &mut run);
+    feed(&mut hub, 0, Input::Server(true), &mut run, &mut client);
+    feed(&mut hub, 0, Input::Boot { cause: WakeCause::Touch, battery_percent: Some(70), updated_to: None }, &mut run, &mut client);
     let o = client.connected();
     run.ops.extend(o.ops);
     for i in o.inputs {
-        feed(&mut hub, 0, i, &mut run);
+        feed(&mut hub, 0, i, &mut run, &mut client);
     }
-    // Initial reads: goal 36, link 3, idle.
-    for (c, b) in [(Char::Goal, vec![36]), (Char::Link, vec![3]), (Char::Status, vec![0])] {
+    // Initial reads: goal 36, link 3, manual 0, idle.
+    for (c, b) in [(Char::Goal, vec![36]), (Char::Link, vec![3]), (Char::Manual, vec![0]), (Char::Status, vec![0])] {
         let o = client.value(&uuid128(c.id()), &b).unwrap();
         run.ops.extend(o.ops);
         for i in o.inputs {
-            feed(&mut hub, 0, i, &mut run);
+            feed(&mut hub, 0, i, &mut run, &mut client);
         }
     }
-    feed(&mut hub, 10, Input::Ui(UiEvent::WakeFinished), &mut run);
+    feed(&mut hub, 10, Input::Ui(UiEvent::WakeFinished), &mut run, &mut client);
+    if arm {
+        feed(&mut hub, 500, Input::Ui(UiEvent::TargetTapped), &mut run, &mut client);
+    }
 
     let start: Ms = 1000;
     let mut updates = s.updates.iter().peekable();
@@ -103,16 +118,16 @@ fn play(s: &Scenario, until: Ms) -> Run {
         let rel = t - start;
         let ev = if rel >= s.valve.0 && rel <= s.valve.1 && (rel - s.valve.0).is_multiple_of(10) { reed.pulse(t) } else { reed.poll(t) };
         if let Some(e) = ev {
-            feed(&mut hub, t, Input::Valve(e), &mut run);
+            feed(&mut hub, t, Input::Valve(e), &mut run, &mut client);
         }
         while let Some((_, c, bytes)) = updates.next_if(|(at, _, _)| *at <= rel) {
             let o = client.value(&uuid128(c.id()), bytes).expect("decodes");
             run.ops.extend(o.ops);
             for i in o.inputs {
-                feed(&mut hub, t, i, &mut run);
+                feed(&mut hub, t, i, &mut run, &mut client);
             }
         }
-        feed(&mut hub, t, Input::Tick, &mut run);
+        feed(&mut hub, t, Input::Tick, &mut run, &mut client);
         t += 10;
     }
     run
@@ -121,7 +136,7 @@ fn play(s: &Scenario, until: Ms) -> Run {
 #[test]
 fn scenario_file_parses() {
     let s = load();
-    assert_eq!(s.keys().collect::<Vec<_>>(), ["dropout", "flush", "normal"]);
+    assert_eq!(s.keys().collect::<Vec<_>>(), ["dropout", "flush", "manual", "normal"]);
 }
 
 #[test]
@@ -146,6 +161,22 @@ fn normal_shot_latches_saves_and_gets_the_late_yield() {
     assert!(ui.iter().any(|(_, c)| *c == UiCommand::ShotYield { yield_dg: 362 }));
     // The goal already matched the device: no write.
     assert!(!run.ops.iter().any(|o| matches!(o, BleOp::Write(..))));
+}
+
+#[test]
+fn manual_shot_arms_ff16_runs_without_latch_and_ends_disarmed() {
+    let run = play_with(&load()["manual"], 36_000, true);
+    // The tap writes FF16 = 1; nothing else is written afterwards (the device resets it).
+    let writes: Vec<&BleOp> = run.ops.iter().filter(|o| matches!(o, BleOp::Write(..))).collect();
+    assert_eq!(writes, vec![&BleOp::Write(Char::Manual, vec![1])]);
+    let ui = run.ui();
+    assert!(ui.iter().any(|(_, c)| *c == UiCommand::Manual(true)));
+    assert!(ui.iter().any(|(_, c)| *c == UiCommand::ShotStart { mode: ShotMode::TimingOnly, target_g: 36 }));
+    assert!(!ui.iter().any(|(_, c)| *c == UiCommand::ShotPhase(ShotPhase::Latched)));
+    let (_, rec) = run.find(|a| if let Action::SaveShot(r) = a { Some(r.clone()) } else { None }).unwrap();
+    assert_eq!((rec.duration_ds, rec.stopped_by, rec.target_g), (310, StoppedBy::Paddle, Some(36)));
+    let (_, (_, y)) = run.find(|a| if let Action::SetShotYield { id, yield_dg } = a { Some((id.clone(), *yield_dg)) } else { None }).unwrap();
+    assert_eq!(y, 388);
 }
 
 #[test]

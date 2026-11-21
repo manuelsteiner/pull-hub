@@ -20,6 +20,8 @@ use pull_core::stopper::{self, BleOp, Char, StopperClient};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BleCmd {
     SetGoal(u8),
+    /// FF16: the next shot manual or not.
+    SetManual(bool),
 }
 
 const SCAN_MS: i32 = 8_000;
@@ -54,10 +56,18 @@ fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>) {
     let mut client_state = StopperClient::new();
     let mut pending_goal: Option<u8> = None;
     loop {
-        // Commands that arrive while disconnected: remember the last goal.
-        while let Ok(BleCmd::SetGoal(g)) = cmds.try_recv() {
-            pending_goal = Some(g);
-            let _ = client_state.set_goal(g);
+        // Commands that arrive while disconnected: remember the last goal and
+        // the manual wish (the client writes them after the next connect).
+        while let Ok(c) = cmds.try_recv() {
+            match c {
+                BleCmd::SetGoal(g) => {
+                    pending_goal = Some(g);
+                    let _ = client_state.set_goal(g);
+                }
+                BleCmd::SetManual(on) => {
+                    let _ = client_state.set_manual(on);
+                }
+            }
         }
         let found = block_on(scan(device));
         let Some(dev) = found else {
@@ -139,7 +149,11 @@ async fn session(
                 BleOp::Write(c, _) => (*c, "write"),
             };
             let Some(u) = uuid_of(c) else {
-                warn!("BLE: characteristic {:04X} missing ({kind})", c.id());
+                if c.optional() {
+                    info!("BLE: no {:04X} on this ShotStopper ({kind} skipped)", c.id());
+                } else {
+                    warn!("BLE: characteristic {:04X} missing ({kind})", c.id());
+                }
                 continue;
             };
             let ch = client.get_service(svc).await?.get_characteristic(u).await?;
@@ -159,7 +173,7 @@ async fn session(
                 }
                 BleOp::Write(_, bytes) => {
                     ch.write_value(&bytes, true).await?;
-                    info!("BLE: wrote goal {bytes:?}");
+                    info!("BLE: wrote {:04X} {bytes:?}", c.id());
                 }
             }
         }
@@ -176,6 +190,11 @@ async fn session(
         loop {
             match cmds.try_recv() {
                 Ok(BleCmd::SetGoal(g)) => ops.extend(state.set_goal(g).ops),
+                Ok(BleCmd::SetManual(on)) => {
+                    let o = state.set_manual(on);
+                    forward(o.inputs, inputs);
+                    ops.extend(o.ops);
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Ok(()),
             }

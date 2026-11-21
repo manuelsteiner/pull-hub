@@ -72,6 +72,7 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 - On every wake, existing problems show their words once more (same announce animation).
 - Stopper or scale missing means no brew-by-weight: the target weight turns muted, and the bottom hint changes to "No auto-stop: stop with the paddle". The bean stays visible and swipeable.
 - Server offline changes nothing else: shots save on the hub and sync later.
+- Manual next shot (added during the firmware build; needs the ShotStopper's FF16): tap the target weight. It stays visible (still the aim) but turns muted, and the hint reads "Manual: stop with the paddle". The next shot runs like "Shot without brew-by-weight" (no latch, no stop at weight); the target is still saved with it, and it counts as stopped by the paddle. One shot only: it disarms after that shot, at sleep, or with another tap. Not offered when auto-stop is unavailable anyway.
 
 **Shot, warm (Stopper and scale connected, hub was awake).**
 - Starts on the reed switch. Clock counts up from 0.0 s.

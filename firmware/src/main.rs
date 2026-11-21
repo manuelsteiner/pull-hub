@@ -59,6 +59,8 @@ struct App {
     wake: Wake,
     /// The RTC was set from the network since boot.
     rtc_synced: bool,
+    /// When the last ShotStopper write was handed to the BLE thread.
+    ble_write_at: u64,
 }
 
 fn main() {
@@ -127,6 +129,7 @@ fn main() {
         self_test,
         wake,
         rtc_synced: false,
+        ble_write_at: 0,
     };
     if app.self_test.is_none() {
         app.boot();
@@ -228,6 +231,11 @@ impl App {
             Action::SetStopperGoal(g) => {
                 let _ = self.ble.send(ble::BleCmd::SetGoal(g));
             }
+            Action::SetStopperManual(on) => {
+                info!("manual next shot: {on}");
+                let _ = self.ble.send(ble::BleCmd::SetManual(on));
+                self.ble_write_at = now_ms();
+            }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
             Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
             Action::StoreThemeMode(m) => self.settings.set_u32(settings::THEME, m.to_u32()),
@@ -265,6 +273,11 @@ impl App {
 
     /// Going to sleep installs a downloaded update first (spec: "install when going to sleep").
     fn sleep(&mut self) {
+        // Give a BLE write sent just now (disarming a manual shot) time to go out.
+        let since = now_ms().saturating_sub(self.ble_write_at);
+        if since < 500 {
+            thread::sleep(Duration::from_millis(500 - since));
+        }
         if self.status.update_ready.is_some() {
             self.install("sleep");
         }

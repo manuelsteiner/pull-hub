@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 
 # Characteristic short ids (telemetry fork of AcaiaArduinoBLE, FORK.md).
-CHARS = {"goal": 0xFF11, "status": 0xFF12, "time": 0xFF13, "yield": 0xFF14, "link": 0xFF15}
+CHARS = {"goal": 0xFF11, "status": 0xFF12, "time": 0xFF13, "yield": 0xFF14, "link": 0xFF15, "manual": 0xFF16}
 WORD = {"time", "yield"}  # uint16 little-endian; the rest are uint8
 
 

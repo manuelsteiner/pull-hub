@@ -46,6 +46,10 @@ pub struct ReadyScreen {
     trans: Option<Transition>,
     hint_since: u32,
     auto_stop: bool,
+    /// The next shot is manual (tap on the target weight).
+    manual: bool,
+    /// Top of the target weight row (display px), for its tap area.
+    weight_y: i32,
     pub status: StatusRow,
     /// Live drag offset (prototype px) and the spring back after it.
     drag: Option<f32>,
@@ -100,6 +104,8 @@ impl ReadyScreen {
             trans: None,
             hint_since: 0,
             auto_stop: true,
+            manual: false,
+            weight_y: px(weight_top),
             status,
             drag: None,
             spring: None,
@@ -117,6 +123,7 @@ impl ReadyScreen {
         self.fill(&bean);
         self.bean = Some(bean);
         self.set_dots(now, pos, false);
+        self.manual = false; // the logic sends `Manual(true)` after `Ready` when armed
         self.set_problems(now, problems);
         self.hint_since = now;
         self.place(0.0, 1.0);
@@ -125,9 +132,36 @@ impl ReadyScreen {
     pub fn set_problems(&mut self, now: u32, p: Problems) {
         self.status.set(now, p);
         self.auto_stop = p.auto_stop();
-        let hint = if self.auto_stop { "Move the paddle left to start" } else { "No auto-stop: stop with the paddle" };
+        self.show_stop();
+    }
+
+    /// Manual next shot on or off: the target stays (it is still the aim) but
+    /// turns muted, like without auto-stop, and the hint says so.
+    pub fn set_manual(&mut self, on: bool) {
+        self.manual = on;
+        self.show_stop();
+    }
+
+    pub fn manual(&self) -> bool {
+        self.manual
+    }
+
+    fn show_stop(&mut self) {
+        let hint = match (self.auto_stop, self.manual) {
+            (false, _) => "No auto-stop: stop with the paddle",
+            (true, true) => "Manual: stop with the paddle",
+            (true, false) => "Move the paddle left to start",
+        };
         self.hint.set(&mut self.root, None, hint);
-        self.weight.set_num_color(if self.auto_stop { color::TEXT } else { color::MUTED });
+        let stops = self.auto_stop && !self.manual;
+        self.weight.set_num_color(if stops { color::TEXT } else { color::MUTED });
+    }
+
+    /// Whether a tap at (x, y) is on the target weight (generous: the whole
+    /// middle of the row, number and unit, with room above and below).
+    pub fn target_hit(&self, x: i32, y: i32) -> bool {
+        let (top, bottom) = (self.weight_y - px(10.0), self.weight_y + px(56.0 + 10.0));
+        (x - W / 2).abs() <= px(70.0) && (top..bottom).contains(&y)
     }
 
     /// Carousel move (`go(d)`): `Next` slides content to the left.

@@ -20,15 +20,21 @@ is mapped on the host), so the daemon uses the socket's peer credentials.
 ```sh
 python3 -m venv ~/.cache/pull-sim-venv && ~/.cache/pull-sim-venv/bin/pip install -r requirements.txt
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/host-dbus/system_bus_socket
-~/.cache/pull-sim-venv/bin/python sim.py              # then type: normal, flush, dropout, show, quit
+~/.cache/pull-sim-venv/bin/python sim.py              # then type: normal, flush, dropout, manual, show, quit
 ~/.cache/pull-sim-venv/bin/python sim.py --play normal
 ~/.cache/pull-sim-venv/bin/python -m unittest         # scenario parser, no Bluetooth needed
 ```
 
-Commands: `normal`, `flush`, `dropout` (scenarios), `link <n>`, `status <n>`,
-`time <n>`, `yield <n>`, `goal <g>`, `show`, `quit`. Like the firmware, status
-and link notify only on change; the scale "connects" (link 3) a second after
-start. `--uuid16` switches to Bluetooth base UUIDs.
+Commands: `normal`, `flush`, `dropout`, `manual` (scenarios), `link <n>`,
+`status <n>`, `time <n>`, `yield <n>`, `goal <g>`, `arm <0|1>` (FF16 as if
+the hub wrote it), `show`, `quit`. Like the firmware, status, link and manual
+notify only on change; the scale "connects" (link 3) a second after start.
+`--uuid16` switches to Bluetooth base UUIDs.
+
+FF16 (manual next shot) follows the fork: read when a scenario starts; while
+it is 1 the script's latch (status 2) is dropped and FF16 goes back to 0 when
+the valve closes, unless the hub wrote FF16 during that shot. `--no-manual`
+acts like firmware before FF16 (the characteristic is missing).
 
 ## Check with a phone
 

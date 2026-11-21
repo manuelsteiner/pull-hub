@@ -5,7 +5,7 @@
 #
 #   scenario <name>               start of a scenario
 #   valve <open_ms> <close_ms>    when the brew valve is open (the hub's reed switch sees this)
-#   <ms> <char> <value>           characteristic update: status, time, yield, link (decimal,
+#   <ms> <char> <value>           characteristic update: status, time, yield, link, manual (decimal,
 #                                 or hex with 0x); time in 0.1 s, yield in 0.1 g, 0xffff = no yield
 #   end
 
@@ -46,4 +46,17 @@ valve 0 12100
 13000 yield 0xffff
 13000 status 4
 16000 link 3
+end
+
+scenario manual
+# Manual shot (FF16 armed by the hub before): no latch, no stop at weight; the
+# paddle goes back at 31 s. FF16 drops back to 0 when the shot ends.
+valve 0 31000
+0 link 3
+20 status 1
+31000 time 310
+31000 status 3
+31000 manual 0
+34000 yield 388
+34000 status 4
 end

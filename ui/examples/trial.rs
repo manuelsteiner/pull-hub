@@ -327,6 +327,16 @@ fn main() {
         ]);
         play_hub(&fb, &mut ui, "theme", 9_800, s);
     }
+    if run("manual") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperManual { available: true, armed: false })),
+            // Tap the target weight: manual next shot; tap again: back to auto.
+            (3500, Step::Tap((184, 290))),
+            (6000, Step::Tap((184, 290))),
+        ]);
+        play_hub(&fb, &mut ui, "manual", 7_500, s);
+    }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);
         s.extend([

@@ -352,6 +352,87 @@ fn wake_line_prefers_low_battery_over_update() {
     assert_eq!(s.ui(), vec![UiCommand::Wake { line: Some(BottomLine::Updated { version: "0.3.2".into() }) }]);
 }
 
+mod manual_shot {
+    use super::*;
+
+    fn armed() -> Sim {
+        let mut s = Sim::ready();
+        s.send(Input::StopperManual { available: true, armed: false });
+        s.clear();
+        s.send(Input::Ui(UiEvent::TargetTapped));
+        assert_eq!(s.actions(), vec![Action::SetStopperManual(true)]);
+        assert_eq!(s.ui(), vec![UiCommand::Manual(true)]);
+        s.clear();
+        s
+    }
+
+    #[test]
+    fn not_offered_without_ff16() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Ui(UiEvent::TargetTapped));
+        assert!(s.actions().is_empty() && s.ui().is_empty());
+    }
+
+    #[test]
+    fn a_manual_shot_times_like_no_auto_stop_keeps_the_target_and_disarms() {
+        let mut s = armed();
+        let start = s.t;
+        // The ShotStopper does not latch; the paddle goes back at 31 s.
+        s.run(start + 31_000, true);
+        s.send(Input::StopperYield(Some(388)));
+        s.send(Input::Stopper(StopperStatus::Stopped));
+        s.run(start + 31_200, false);
+        let ui = s.ui();
+        assert_eq!(ui[0], UiCommand::ShotStart { mode: ShotMode::TimingOnly, target_g: 36 });
+        assert!(!ui.contains(&UiCommand::ShotPhase(ShotPhase::Latched)), "no latch fallback either");
+        let saved = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
+        assert_eq!(saved.stopped_by, StoppedBy::Paddle);
+        assert_eq!(saved.target_g, Some(36));
+        assert_eq!(saved.yield_dg, Some(388));
+        assert!(s.actions().contains(&Action::SetStopperManual(false)));
+        // The next shot is a normal one again.
+        s.send(Input::Ui(UiEvent::CountdownFinished));
+        s.clear();
+        s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None });
+        s.run(s.t + 2_800, false);
+        s.send(Input::Ui(UiEvent::WakeFinished));
+        assert!(!s.ui().contains(&UiCommand::Manual(true)));
+    }
+
+    #[test]
+    fn tap_again_or_sleep_disarms() {
+        let mut s = armed();
+        s.send(Input::Ui(UiEvent::TargetTapped));
+        assert_eq!(s.actions(), vec![Action::SetStopperManual(false)]);
+        assert_eq!(s.ui(), vec![UiCommand::Manual(false)]);
+
+        let mut s = armed();
+        let t = s.t;
+        s.run(t + 5 * 60_000, false); // idle: the sleep animation starts
+        assert!(s.actions().contains(&Action::SetStopperManual(false)));
+    }
+
+    #[test]
+    fn spent_by_the_stopper_updates_the_screen() {
+        let mut s = armed();
+        s.send(Input::StopperManual { available: true, armed: false });
+        assert!(s.actions().is_empty(), "nothing to write back");
+        assert_eq!(s.ui(), vec![UiCommand::Manual(false)]);
+    }
+
+    #[test]
+    fn stays_armed_across_a_new_ready_screen() {
+        let mut s = armed();
+        s.send(Input::Ui(UiEvent::SwipeLeft));
+        s.send(Input::Beans { beans: beans(), pick: None });
+        let ui = s.ui();
+        if let Some(i) = ui.iter().rposition(|c| matches!(c, UiCommand::Ready { .. })) {
+            assert_eq!(ui.get(i + 1), Some(&UiCommand::Manual(true)));
+        }
+    }
+}
+
 mod system_center {
     use super::*;
     use pull_core::hub::{HotspotEvent, SystemStatus};

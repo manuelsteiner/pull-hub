@@ -73,7 +73,15 @@ board. Work through it in order; each step names the console command
 3. Simulator `normal` while `sim shot 30` runs on the hub: latch at 3 s, paddle
    swing, done screen, yield 36.2 g appears about 3 s later.
 4. Simulator `dropout`: amber scale icon, shot saved without yield.
-5. Then the real ShotStopper (it accepts two clients: the hub and the app).
+5. Manual next shot: tap the target weight; it turns muted, hint "Manual:
+   stop with the paddle", simulator logs `write manual <- 1`. Simulator
+   `normal` with `sim shot 31`: no latch, plain clock, saved as stopped by
+   the paddle with target 36 and the yield; FF16 back to 0, the ready screen
+   is normal again. Tap twice: armed and disarmed. Arm, let it sleep: the
+   simulator logs `write manual <- 0`. Simulator `--no-manual`: tapping the
+   target does nothing.
+6. Then the real ShotStopper (it accepts two clients: the hub and the app),
+   including one manual shot on the Micra.
 
 ## 6. UI decision gate (milestone 6)
 

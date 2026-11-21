@@ -247,6 +247,7 @@ impl Ui {
             }
             UiCommand::Theme(t) => self.set_theme(now, t),
             UiCommand::ThemeMode(m) => self.system.set_theme_mode(m),
+            UiCommand::Manual(on) => self.ready.set_manual(on),
         }
     }
 
@@ -327,6 +328,9 @@ impl Ui {
                 self.touch_mode = None;
             }
             Touch::Tap { x, y } => {
+                if !self.system.is_open() && self.current == Screen::Ready && self.ready.target_hit(x, y) {
+                    self.events.push(UiEvent::TargetTapped);
+                }
                 if self.system.is_open() {
                     if let Some(e) = self.system.tap(now, x, y) {
                         if let UiEvent::BrightnessSet(p) = e {
@@ -442,6 +446,7 @@ impl Ui {
             if let Some((bean, pos, problems)) = fresh.last_ready.clone() {
                 fresh.ready.show(now, bean, pos, problems);
             }
+            fresh.ready.set_manual(self.ready.manual());
             fresh.switch(now, Screen::Ready, true);
             if sheet_open {
                 fresh.system.open_now(now);

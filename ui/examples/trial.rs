@@ -197,7 +197,10 @@ fn hub_beans() -> Input {
 }
 
 fn hub_boot(links: Links) -> Vec<(u32, Step)> {
+    // The hub owns the theme; without this it would put the default (Dark) back.
+    let mode = if light() { pull_core::ui::ThemeMode::Light } else { pull_core::ui::ThemeMode::Dark };
     vec![
+        (0, Step::Hub(Input::ThemeMode(mode))),
         (0, Step::Hub(Input::WallClock { unix: 1_795_150_000, tz_offset_s: 3600 })),
         (0, Step::Hub(Input::Links(links))),
         (0, Step::Hub(hub_beans())),

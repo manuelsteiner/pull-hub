@@ -56,6 +56,51 @@ pub fn page(st: &PageState) -> String {
         .replace("{{SERVER}}", &escape(st.server))
 }
 
+/// A Wi-Fi network seen by the hub's scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Network {
+    pub ssid: String,
+    /// Signal in dBm.
+    pub rssi: i8,
+    /// Needs a password.
+    pub secure: bool,
+}
+
+/// Most networks the page lists.
+pub const MAX_NETWORKS: usize = 20;
+
+/// Scan results as the page lists them: hidden networks dropped, one entry
+/// per name (the strongest access point), strongest first.
+pub fn tidy_networks(raw: Vec<Network>) -> Vec<Network> {
+    let mut out: Vec<Network> = Vec::new();
+    for n in raw.into_iter().filter(|n| !n.ssid.trim().is_empty()) {
+        match out.iter_mut().find(|o| o.ssid == n.ssid) {
+            Some(o) if n.rssi > o.rssi => *o = n,
+            Some(_) => {}
+            None => out.push(n),
+        }
+    }
+    out.sort_by(|a, b| b.rssi.cmp(&a.rssi).then_with(|| a.ssid.cmp(&b.ssid)));
+    out.truncate(MAX_NETWORKS);
+    out
+}
+
+/// Signal bars (1..=3) for the list.
+pub fn bars(rssi: i8) -> u8 {
+    match rssi {
+        r if r >= -60 => 3,
+        r if r >= -72 => 2,
+        _ => 1,
+    }
+}
+
+/// `GET /networks`: `{"scanning":false,"networks":[{"ssid":"Home","bars":3,"secure":true}]}`.
+pub fn networks_json(list: &[Network], scanning: bool) -> String {
+    let networks: Vec<serde_json::Value> =
+        list.iter().map(|n| serde_json::json!({ "ssid": n.ssid, "bars": bars(n.rssi), "secure": n.secure })).collect();
+    serde_json::json!({ "scanning": scanning, "networks": networks }).to_string()
+}
+
 fn url_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -158,6 +203,19 @@ mod tests {
         assert!(p.contains("&lt;b&gt;x") && p.contains("http://x&quot;") && p.contains("<body class=\"saved\">"));
         assert!(!p.contains("<b>x") && !p.contains("{{"));
         assert!(p.contains("placeholder=\"Unchanged\"") && p.contains("id=\"token\" name=\"token\" type=\"password\" placeholder=\"\""));
+    }
+
+    #[test]
+    fn networks_are_deduplicated_and_sorted() {
+        let n = |ssid: &str, rssi: i8| Network { ssid: ssid.into(), rssi, secure: true };
+        let list = tidy_networks(vec![n("Home", -70), n("", -40), n("Neighbour", -80), n("Home", -55), n("Cafe", -55)]);
+        let names: Vec<(&str, i8)> = list.iter().map(|x| (x.ssid.as_str(), x.rssi)).collect();
+        assert_eq!(names, vec![("Cafe", -55), ("Home", -55), ("Neighbour", -80)]);
+        assert_eq!((bars(-55), bars(-70), bars(-90)), (3, 2, 1));
+        let j = networks_json(&list[..1], true);
+        assert_eq!(j, r#"{"networks":[{"bars":3,"secure":true,"ssid":"Cafe"}],"scanning":true}"#);
+        let many: Vec<Network> = (0..30).map(|i| n(&format!("n{i}"), -50 - i as i8)).collect();
+        assert_eq!(tidy_networks(many).len(), MAX_NETWORKS);
     }
 
     fn query(name: &str, qtype: u16) -> Vec<u8> {

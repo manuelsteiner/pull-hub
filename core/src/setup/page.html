@@ -11,6 +11,7 @@
 @font-face{font-family:Inter;font-weight:500;font-display:swap;src:url(/f/inter-500.woff2) format("woff2")}
 :root{--bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--hair:#2E2D2B;--tile:#141413;--tile-line:#2A2927;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;--ease:cubic-bezier(.2,.8,.2,1)}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{background:var(--bg);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:420px;margin:0 auto;padding:max(40px,env(safe-area-inset-top)) 20px max(32px,env(safe-area-inset-bottom))}
@@ -34,8 +35,34 @@ input{width:100%;height:48px;padding:0 14px;font:inherit;color:var(--text);backg
 input::placeholder{color:var(--dim)}
 input:focus{border-color:var(--crema)}
 input:user-invalid{border-color:var(--amber)}
-.field input{padding-right:72px}
-.show{position:absolute;right:6px;top:6px;height:36px;padding:0 12px;font:inherit;font-size:13px;color:var(--muted);background:none;border:1px solid var(--hair);border-radius:999px;cursor:pointer}
+.field input{padding-right:52px}
+.eye{position:absolute;right:2px;top:2px;width:44px;height:44px;display:grid;place-items:center;padding:0;color:var(--muted);background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.eye:active{color:var(--text)}
+.eye svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.eye .off,.eye.on .open{display:none}
+.eye.on .off{display:block}
+.head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.card .head h2{margin:0}
+.rescan{height:32px;margin:-6px -4px -6px 0;padding:0 12px;font:inherit;font-size:13px;color:var(--muted);background:none;border:1px solid var(--hair);border-radius:999px;cursor:pointer}
+.rescan:disabled{opacity:.5}
+.nets{margin:0 -16px}
+.net{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:0 16px;font:inherit;color:var(--text);text-align:left;background:none;border:0;border-top:1px solid #1A1918;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.net:active{background:#1A1918}
+.net .tick{flex:none;width:18px;height:18px;fill:none;stroke:var(--text);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+.net[aria-checked=true] .tick{visibility:visible}
+.net .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net .other{color:var(--muted)}
+.net .meta{flex:none;display:flex;gap:8px;align-items:center;color:var(--muted)}
+.net .meta svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.net .bars rect{fill:var(--hair);stroke:none}
+.net .bars rect.lit{fill:var(--muted)}
+.net small{font-size:12px;color:var(--dim)}
+.searching{display:flex;align-items:center;gap:10px;min-height:50px;font-size:14px;color:var(--muted);border-top:1px solid #1A1918;margin:0 -16px;padding:0 16px}
+.searching i{width:6px;height:6px;border-radius:50%;background:var(--crema);animation:breathe 1.6s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.35}to{opacity:1}}
+.list-on #other{display:none}
+.list-on.other-on #other{display:block}
+#other{padding-top:2px}
 .hint{font-size:13px;color:var(--dim);margin:8px 2px 0}
 code{font:inherit;color:var(--muted)}
 .note{font-size:13px;color:var(--dim);text-align:center;margin:18px 0 0}
@@ -67,12 +94,16 @@ code{font:inherit;color:var(--muted)}
 <div class="oops" role="alert"><i></i>That did not come through. Please try again.</div>
 
 <form method="post" action="/save" autocomplete="off">
-<section class="card">
-<h2 class="caps">Wi-Fi</h2>
+<section class="card" id="wifi">
+<div class="head"><h2 class="caps">Wi-Fi</h2><button type="button" class="rescan" hidden>Scan again</button></div>
+<div class="searching" hidden><i></i>Looking for networks…</div>
+<div class="nets" role="radiogroup" aria-label="Network" hidden></div>
+<div id="other">
 <label for="ssid">Network name</label>
 <input id="ssid" name="ssid" value="{{SSID}}" placeholder="Your home network" autocapitalize="none" autocorrect="off" spellcheck="false">
+</div>
 <label for="password">Password</label>
-<div class="field"><input id="password" name="password" type="password" placeholder="{{PASSWORD_HINT}}"><button type="button" class="show" aria-controls="password">Show</button></div>
+<div class="field"><input id="password" name="password" type="password" placeholder="{{PASSWORD_HINT}}"><button type="button" class="eye" aria-controls="password" aria-label="Show password"><svg class="open" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4 L20 20"/></svg></button></div>
 </section>
 
 <section class="card">
@@ -80,7 +111,7 @@ code{font:inherit;color:var(--muted)}
 <label for="server">Address</label>
 <input id="server" name="server" type="url" inputmode="url" value="{{SERVER}}" placeholder="http://192.168.1.10:8090" pattern="https?://.+" title="Starts with http:// or https://" autocapitalize="none" autocorrect="off" spellcheck="false">
 <label for="token">Hub token</label>
-<div class="field"><input id="token" name="token" type="password" placeholder="{{TOKEN_HINT}}" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" class="show" aria-controls="token">Show</button></div>
+<div class="field"><input id="token" name="token" type="password" placeholder="{{TOKEN_HINT}}" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" class="eye" aria-controls="token" aria-label="Show token"><svg class="open" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24"><path d="M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4 L20 20"/></svg></button></div>
 <p class="hint">Printed by <code>pocketbase hub-add</code> on the server.</p>
 </section>
 
@@ -95,8 +126,59 @@ code{font:inherit;color:var(--muted)}
 </section>
 </main>
 <script>
-document.querySelectorAll(".show").forEach(function(b){b.onclick=function(){var i=document.getElementById(b.getAttribute("aria-controls"));var s=i.type==="password";i.type=s?"text":"password";b.textContent=s?"Hide":"Show"}});
-document.querySelector("form").onsubmit=function(){var b=document.querySelector(".primary");b.disabled=true;b.textContent="Saving…"};
+(function(){
+var $=function(q){return document.querySelector(q)};
+document.querySelectorAll(".eye").forEach(function(b){b.onclick=function(){
+  var i=document.getElementById(b.getAttribute("aria-controls")),show=i.type==="password";
+  i.type=show?"text":"password";b.classList.toggle("on",show);
+  b.setAttribute("aria-label",(show?"Hide ":"Show ")+(i.id==="token"?"token":"password"))}});
+$("form").onsubmit=function(){var b=$(".primary");b.disabled=true;b.textContent="Saving\u2026"};
+
+// Nearby networks from the hub's scan; without them the plain name field stays.
+var card=$("#wifi"),nets=$(".nets"),searching=$(".searching"),rescan=$(".rescan"),ssid=$("#ssid"),pw=$("#password");
+var saved=ssid.value,pwHint=pw.placeholder;
+function svg(cls,inner){return '<svg class="'+cls+'" viewBox="0 0 16 16" aria-hidden="true">'+inner+'</svg>'}
+var TICK='<svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5"/></svg>';
+var LOCK=svg("lock",'<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7 V5 a2.5 2.5 0 0 1 5 0 V7"/>');
+function bars(n){var r="";for(var k=0;k<3;k++){var h=4+k*4;r+='<rect class="'+(k<n?"lit":"")+'" x="'+(2+k*4.5)+'" y="'+(14-h)+'" width="3" height="'+h+'" rx="1"/>'}return svg("bars",r)}
+function esc(t){var d=document.createElement("div");d.textContent=t;return d.innerHTML}
+function choose(row){
+  nets.querySelectorAll(".net").forEach(function(r){r.setAttribute("aria-checked",r===row?"true":"false")});
+  var other=row.dataset.other==="1";card.classList.toggle("other-on",other);
+  if(other){ssid.value="";ssid.focus();pw.placeholder="";return}
+  ssid.value=row.dataset.ssid;
+  var open=row.dataset.secure==="0";
+  pw.placeholder=open?"No password needed":(row.dataset.ssid===saved?pwHint:"");
+  if(!open&&row.dataset.ssid!==saved)pw.focus();
+}
+function row(n){
+  var b=document.createElement("button");b.type="button";b.className="net";b.setAttribute("role","radio");b.setAttribute("aria-checked","false");
+  b.dataset.ssid=n.ssid;b.dataset.secure=n.secure?"1":"0";
+  b.innerHTML=TICK+'<span class="name">'+esc(n.ssid)+'</span><span class="meta">'+(n.bars?(n.secure?LOCK:"")+bars(n.bars):"<small>Not in range</small>")+"</span>";
+  b.onclick=function(){choose(b)};return b}
+function show(list){
+  nets.innerHTML="";
+  if(saved&&!list.some(function(n){return n.ssid===saved}))list=list.concat([{ssid:saved,bars:0,secure:true}]);
+  list.forEach(function(n){nets.appendChild(row(n))});
+  var o=document.createElement("button");o.type="button";o.className="net";o.setAttribute("role","radio");o.setAttribute("aria-checked","false");o.dataset.other="1";
+  o.innerHTML=TICK+'<span class="name other">Other network\u2026</span>';o.onclick=function(){choose(o)};nets.appendChild(o);
+  nets.hidden=false;card.classList.add("list-on");
+  var current=[].find.call(nets.querySelectorAll(".net"),function(r){return r.dataset.ssid===saved&&saved});
+  if(current)current.setAttribute("aria-checked","true");else if(!list.length)choose(o);
+}
+function poll(){
+  fetch("/networks",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){
+    if(d.scanning){searching.hidden=false;rescan.disabled=true;setTimeout(poll,1000);
+      if(!d.networks.length)return}
+    else{searching.hidden=true;rescan.disabled=false}
+    rescan.hidden=false;
+    var keep=ssid.value;show(d.networks);
+    if(card.classList.contains("other-on"))ssid.value=keep;
+  }).catch(function(){});
+}
+rescan.onclick=function(){rescan.disabled=true;searching.hidden=false;fetch("/scan",{method:"POST"}).then(function(){setTimeout(poll,1500)}).catch(function(){})};
+poll();
+})();
 </script>
 </body>
 </html>

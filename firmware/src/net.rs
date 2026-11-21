@@ -179,8 +179,20 @@ struct Net {
     hotspot: Option<Hotspot>,
 }
 
+/// Nearby networks for the setup page, shared with its HTTP handlers.
+#[derive(Default)]
+struct Scan {
+    networks: Vec<setup::Network>,
+    scanning: bool,
+    /// The page asked for a (new) scan; the net thread runs it.
+    wanted: bool,
+}
+
+type SharedScan = Arc<Mutex<Scan>>;
+
 struct Hotspot {
     _server: EspHttpServer<'static>,
+    scan: SharedScan,
     dns_running: Arc<AtomicBool>,
     _sub: esp_idf_svc::eventloop::EspSubscription<'static, esp_idf_svc::eventloop::System>,
     saved: Receiver<setup::SetupForm>,
@@ -222,6 +234,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
             }
         }
         net.poll_hotspot();
+        net.poll_scan();
         let connected = net.wifi.is_connected().unwrap_or(false);
         ota::WIFI_OK.store(connected, Ordering::SeqCst);
         if !connected && now_ms() >= next_connect && !net.creds.ssid.is_empty() {
@@ -460,7 +473,9 @@ impl Net {
         }
         let ap_ip = self.wifi.wifi().ap_netif().get_ip_info().map(|i| i.ip.octets()).unwrap_or([192, 168, 71, 1]);
         let (saved_tx, saved_rx) = channel();
-        let server = match portal(self.creds.clone(), saved_tx) {
+        // First scan right away, before a phone has joined.
+        let scan: SharedScan = Arc::new(Mutex::new(Scan { wanted: true, ..Default::default() }));
+        let server = match portal(self.creds.clone(), saved_tx, scan.clone()) {
             Ok(s) => s,
             Err(e) => return warn!("hotspot server: {e}"),
         };
@@ -481,7 +496,7 @@ impl Net {
         let Ok(sub) = sub else { return warn!("hotspot: event subscription failed") };
         info!("hotspot '{HOTSPOT_SSID}' up at {ap_ip:?}");
         self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Up { ssid: HOTSPOT_SSID.into(), password })));
-        self.hotspot = Some(Hotspot { _server: server, dns_running, _sub: sub, saved: saved_rx });
+        self.hotspot = Some(Hotspot { _server: server, scan, dns_running, _sub: sub, saved: saved_rx });
     }
 
     fn current_channel(&self) -> u8 {
@@ -512,6 +527,38 @@ impl Net {
         self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Saved)));
         // The hub answers with StopHotspot; give the phone time to show "Saved".
         thread::sleep(Duration::from_secs(2));
+    }
+
+    /// Run a scan the setup page asked for (blocks this thread for 2-4 s;
+    /// the access point leaves its channel briefly while scanning).
+    fn poll_scan(&mut self) {
+        let Some(scan) = self.hotspot.as_ref().map(|h| h.scan.clone()) else { return };
+        {
+            let mut g = scan.lock().unwrap_or_else(|e| e.into_inner());
+            if !g.wanted {
+                return;
+            }
+            g.wanted = false;
+            g.scanning = true;
+        }
+        let found = self.wifi.scan();
+        let mut g = scan.lock().unwrap_or_else(|e| e.into_inner());
+        g.scanning = false;
+        match found {
+            Ok(aps) => {
+                let raw = aps
+                    .into_iter()
+                    .map(|a| setup::Network {
+                        ssid: a.ssid.as_str().to_owned(),
+                        rssi: a.signal_strength,
+                        secure: !matches!(a.auth_method, None | Some(AuthMethod::None)),
+                    })
+                    .collect();
+                g.networks = setup::tidy_networks(raw);
+                info!("scan: {} network(s)", g.networks.len());
+            }
+            Err(e) => warn!("scan failed: {e}"),
+        }
     }
 
     fn stop_hotspot(&mut self) {
@@ -607,7 +654,7 @@ impl Shown {
 }
 
 /// The setup form on every URL (captive portal), plus its two font files.
-fn portal(creds: Creds, saved: Sender<setup::SetupForm>) -> Result<EspHttpServer<'static>, sys::EspError> {
+fn portal(creds: Creds, saved: Sender<setup::SetupForm>, scan: SharedScan) -> Result<EspHttpServer<'static>, sys::EspError> {
     let mut server = EspHttpServer::new(&ServerCfg { uri_match_wildcard: true, stack_size: 8 * 1024, ..Default::default() }).map_err(|e| e.0)?;
     let shown = Arc::new(Mutex::new(Shown {
         ssid: creds.ssid.clone(),
@@ -622,6 +669,22 @@ fn portal(creds: Creds, saved: Sender<setup::SetupForm>) -> Result<EspHttpServer
             req.into_response(200, None, &headers).map_err(|e| format!("{e:?}"))?.write_all(font).map_err(|e| format!("{e:?}"))
         })?;
     }
+    // Nearby networks (JSON); POST /scan asks for a fresh scan.
+    let sc = scan.clone();
+    server.fn_handler("/networks", Method::Get, move |req| -> Result<(), String> {
+        let body = sc.lock().map(|g| setup::networks_json(&g.networks, g.scanning || g.wanted)).unwrap_or_default();
+        let headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")];
+        req.into_response(200, None, &headers).map_err(|e| format!("{e:?}"))?.write_all(body.as_bytes()).map_err(|e| format!("{e:?}"))
+    })?;
+    server.fn_handler("/scan", Method::Post, move |req| -> Result<(), String> {
+        let body = {
+            let mut g = scan.lock().unwrap_or_else(|e| e.into_inner());
+            g.wanted = true;
+            setup::networks_json(&g.networks, true)
+        };
+        let headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")];
+        req.into_response(200, None, &headers).map_err(|e| format!("{e:?}"))?.write_all(body.as_bytes()).map_err(|e| format!("{e:?}"))
+    })?;
     let s = shown.clone();
     server.fn_handler("/save", Method::Post, move |mut req| -> Result<(), String> {
         let mut body = vec![0u8; (req.content_len().unwrap_or(0) as usize).min(2048)];

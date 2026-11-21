@@ -157,6 +157,8 @@ pub enum Input {
     PowerLongPress,
     /// Brightness in percent (stored setting at boot, or the console).
     Brightness(u8),
+    /// Colour theme (stored setting at boot, or the console).
+    Theme(crate::ui::Theme),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -174,6 +176,8 @@ pub enum Action {
     StoreLatchMs(u32),
     /// Store the brightness (percent) in NVS.
     StoreBrightness(u8),
+    /// Store the colour theme in NVS.
+    StoreTheme(crate::ui::Theme),
     StartHotspot,
     StopHotspot,
     /// Install the downloaded update (after the sleep animation).
@@ -316,6 +320,7 @@ impl Hub {
             }
             Input::LatchMs(ms) => self.latch_ms = ms,
             Input::Brightness(p) => out.push(Action::Ui(UiCommand::Brightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100)))),
+            Input::Theme(t) => out.push(Action::Ui(UiCommand::Theme(t))),
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -640,6 +645,7 @@ impl Hub {
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
             // The view already shows it; only persist.
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
+            (_, UiEvent::ThemeSet(t)) => out.push(Action::StoreTheme(t)),
             _ => {}
         }
     }

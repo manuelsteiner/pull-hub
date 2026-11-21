@@ -146,6 +146,8 @@ pub enum UiCommand {
     SyncToast { count: u32 },
     /// Screen brightness in percent (`0` = dark, for the post-update self-test).
     Brightness(u8),
+    /// Colour theme (stored setting at boot).
+    Theme(Theme),
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -167,6 +169,26 @@ pub enum UiEvent {
     SleepFinished,
     /// The brightness slider was let go at this percentage.
     BrightnessSet(u8),
+    /// The appearance button in the system center switched the theme.
+    ThemeSet(Theme),
+}
+
+/// The hub's colour theme. Dark is the design; light is the same design on
+/// warm paper (spec "Light palette"), chosen in the system center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub fn toggled(self) -> Theme {
+        match self {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

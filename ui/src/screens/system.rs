@@ -5,9 +5,12 @@
 //!
 //! Addition to the spec: a brightness slider under the tiles (small sun,
 //! track, large sun). Drag or tap; the view applies it at once and reports
-//! the final value with `BrightnessSet` when the finger lifts.
+//! the final value with `BrightnessSet` when the finger lifts. Next to it a
+//! round appearance button switches between the dark and the light theme.
 
 use pull_core::ui::{HotspotInfo, SystemInfo, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
+
+use crate::theme::color::theme;
 
 use super::common::{breathe, IconKind};
 use super::icons::Icon;
@@ -25,9 +28,7 @@ const SHEET_MS: u32 = 450;
 const PAGE_MS: u32 = 350;
 const IDLE_CLOSE_MS: u32 = 30_000;
 
-const TILE_FILL: u32 = 0x141413;
-const TILE_BORDER: u32 = 0x2A2927;
-const ROW_LINE: u32 = 0x1A1918;
+use crate::theme::color::{ROW_LINE, TILE_BORDER, TILE_FILL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -176,6 +177,8 @@ struct Menu {
     setup: TileView,
     info: TileView,
     slider: Slider,
+    _appearance: (Node, Icon),
+    appearance_rect: Rect,
     battery_icon: Icon,
     battery: Text,
     update_icon: Icon,
@@ -258,7 +261,19 @@ impl SystemCenter {
         let x0 = (W - 2 * tiles - gap) / 2;
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
-        let slider = Slider::new(&mut page, x0, tiles_top + tiles + px(20.0), 2 * tiles + gap);
+        // Slider row: the slider, then the round appearance button at the right end.
+        let row_w = 2 * tiles + gap;
+        let (bd, bgap) = (px(30.0), px(14.0));
+        let slider_top = tiles_top + tiles + px(20.0);
+        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap);
+        let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
+        let mut button = Node::container(&mut page, bx, by, bd, bd);
+        button.set_radius(bd);
+        button.set_border(1, color::HAIRLINE);
+        let mut contrast = Icon::new(&mut button, IconKind::Contrast);
+        let (cw, ch) = (contrast.w, contrast.h);
+        contrast.place((bd - cw) / 2, (bd - ch) / 2);
+        let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
         let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
@@ -271,6 +286,8 @@ impl SystemCenter {
             setup,
             info,
             slider,
+            _appearance: (button, contrast),
+            appearance_rect,
             battery_icon,
             battery,
             update_icon,
@@ -286,7 +303,13 @@ impl SystemCenter {
         small_caps(&mut page, fonts, "WI-FI SETUP", top);
         let qr_top = top + lh_small + px(12.0);
         let qr_size = px(104.0);
-        let mut qr_box = Node::rect(&mut page, (W - qr_size) / 2, qr_top, qr_size, qr_size, px(10.0), color::TEXT);
+        // Dark modules on a light square in both themes (scanners expect that):
+        // the bright `text` square on black, a white tile on paper.
+        let light = theme() == pull_core::ui::Theme::Light;
+        let mut qr_box = Node::rect(&mut page, (W - qr_size) / 2, qr_top, qr_size, qr_size, px(10.0), if light { TILE_FILL } else { color::TEXT });
+        if light {
+            qr_box.set_border(1, TILE_BORDER);
+        }
         let inner = qr_size - 2 * px(8.0);
         let qr = VCanvas::new(&mut qr_box, px(8.0), px(8.0), inner as u32, inner as u32);
         let mut join = Text::new(&mut page, fonts.body13, color::TEXT);
@@ -424,10 +447,20 @@ impl SystemCenter {
         self.menu.slider.set(percent);
     }
 
+    /// Open at once on the menu (after the UI was built again for a theme switch).
+    pub fn open_now(&mut self, now: u32) {
+        self.open = true;
+        self.dragging = None;
+        self.pos = Tween::hold(1.0);
+        self.last_touch = now;
+        self.show_page(now, Page::Menu, true);
+    }
+
     /// A tap at (x, y) while open. Returns the event for the logic, if any.
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
         self.last_touch = now;
         match self.page {
+            Page::Menu if self.menu.appearance_rect.contains(x, y) => Some(UiEvent::ThemeSet(theme().toggled())),
             Page::Menu if self.menu.slider.rect.contains(x, y) => {
                 self.slide(now, x);
                 Some(UiEvent::BrightnessSet(self.menu.slider.percent))
@@ -625,7 +658,8 @@ fn draw_qr(cv: &mut VCanvas, text: &str) {
             if qr.get_module(x, y) {
                 let (px0, py0) = (off + (x * m) as f32, off + (y * m) as f32);
                 let r = [Pt::new(px0, py0), Pt::new(px0 + m as f32, py0), Pt::new(px0 + m as f32, py0 + m as f32), Pt::new(px0, py0 + m as f32)];
-                cv.fill(&r, color::BG, 1.0);
+                let module = if theme() == pull_core::ui::Theme::Light { color::TEXT } else { color::BG };
+                cv.fill(&r, module, 1.0);
             }
         }
     }

@@ -1,10 +1,11 @@
 //! Thin layer over lv_bevy_ecs. Every `unsafe` block of the UI lives in this
 //! file, each with a SAFETY note. Screens use these types only.
 //!
-//! Ownership model: every widget is created once at start-up and never
-//! deleted, so handles are non-owning `Wdg`s (LVGL owns the tree). Buffers
-//! that LVGL keeps raw pointers to (line points, canvas pixels) are owned
-//! here and outlive their widget, because the widget is never deleted.
+//! Ownership model: widgets are created when the UI is built and handles are
+//! non-owning `Wdg`s (LVGL owns the tree). Buffers that LVGL keeps raw
+//! pointers to (line points, canvas pixels) are owned here and outlive their
+//! widget: widgets are only deleted all at once by [`clear_screen`] (theme
+//! switch), before the structs owning those buffers are dropped.
 
 use std::ffi::CString;
 
@@ -74,7 +75,7 @@ impl Node {
     pub fn screen() -> Node {
         let mut s = lv_bevy_ecs::functions::lv_screen_active().expect("no active screen");
         s.remove_style_all();
-        s.set_style_bg_color(lv_color_hex(crate::theme::color::BG), MAIN);
+        s.set_style_bg_color(lv_color_hex(crate::theme::color::resolve(crate::theme::color::BG)), MAIN);
         s.set_style_bg_opa(255, MAIN);
         s.remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
         Node(s)
@@ -84,7 +85,7 @@ impl Node {
     pub fn rect(parent: &mut Node, x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) -> Node {
         let mut n = Node::container(parent, x, y, w, h);
         n.0.set_style_radius(radius, MAIN);
-        n.0.set_style_bg_color(lv_color_hex(color), MAIN);
+        n.0.set_style_bg_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         n.0.set_style_bg_opa(255, MAIN);
         n
     }
@@ -99,12 +100,12 @@ impl Node {
         self.0.set_style_radius(r, MAIN);
     }
     pub fn set_bg(&mut self, color: u32, opa: f32) {
-        self.0.set_style_bg_color(lv_color_hex(color), MAIN);
+        self.0.set_style_bg_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         self.0.set_style_bg_opa(opa8(opa), MAIN);
     }
     pub fn set_border(&mut self, width: i32, color: u32) {
         self.0.set_style_border_width(width, MAIN);
-        self.0.set_style_border_color(lv_color_hex(color), MAIN);
+        self.0.set_style_border_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         self.0.set_style_border_opa(255, MAIN);
     }
     /// Opacity 0..=1 for the object and its children.
@@ -151,7 +152,7 @@ impl Text {
         let mut l = Label::new();
         l.remove_style_all();
         l.set_style_text_font(font, MAIN);
-        l.set_style_text_color(lv_color_hex(color), MAIN);
+        l.set_style_text_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         // lv_label starts with the text "Text"; start empty to match `text`.
         l.set_text(c"");
         let mut node = Node(Label::leak(l));
@@ -175,7 +176,7 @@ impl Text {
         &self.text
     }
     pub fn set_color(&mut self, color: u32) {
-        self.node.0.set_style_text_color(lv_color_hex(color), MAIN);
+        self.node.0.set_style_text_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
     }
     pub fn set_letter_space(&mut self, px: i32) {
         self.letter_space = px;
@@ -216,7 +217,7 @@ impl Stroke {
     pub fn set_color(&mut self, color: u32) {
         self.color = color;
         for (n, _) in &mut self.lines {
-            n.0.set_style_line_color(lv_color_hex(color), MAIN);
+            n.0.set_style_line_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         }
     }
 
@@ -226,7 +227,7 @@ impl Stroke {
             let mut l = Line::new();
             l.remove_style_all();
             l.set_style_line_width(self.width, MAIN);
-            l.set_style_line_color(lv_color_hex(self.color), MAIN);
+            l.set_style_line_color(lv_color_hex(crate::theme::color::resolve(self.color)), MAIN);
             l.set_style_line_rounded(true, MAIN);
             let mut n = Node(Line::leak(l));
             n.0.set_parent(self.parent.wdg());
@@ -282,18 +283,29 @@ impl VCanvas {
         self.raster.clear();
     }
     pub fn stroke(&mut self, pieces: &[Vec<Pt>], width: f32, color: u32, opa: f32) {
-        self.raster.stroke(pieces, width, color, opa);
+        self.raster.stroke(pieces, width, crate::theme::color::resolve(color), opa);
     }
     pub fn fill(&mut self, poly: &[Pt], color: u32, opa: f32) {
-        self.raster.fill(poly, color, opa);
+        self.raster.fill(poly, crate::theme::color::resolve(color), opa);
     }
     pub fn circle(&mut self, c: Pt, r: f32, fill: u32, stroke: u32, width: f32) {
-        self.raster.circle(c, r, fill, stroke, width);
+        use crate::theme::color::resolve;
+        self.raster.circle(c, r, resolve(fill), resolve(stroke), width);
     }
     /// Mark the canvas dirty after drawing.
     pub fn commit(&mut self) {
         self.node.0.invalidate();
     }
+}
+
+/// Delete every widget on the active screen, so the UI can be built again
+/// (theme switch). The caller drops all of its handles right after and never
+/// uses them again.
+pub fn clear_screen() {
+    // SAFETY: LVGL thread; the active screen exists after lv_init. Deleting
+    // its children leaves our Wdg handles dangling, which the caller drops
+    // unused; the pixel buffers they pointed to are freed only after this.
+    unsafe { sys::lv_obj_clean(sys::lv_screen_active()) }
 }
 
 /// Render all invalidated areas now (used by the headless renderer).

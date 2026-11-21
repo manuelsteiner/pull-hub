@@ -28,7 +28,14 @@ pub struct Fonts {
 }
 
 impl Fonts {
+    /// Loaded once per thread (LVGL's thread) and reused when the UI is
+    /// built again for a theme switch.
     pub fn load() -> Fonts {
+        thread_local!(static FONTS: std::cell::OnceCell<Fonts> = const { std::cell::OnceCell::new() });
+        FONTS.with(|f| *f.get_or_init(Fonts::create))
+    }
+
+    fn create() -> Fonts {
         Fonts {
             big: ttf(REGULAR, px(font::BIG)),
             unit: ttf(REGULAR, px(font::UNIT)),

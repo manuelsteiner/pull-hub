@@ -25,6 +25,8 @@ pub enum IconKind {
     SunHigh,
     /// Update ready (green arrow into a tray), 12 x 12.
     Download,
+    /// Appearance button (half-filled circle), 16 x 16.
+    Contrast,
     /// Status row problem icons (amber).
     ProblemStopper,
     ProblemScale,
@@ -81,6 +83,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),
             stroke("M4.5 16.5 V19 A1.5 1.5 0 0 0 6 20.5 H18 A1.5 1.5 0 0 0 19.5 19 V16.5", GREEN, 2.2),
+        ]),
+        IconKind::Contrast => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke("M12 3.5 A8.5 8.5 0 1 1 12 20.5 A8.5 8.5 0 1 1 12 3.5 Z", TEXT, 1.6),
+            fill("M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z", TEXT),
         ]),
         IconKind::SunLow => ((24.0, 24.0), (11.0, 11.0), sun()),
         IconKind::SunHigh => ((24.0, 24.0), (15.0, 15.0), sun()),

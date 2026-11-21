@@ -54,5 +54,7 @@ impl Settings {
 
 pub const LATCH_MS: &str = "latch_ms";
 pub const BRIGHTNESS: &str = "brightness";
+/// Colour theme: 0 dark, 1 light.
+pub const THEME: &str = "theme";
 /// Local time offset from the server (seconds, stored as the bits of an i32).
 pub const TZ_OFFSET: &str = "tz_offset";

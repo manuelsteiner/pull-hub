@@ -14,6 +14,7 @@ commands:
   pmu                  battery voltage/percent, VBUS, charge state
   exio                 expander input port (clears its interrupt)
   bright <10-100>      display brightness in percent (not stored)
+  theme <dark|light>   colour theme (not stored; applies on the ready screen or at the next wake)
   imu-off | wom        IMU power down | arm wake on motion (needs the GPIO18 wire)
   sleep [motion]       deep sleep now (motion: also wake on GPIO18)
   off                  power off through the AXP2101

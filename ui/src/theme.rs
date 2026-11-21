@@ -31,9 +31,60 @@ pub mod color {
     pub const CHAMFER: u32 = 0x5A5752;
     /// Inactive page dot (prototype `.dt`).
     pub const DOT: u32 = 0x3A3936;
+    /// System center tiles and list lines (spec "System center").
+    pub const TILE_FILL: u32 = 0x141413;
+    pub const TILE_BORDER: u32 = 0x2A2927;
+    pub const ROW_LINE: u32 = 0x1A1918;
+    /// Border of the green "shots synced" pill.
+    pub const TOAST_LINE: u32 = 0x2E3A2C;
 
-    /// Linear mix of two colors, `t` = 0 -> `a`, 1 -> `b` (CSS color transition).
+    /// The screens name colours by these (dark) values; `resolve` turns them
+    /// into the current theme's. Light: the same roles on warm paper (spec
+    /// "Light palette"), accents darkened to read on it.
+    const LIGHT: [(u32, u32); 15] = [
+        (BG, 0xF4F1EA),
+        (TEXT, 0x1C1A17),
+        (MUTED, 0x6B665E),
+        (DIM, 0x8F897F),
+        (TRACK, 0xE6E1D7),
+        (HAIRLINE, 0xD9D3C8),
+        (CREMA, 0x9C7440),
+        (GREEN, 0x4C7547),
+        (AMBER, 0xA85F16),
+        (CHAMFER, 0xA39D93),
+        (DOT, 0xD2CCC1),
+        (TILE_FILL, 0xFFFDF8),
+        (TILE_BORDER, 0xE3DDD2),
+        (ROW_LINE, 0xECE7DE),
+        (TOAST_LINE, 0xC9D8C5),
+    ];
+
+    static LIGHT_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+    pub fn set_theme(t: pull_core::ui::Theme) {
+        LIGHT_ON.store(t == pull_core::ui::Theme::Light, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn theme() -> pull_core::ui::Theme {
+        if LIGHT_ON.load(core::sync::atomic::Ordering::Relaxed) {
+            pull_core::ui::Theme::Light
+        } else {
+            pull_core::ui::Theme::Dark
+        }
+    }
+
+    /// A palette colour in the current theme (other colours pass through).
+    pub fn resolve(c: u32) -> u32 {
+        if !LIGHT_ON.load(core::sync::atomic::Ordering::Relaxed) {
+            return c;
+        }
+        LIGHT.iter().find(|(d, _)| *d == c).map_or(c, |(_, l)| *l)
+    }
+
+    /// Linear mix of two palette colors in the current theme, `t` = 0 -> `a`,
+    /// 1 -> `b` (CSS color transition).
     pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+        let (a, b) = (resolve(a), resolve(b));
         let t = t.clamp(0.0, 1.0);
         let ch = |s: u32| {
             let (x, y) = (((a >> s) & 0xFF) as f32, ((b >> s) & 0xFF) as f32);

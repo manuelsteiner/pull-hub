@@ -62,7 +62,7 @@ fn write_png_lit(fb: &[u16], path: &PathBuf, panel: u8) {
 
 /// A scripted scenario: commands at fixed times, frames every 50 ms until `end`.
 fn play(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: Vec<(u32, UiCommand)>) {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-frames").join(name);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-frames").join(format!("{name}{}", suffix()));
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).unwrap();
     let mut script = script.into_iter().peekable();
@@ -105,7 +105,7 @@ type Finger = (u32, (i32, i32), (i32, i32), u32);
 /// Play a scenario through the real hub and the view: hub actions become UI
 /// commands, UI events go back to the hub, touches feed `Ui::touch`.
 fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: Vec<(u32, Step)>) {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-frames").join(name);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-frames").join(format!("{name}{}", suffix()));
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).unwrap();
     let mut hub = Hub::new(HubConfig::default(), [5; 8]);
@@ -236,12 +236,24 @@ fn pos(i: u8) -> CarouselPos {
     CarouselPos { index: i, count: 5, anchor: 2 }
 }
 
+/// `PULL_THEME=light` renders every scenario in the light theme (frames in `<name>-light`).
+fn light() -> bool {
+    std::env::var("PULL_THEME").is_ok_and(|v| v == "light")
+}
+
+fn suffix() -> &'static str {
+    if light() { "-light" } else { "" }
+}
+
 fn main() {
     let which = std::env::args().nth(1).unwrap_or_else(|| "all".into());
     let fb = setup();
     // One renderer per process (screens are built once).
     let renderer = if which == "wake-lines" { Renderer::Lines } else { Renderer::Vector };
     let mut ui = Ui::new(renderer);
+    if light() {
+        ui.handle(0, UiCommand::Theme(pull_core::ui::Theme::Light));
+    }
     let b = beans();
     let ready = UiCommand::Ready { bean: b[2].clone(), pos: pos(2), problems: Problems::default() };
     let run = |n: &str| which == n || which == "all";
@@ -302,6 +314,17 @@ fn main() {
             (12500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
         ]);
         play_hub(&fb, &mut ui, "system-center", 14_800, s);
+    }
+    if run("theme") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            // The appearance button at the right end of the slider row.
+            (4500, Step::Tap((299, 280))),
+            (6000, Step::Tap((299, 280))),
+            (7500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
+        ]);
+        play_hub(&fb, &mut ui, "theme", 8_800, s);
     }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);

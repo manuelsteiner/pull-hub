@@ -153,7 +153,7 @@ impl StatusRow {
         ];
         let mut pill = Node::container(parent, 0, px(16.0), 1, 1);
         pill.set_radius(px(20.0));
-        pill.set_border(1, 0x2E3A2C);
+        pill.set_border(1, color::TOAST_LINE);
         let text = Text::new(&mut pill, fonts.small, color::GREEN);
         pill.set_opa(0.0);
         StatusRow { row, chips, toast: Toast { pill, text, shown_at: None } }

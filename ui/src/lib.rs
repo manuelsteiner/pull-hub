@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use lv_bevy_ecs::functions::{lv_timer_handler, NextTimerPeriod};
 pub use pull_core::ui::{UiCommand, UiEvent};
-use pull_core::ui::{CarouselPos, Direction};
+use pull_core::ui::{BeanCard, CarouselPos, Direction, HotspotInfo, Problems, SystemInfo, Theme};
 
 use fonts::Fonts;
 use gesture::{Gestures, Touch};
@@ -49,6 +49,9 @@ pub enum Screen {
 const SCREENS: [Screen; 5] = [Screen::Wake, Screen::Ready, Screen::Shot, Screen::Flush, Screen::Done];
 /// Screen cross-fade (spec: 500 ms).
 const FADE_MS: u32 = 500;
+/// Theme switch: the panel dims to dark, the UI is built again, it comes back.
+const DIP_DOWN_MS: u32 = 160;
+const DIP_UP_MS: u32 = 280;
 
 /// What the current touch controls (decided when the finger goes down).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,18 @@ pub struct Ui {
     pos: CarouselPos,
     /// Panel brightness (0x51 value) not yet sent to the panel.
     backlight: Option<u8>,
+    renderer: Renderer,
+    /// Brightness in percent (what the slider shows).
+    brightness: u8,
+    /// What the ready screen and the system center show, to build them again
+    /// after a theme switch.
+    last_ready: Option<(BeanCard, CarouselPos, Problems)>,
+    last_info: Option<SystemInfo>,
+    last_hotspot: Option<HotspotInfo>,
+    /// A theme switch in progress: (start, new theme, rebuilt yet).
+    dip: Option<(u32, Theme, bool)>,
+    /// A theme asked for while a shot or the done screen shows: applied at the next wake.
+    pending_theme: Option<Theme>,
 }
 
 impl Ui {
@@ -102,6 +117,13 @@ impl Ui {
             touch_mode: None,
             pos: CarouselPos { index: 0, count: 1, anchor: 0 },
             backlight: None,
+            renderer,
+            brightness: pull_core::ui::BRIGHTNESS_DEFAULT,
+            last_ready: None,
+            last_info: None,
+            last_hotspot: None,
+            dip: None,
+            pending_theme: None,
         };
         for s in SCREENS {
             let n = ui.node(s);
@@ -151,6 +173,9 @@ impl Ui {
     pub fn handle(&mut self, now: u32, cmd: UiCommand) {
         match cmd {
             UiCommand::Wake { line } => {
+                if let Some(t) = self.pending_theme.take() {
+                    self.rebuild(now, t);
+                }
                 self.wake.wake(now, line);
                 self.switch(now, Screen::Wake, true);
             }
@@ -161,6 +186,7 @@ impl Ui {
             }
             UiCommand::Ready { bean, pos, problems } => {
                 let fresh_wake = self.current == Screen::Wake;
+                self.last_ready = Some((bean.clone(), pos, problems));
                 self.pos = pos;
                 self.ready.show(now, bean, pos, problems);
                 if fresh_wake {
@@ -170,6 +196,9 @@ impl Ui {
                 self.switch(now, Screen::Ready, self.current == Screen::Black);
             }
             UiCommand::ShowBean { bean, pos, dir } => {
+                if let Some(r) = &mut self.last_ready {
+                    (r.0, r.1) = (bean.clone(), pos);
+                }
                 self.pos = pos;
                 match self.current {
                     // After a shot the swipe corrects the bean of the saved shot.
@@ -177,7 +206,12 @@ impl Ui {
                     _ => self.ready.go(now, bean, pos, dir),
                 }
             }
-            UiCommand::Problems(p) => self.ready.set_problems(now, p),
+            UiCommand::Problems(p) => {
+                if let Some(r) = &mut self.last_ready {
+                    r.2 = p;
+                }
+                self.ready.set_problems(now, p)
+            }
             UiCommand::ShotStart { mode, target_g } => {
                 // Pulling the paddle closes the system center instantly.
                 self.close_system_center(now);
@@ -195,15 +229,23 @@ impl Ui {
                 self.done.show(now, tenths, yield_dg, &bean_name, saved);
                 self.switch(now, Screen::Done, false);
             }
-            UiCommand::SystemInfo(info) => self.system.set_info(&info),
-            UiCommand::Hotspot(h) => self.system.set_hotspot(now, h),
+            UiCommand::SystemInfo(info) => {
+                self.system.set_info(&info);
+                self.last_info = Some(info);
+            }
+            UiCommand::Hotspot(h) => {
+                self.system.set_hotspot(now, h.clone());
+                self.last_hotspot = h;
+            }
             UiCommand::SyncToast { count } => self.ready.status.toast(now, count),
             UiCommand::Brightness(p) => {
                 if p > 0 {
                     self.system.set_brightness(p);
                 }
+                self.brightness = p;
                 self.backlight = Some(pull_core::ui::panel_level(p));
             }
+            UiCommand::Theme(t) => self.set_theme(now, t),
         }
     }
 
@@ -240,6 +282,7 @@ impl Ui {
                 Some(TouchMode::Slider { x0, .. }) => {
                     self.touch_mode = Some(TouchMode::Slider { x0, engaged: true });
                     if let Some(p) = self.system.slide(now, x0 + dx) {
+                        self.brightness = p;
                         self.backlight = Some(pull_core::ui::panel_level(p));
                     }
                 }
@@ -285,8 +328,13 @@ impl Ui {
             Touch::Tap { x, y } => {
                 if self.system.is_open() {
                     if let Some(e) = self.system.tap(now, x, y) {
-                        if let UiEvent::BrightnessSet(p) = e {
-                            self.backlight = Some(pull_core::ui::panel_level(p));
+                        match e {
+                            UiEvent::BrightnessSet(p) => {
+                                self.brightness = p;
+                                self.backlight = Some(pull_core::ui::panel_level(p));
+                            }
+                            UiEvent::ThemeSet(t) => self.set_theme(now, t),
+                            _ => {}
                         }
                         self.events.push(e);
                     }
@@ -298,6 +346,7 @@ impl Ui {
 
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
+        self.update_dip(now);
         if let Some(e) = self.system.update(now) {
             self.events.push(e);
         }
@@ -332,6 +381,76 @@ impl Ui {
                 Screen::Black => {}
             }
         }
+    }
+
+    /// Switch the colour theme: at once before anything shows, with a short
+    /// dip of the panel on the ready screen, at the next wake otherwise.
+    fn set_theme(&mut self, now: u32, t: Theme) {
+        if t == theme::color::theme() && self.dip.is_none() {
+            self.pending_theme = None;
+            return;
+        }
+        match self.current {
+            Screen::Black => self.rebuild(now, t),
+            Screen::Ready => self.dip = Some((now, t, false)),
+            _ => self.pending_theme = Some(t),
+        }
+    }
+
+    fn update_dip(&mut self, now: u32) {
+        let Some((start, t, rebuilt)) = self.dip else { return };
+        let level = f32::from(pull_core::ui::panel_level(self.brightness));
+        let dt = now.saturating_sub(start);
+        let f = if dt < DIP_DOWN_MS {
+            1.0 - Ease::Out.apply(dt as f32 / DIP_DOWN_MS as f32)
+        } else {
+            if !rebuilt {
+                self.rebuild(now, t);
+                self.dip = Some((start, t, true));
+            }
+            Ease::Out.apply(((dt - DIP_DOWN_MS) as f32 / DIP_UP_MS as f32).min(1.0))
+        };
+        self.backlight = Some((level * f).round() as u8);
+        if dt >= DIP_DOWN_MS + DIP_UP_MS {
+            self.dip = None;
+            self.backlight = Some(level as u8);
+        }
+    }
+
+    /// Build every screen again in theme `t` and restore what was showing
+    /// (the ready screen with the system center open, or nothing yet).
+    fn rebuild(&mut self, now: u32, t: Theme) {
+        let current = self.current;
+        let sheet_open = self.system.is_open();
+        lvx::clear_screen();
+        theme::color::set_theme(t);
+        let mut fresh = Ui::new(self.renderer);
+        fresh.backlight = self.backlight.take();
+        fresh.brightness = self.brightness;
+        fresh.system.set_brightness(self.brightness.max(pull_core::ui::BRIGHTNESS_MIN));
+        fresh.events = core::mem::take(&mut self.events);
+        fresh.pos = self.pos;
+        fresh.dip = self.dip;
+        if let Some(info) = self.last_info.take() {
+            fresh.system.set_info(&info);
+            fresh.last_info = Some(info);
+        }
+        if let Some(h) = self.last_hotspot.take() {
+            fresh.system.set_hotspot(now, Some(h.clone()));
+            fresh.last_hotspot = Some(h);
+        }
+        fresh.last_ready = self.last_ready.take();
+        if current == Screen::Ready {
+            if let Some((bean, pos, problems)) = fresh.last_ready.clone() {
+                fresh.ready.show(now, bean, pos, problems);
+            }
+            fresh.switch(now, Screen::Ready, true);
+            if sheet_open {
+                fresh.system.open_now(now);
+            }
+        }
+        // The old screens' widgets are gone; dropping them now frees their buffers.
+        *self = fresh;
     }
 
     pub fn take_events(&mut self) -> Vec<UiEvent> {

@@ -13,7 +13,7 @@ Companion to `pull-hub-prototype.html` (interactive prototype of every state). T
 
 | Token | Hex | Use |
 |---|---|---|
-| background | `#000000` | Always pure black (AMOLED pixels off) |
+| background | `#000000` | Always pure black in the dark theme (AMOLED pixels off); see "Light palette" |
 | text | `#F2EEE7` | Primary text, logo outline, paddle outline |
 | muted | `#8C877F` | Secondary text, units, hints, countdown drop outline, target weight when brew-by-weight is off |
 | dim | `#5F5C57` | Tertiary notes ("Not logged", "Syncs when the server is back") |
@@ -92,11 +92,50 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 
 **Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
 
-**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them, system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update ("0.3.2 ready · Install now", tappable). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
+**System center.** On the ready screen, pull down from the top edge only (first ~36 prototype px). The current screen scales to .94 and dims while the panel slides down; release past 70 px to open, otherwise it springs back. Contents: small caps "PULL", two 84 × 84 tiles with 18 px radius (`#141413` fill, `#2A2927` border): Setup (Wi-Fi icon) and Info (i icon). Under them the brightness slider (small sun, track, large sun) with the appearance button at its right end. Then system lines: battery ("Battery 64%" or the low-battery version) and, when there is one, the update (download icon + "Update 0.3.2 ready", an "Install now" pill under it). Swipe up or 30 s idle closes it. Pulling the paddle closes it instantly and goes to the shot.
 - Setup: Wi-Fi QR code on a `text`-colored rounded square (the one bright element, needed for scanning), "Join PULL-setup", status line (crema breathing "Waiting for your phone", green "Phone connected, form open"), countdown "4:59" and a "Stop hotspot" pill. Hotspot stops after 5 minutes or saving.
 - Info: read-only rows (muted label left, value right, hairline separators): Firmware, Wi-Fi, Server, Stopper, Scale, Battery, Queued shots, Address. Failing items show an amber dot and the last error with a time.
 
 **Sync toast.** When queued shots upload, the status row fades out and a green pill "3 shots synced" drops in for about 2.5 s, then the status row returns.
+
+## Light palette (added during the firmware build)
+
+Dark is the default and the design. Light is the same design on warm paper,
+for the hub (switched in the system center) and for the phone setup page
+(follows the phone's setting). Every role stays; light colours are darker
+versions of the dark ones, so crema, green and amber keep their meaning.
+
+| Token | Dark | Light | Light contrast on background |
+|---|---|---|---|
+| background | `#000000` | `#F4F1EA` | |
+| text | `#F2EEE7` | `#1C1A17` | 15.4 : 1 |
+| muted | `#8C877F` | `#6B665E` | 5.0 : 1 |
+| dim | `#5F5C57` | `#8F897F` | 3.1 : 1 (notes only, as in dark) |
+| track | `#1F1E1D` | `#E6E1D7` | |
+| hairline | `#2E2D2B` | `#D9D3C8` | |
+| crema | `#C9A97A` | `#9C7440` | 3.7 : 1 (logo curve, drop icon, focus ring) |
+| green | `#A9C9A4` | `#4C7547` | 4.7 : 1 |
+| amber | `#E3A65B` | `#A85F16` | 4.3 : 1 |
+| paddle chamfer | `#5A5752` | `#A39D93` | |
+| page dot (inactive) | `#3A3936` | `#D2CCC1` | |
+| tile / card | `#141413` | `#FFFDF8` | |
+| tile / card border | `#2A2927` | `#E3DDD2` | |
+| list divider | `#1A1918` | `#ECE7DE` | |
+| sync toast border | `#2E3A2C` | `#C9D8C5` | |
+
+Hub specifics:
+- Switch: a round 30 px appearance button (half-filled circle, hairline
+  border) at the right end of the brightness slider row in the system
+  center. Tapping it dims the panel to dark (160 ms), redraws everything in
+  the other theme, and brings the panel back (280 ms). Stored; kept through
+  sleep. Asked for anywhere else (console), it applies at the next wake.
+- Tiles are lighter than the background in both themes (raised).
+- The Setup QR code is always dark modules on a light square: the `text`
+  square on black, a white tile with a hairline border on paper.
+- Fades that go to black in the dark theme (cross-fades, the done screen
+  emptying, the screen behind the system center dimming) go to paper.
+- Light lights most of the AMOLED's pixels, so it uses noticeably more
+  battery than dark.
 
 ## Phone setup page (added during the firmware build)
 
@@ -106,28 +145,8 @@ draws in (1.4 s), the crema curve follows (from 0.8 s), "PULL" rises at 1 s,
 the form rises in after it. Wi-Fi and Server sit in cards styled like the
 system center tiles (18 px radius). The one main action is a filled pill in
 the `text` colour; secondary actions are hairline pills like "Stop hotspot".
-
-It follows the phone's light or dark setting. Dark uses the palette above
-(cards `#141413`, card border `#2A2927`, list dividers `#1A1918`). Light
-keeps every role and swaps the values for warm paper:
-
-| Token | Dark | Light | Light contrast on background |
-|---|---|---|---|
-| background | `#000000` | `#F4F1EA` | |
-| card | `#141413` | `#FFFDF8` | |
-| card border | `#2A2927` | `#E3DDD2` | |
-| divider | `#1A1918` | `#ECE7DE` | |
-| hairline | `#2E2D2B` | `#D9D3C8` | |
-| text | `#F2EEE7` | `#1C1A17` | 15.4 : 1 |
-| muted | `#8C877F` | `#6B665E` | 5.0 : 1 |
-| dim | `#5F5C57` | `#8F897F` | 3.1 : 1 (notes only, as in dark) |
-| crema | `#C9A97A` | `#9C7440` | 3.7 : 1 (logo curve, focus ring, dots) |
-| green | `#A9C9A4` | `#4C7547` | 4.7 : 1 |
-| amber | `#E3A65B` | `#A85F16` | 4.3 : 1 |
-
-Light colours are darker versions of the dark ones, so crema, green and
-amber keep their meaning. Input fields use the background colour, sunk into
-the card, in both modes. The hub screen itself stays dark (see "Colors").
+It follows the phone's light or dark setting with the palette above. Input
+fields use the background colour, sunk into the card, in both themes.
 
 ## Behaviour rules
 

@@ -28,7 +28,7 @@ use esp_idf_svc::sys;
 use log::{info, warn};
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
 use pull_core::reed::{ShotKind, ValveEvent};
-use pull_core::ui::{UiCommand, UiEvent};
+use pull_core::ui::{Theme, UiCommand, UiEvent};
 
 use board::Board;
 use net::{NetCmd, NetEvent, Shared};
@@ -197,6 +197,8 @@ impl App {
         }
         let bright = self.settings.get_u32(settings::BRIGHTNESS).map_or(pull_core::ui::BRIGHTNESS_DEFAULT, |v| v.min(100) as u8);
         self.input(Input::Brightness(bright));
+        let theme = if self.settings.get_u32(settings::THEME) == Some(1) { Theme::Light } else { Theme::Dark };
+        self.input(Input::Theme(theme));
         self.poll_pmu();
         self.update_queue_count();
         self.input(Input::Status(self.status.clone()));
@@ -225,6 +227,7 @@ impl App {
             }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
             Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
+            Action::StoreTheme(t) => self.settings.set_u32(settings::THEME, u32::from(t == Theme::Light)),
             Action::StartHotspot => {
                 let _ = self.net.send(NetCmd::StartHotspot);
             }
@@ -443,6 +446,11 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["theme", t] => match *t {
+                "light" => self.input(Input::Theme(Theme::Light)),
+                "dark" => self.input(Input::Theme(Theme::Dark)),
+                _ => println!("theme <dark|light> (not stored)"),
+            },
             ["ota"] => {
                 let pending = ota::pending_verify();
                 println!("running {} (pending verify: {pending}), update ready: {:?}", ota::version(), self.status.update_ready);

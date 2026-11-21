@@ -465,4 +465,17 @@ mod system_center {
         assert_eq!(s.actions(), vec![Action::StoreBrightness(60)]);
         assert!(s.ui().is_empty(), "the slider already shows it");
     }
+
+    #[test]
+    fn theme_is_shown_at_boot_and_stored_when_switched() {
+        use pull_core::ui::Theme;
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Theme(Theme::Light));
+        assert_eq!(s.ui(), vec![UiCommand::Theme(Theme::Light)]);
+        s.clear();
+        s.send(Input::Ui(UiEvent::ThemeSet(Theme::Dark)));
+        assert_eq!(s.actions(), vec![Action::StoreTheme(Theme::Dark)]);
+        assert!(s.ui().is_empty(), "the view switched already");
+    }
 }

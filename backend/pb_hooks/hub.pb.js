@@ -43,6 +43,7 @@ routerAdd("POST", "/hub/shots", (e) => {
   const startedAt = lib.intField(b, "started_at", { optional: true });
   if (startedAt !== null) rec.set("started_at", lib.isoOf(startedAt));
   const beanKnown = lib.setBean(rec, b.bean_id);
+  lib.applyBeanDefaults(rec);
   $app.save(rec);
   return e.json(201, { id: b.id, created: true, bean_missing: !beanKnown });
 });
@@ -61,7 +62,10 @@ routerAdd("PATCH", "/hub/shots/{id}", (e) => {
   if (rec.getString("hub") !== hub.id) throw new NotFoundError("Unknown shot.");
   const b = e.requestInfo().body || {};
   let beanKnown = true;
-  if ("bean_id" in b) beanKnown = lib.setBean(rec, b.bean_id);
+  if ("bean_id" in b) {
+    beanKnown = lib.setBean(rec, b.bean_id);
+    lib.applyBeanDefaults(rec);
+  }
   if ("yield_dg" in b) rec.set("yield_dg", lib.intField(b, "yield_dg"));
   $app.save(rec);
   return e.json(200, { id, bean_missing: !beanKnown });

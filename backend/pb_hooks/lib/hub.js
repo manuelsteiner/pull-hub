@@ -89,6 +89,27 @@ function setBean(rec, beanId) {
   return true;
 }
 
+/**
+ * Defaults for what the hub cannot measure: the bean's dose, and the grind of
+ * the last shot with this bean (the setting carries over until changed).
+ * Applied when the shot arrives and when the hub corrects its bean.
+ */
+function applyBeanDefaults(rec) {
+  const beanId = rec.getString("bean");
+  if (!beanId) return;
+  const bean = $app.findRecordById("beans", beanId);
+  rec.set("dose_g", bean.getFloat("dose_g"));
+  const prev = $app.findRecordsByFilter(
+    "shots",
+    "bean = {:bean} && grind != '' && id != {:id}",
+    "-started_at,-created",
+    1,
+    0,
+    { bean: beanId, id: rec.id },
+  );
+  rec.set("grind", prev.length ? prev[0].getString("grind") : "");
+}
+
 function intField(b, name, { optional = false } = {}) {
   const v = b[name];
   if (v === null || v === undefined) {
@@ -99,4 +120,4 @@ function intField(b, name, { optional = false } = {}) {
   return v;
 }
 
-module.exports = { ID_RE, authHub, state, latestFirmware, setBean, intField, isoOf };
+module.exports = { ID_RE, authHub, state, latestFirmware, setBean, applyBeanDefaults, intField, isoOf };

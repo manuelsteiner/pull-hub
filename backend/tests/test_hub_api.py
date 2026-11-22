@@ -221,6 +221,30 @@ class Shots(unittest.TestCase):
         S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"bean_id": None})
         self.assertEqual(S.su_get("shots", s["id"])["bean"], "")
 
+    def test_dose_from_the_bean_grind_from_the_last_shot(self):
+        roaster = S.su_create("roasters", {"name": f"Roaster {shot_id()}", "url": "https://example.com"})
+        bean = S.su_create("beans", {"name": "Forever", "origin": "Peru & Guatemala, blend", "target_g": 36,
+                                     "dose_g": 18.5, "roaster": roaster["id"], "bag_g": 500})
+        first = shot(bean_id=bean["id"], started_at=1790000000)
+        S.req("POST", "/hub/shots", self.tok, first)
+        rec = S.su_get("shots", first["id"])
+        self.assertEqual((rec["dose_g"], rec["grind"], rec["rating"]), (18.5, "", 0))
+        # Set in the web UI after the first shot; the next shot carries it over.
+        S.su_update("shots", first["id"], {"grind": "2.5", "rating": 4, "note": "a bit sour"})
+        second = shot(bean_id=bean["id"], started_at=1790003600)
+        S.req("POST", "/hub/shots", self.tok, second)
+        self.assertEqual(S.su_get("shots", second["id"])["grind"], "2.5")
+        # Another bean has its own grind history; a bean without dose gives 0.
+        late = shot()
+        S.req("POST", "/hub/shots", self.tok, late)
+        S.req("PATCH", f"/hub/shots/{late['id']}", self.tok, {"bean_id": self.bean["id"]})
+        rec = S.su_get("shots", late["id"])
+        self.assertEqual((rec["dose_g"], rec["grind"]), (0, ""))
+        # Correcting the bean takes that bean's defaults.
+        S.req("PATCH", f"/hub/shots/{late['id']}", self.tok, {"bean_id": bean["id"]})
+        rec = S.su_get("shots", late["id"])
+        self.assertEqual((rec["dose_g"], rec["grind"]), (18.5, "2.5"))
+
     def test_patch_is_limited_to_own_shots(self):
         s = shot()
         S.req("POST", "/hub/shots", self.tok, s)

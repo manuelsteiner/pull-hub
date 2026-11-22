@@ -30,9 +30,20 @@ incus exec pull-pb -- sudo -u pb pocketbase bean-add "Forever" "Peru & Guatemala
     --dir /srv/pull/pb_data --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
 ```
 
-Beans carry `name`, `origin` (the hub's second line), `target_g` (grams out),
-`dose_g` (grams in), `roast_date` and `archived`. The hub only receives name,
-origin and target so far.
+## Data
+
+| Collection | Fields |
+|---|---|
+| `roasters` | `name` (unique), `url`, `note` |
+| `beans` | `name`, `origin` (the hub's second line), `roaster`, `target_g` (grams out), `dose_g` (grams in), `roast_date`, `bag_g`, `url`, `note`, `archived` |
+| `shots` | from the hub: `hub`, `bean`, `started_at`, `duration_ds`, `yield_dg`, `target_g`, `stopped_by`; filled in later: `dose_g`, `grind`, `rating` (0 = not rated, up to 5), `note` |
+| `hubs`, `firmware` | see `docs/hub-api.md` |
+
+The hub only receives a bean's name, origin and target. When a shot arrives
+(or the hub corrects its bean), the server copies the bean's `dose_g` and the
+`grind` of the last shot with that bean, so a grind setting carries over until
+it is changed. Field names follow Beanconqueror where they overlap, for a later
+import or export.
 
 ## Tests
 

@@ -51,6 +51,9 @@ this hub or `null`. `version` changes whenever this content changes.
 An unknown `bean_id` (deleted bag) is stored without bean and reported as
 `"bean_missing": true` instead of failing, so it never blocks the queue.
 
+The server fills in `dose_g` from the bean and `grind` from the last shot
+with that bean (again when a PATCH changes the bean). The hub never sends them.
+
 ## PATCH /hub/shots/{id}
 
 `{"bean_id": "…" | null}` and/or `{"yield_dg": 362}`. 200, 400 or 404 (not

@@ -173,7 +173,11 @@ Agreed 2026-11-22, to build after the board's frame rate is measured.
 - Image: a cutout of the bag (transparent background), made by the server from
   the bean's cover when its background is plain, or uploaded by hand. Beans
   without one show the target straight away. Same image in both themes.
-- A paddle pull at any point goes straight to the shot, as now.
+- The same morph plays whenever the ready screen appears (after the wake
+  animation, after the system center or a finished shot) and when the phone
+  picks another bean, so the bag shows even when the bean has not changed.
+- A paddle pull at any point goes straight to the shot, as now. Waking on the
+  reed switch skips the ready screen and therefore the bag.
 
 ## Behaviour rules
 

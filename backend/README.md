@@ -23,6 +23,17 @@ incus exec pull-pb -- sudo -u pb pocketbase hub-add kitchen 3600 --dir /srv/pull
 The second command prints the hub token once; it goes into the firmware's
 git-ignored `secrets.rs` (milestone 7). Admin UI: `http://<pull-pb IP>:8090/_/`.
 
+Beans can also be added from the shell (dose in grams in, roast date optional):
+
+```sh
+incus exec pull-pb -- sudo -u pb pocketbase bean-add "Forever" "Peru & Guatemala, blend" 36 18 2026-11-16 \
+    --dir /srv/pull/pb_data --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
+```
+
+Beans carry `name`, `origin` (the hub's second line), `target_g` (grams out),
+`dose_g` (grams in), `roast_date` and `archived`. The hub only receives name,
+origin and target so far.
+
 ## Tests
 
 ```sh

@@ -15,3 +15,23 @@ $app.rootCmd.addCommand(new Command({
     cmd.println(`hub ${rec.id} "${args[0]}" token: ${token}`);
   },
 }));
+
+// `pocketbase bean-add <name> <origin> <target_g> [dose_g] [roast_date YYYY-MM-DD]`: add a bean.
+$app.rootCmd.addCommand(new Command({
+  use: "bean-add",
+  short: "Add a bean (name, origin line, target grams out, dose grams in, roast date)",
+  run: (cmd, args) => {
+    if (args.length < 3) throw new Error("usage: bean-add <name> <origin> <target_g> [dose_g] [roast_date YYYY-MM-DD]");
+    const rec = new Record($app.findCollectionByNameOrId("beans"));
+    rec.set("name", args[0]);
+    rec.set("origin", args[1]);
+    rec.set("target_g", parseInt(args[2], 10));
+    if (args[3]) rec.set("dose_g", parseFloat(args[3]));
+    if (args[4]) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(args[4])) throw new Error("roast_date must be YYYY-MM-DD");
+      rec.set("roast_date", `${args[4]} 00:00:00.000Z`);
+    }
+    $app.save(rec);
+    cmd.println(`bean ${rec.id} "${args[0]}"`);
+  },
+}));

@@ -54,6 +54,8 @@ function state(hubId) {
       target_g: b.getInt("target_g"),
       added_at: unix(b, "created"),
       last_pulled_at: pulled[b.id] ?? null,
+      // The file name changes with every upload, so the path doubles as its version.
+      image: b.getString("hub_image") ? `/hub/beans/${b.id}/image?v=${encodeURIComponent(b.getString("hub_image"))}` : null,
     })),
     pick: pickBean ? { bean_id: pickBean, at: unix(hub, "pick_at") } : null,
     firmware: latestFirmwareVersion(),
@@ -61,6 +63,9 @@ function state(hubId) {
   body.version = $security.sha256(JSON.stringify(body)).slice(0, 16);
   return body;
 }
+
+/** Size of the bag image the hub gets (fits the ready screen's target slot). */
+const HUB_IMAGE_THUMB = "132x112f";
 
 function latestFirmware() {
   const list = $app.findRecordsByFilter("firmware", "", "-created", 1, 0);
@@ -121,4 +126,4 @@ function intField(b, name, { optional = false } = {}) {
   return v;
 }
 
-module.exports = { ID_RE, authHub, state, latestFirmware, setBean, applyBeanDefaults, intField, isoOf };
+module.exports = { HUB_IMAGE_THUMB, ID_RE, authHub, state, latestFirmware, setBean, applyBeanDefaults, intField, isoOf };

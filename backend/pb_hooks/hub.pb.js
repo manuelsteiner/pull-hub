@@ -143,3 +143,26 @@ routerAdd("GET", "/hub/firmware/{id}/download", (e) => {
     fsys.close();
   }
 });
+
+// A bean's bag image, fitted into the ready screen's slot (PNG or WebP as uploaded).
+routerAdd("GET", "/hub/beans/{id}/image", (e) => {
+  const lib = require(`${__hooks}/lib/hub.js`);
+  lib.authHub(e);
+  let bean;
+  try {
+    bean = $app.findRecordById("beans", e.request.pathValue("id"));
+  } catch (_) {
+    throw new NotFoundError("Unknown bean.");
+  }
+  const name = bean.getString("hub_image");
+  if (!name) throw new NotFoundError("No image.");
+  const dir = bean.baseFilesPath();
+  const thumb = `${dir}/thumbs_${name}/${lib.HUB_IMAGE_THUMB}_${name}`;
+  const fsys = $app.newFilesystem();
+  try {
+    if (!fsys.exists(thumb)) fsys.createThumb(`${dir}/${name}`, thumb, lib.HUB_IMAGE_THUMB);
+    fsys.serve(e.response, e.request, thumb, name);
+  } finally {
+    fsys.close();
+  }
+});

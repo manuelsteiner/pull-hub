@@ -1,11 +1,14 @@
 //! Ready screen with the bean carousel (prototype `#s-ready`, `mk()`/`go()`).
 
+use std::sync::Arc;
+
+use pull_core::bag::{BagImage, MAX_H, MAX_W};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems};
 
 use super::common::{breathe, drag_offset, BottomLine, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
 use super::status::StatusRow;
 use crate::fonts::Fonts;
-use crate::lvx::{Node, Text};
+use crate::lvx::{Node, Text, VCanvas};
 use crate::motion::{Ease, Tween};
 use crate::theme::{color, px, pxf, H, W};
 
@@ -13,6 +16,13 @@ use crate::theme::{color, px, pxf, H, W};
 const PARALLAX: f32 = 0.55;
 const COUNT_MS: u32 = 320;
 const DOT_MS: u32 = 300;
+/// The bag shows this long after the ready screen appears or the last swipe,
+/// then turns into the grams (design spec, "the bag while choosing").
+const BAG_HOLD_MS: u32 = 800;
+const BAG_MORPH_MS: u32 = 400;
+/// The bag ends a little smaller as it fades; the grams start a little smaller.
+const BAG_END_SCALE: f32 = 0.86;
+const GRAMS_START_SCALE: f32 = 0.9;
 
 struct Dot {
     node: Node,
@@ -56,6 +66,14 @@ pub struct ReadyScreen {
     spring: Option<Spring>,
     /// Where the content was left by the last drag (start of the next slide).
     rest: (f32, f32),
+    /// The current bean's bag in the target's slot, and when it starts
+    /// turning into the grams.
+    bag: VCanvas,
+    bag_img: Option<Arc<BagImage>>,
+    bag_until: u32,
+    /// Last drawn bag scale and grams (opacity, scale), to skip redundant redraws.
+    bag_scale: Option<f32>,
+    grams_look: Option<(f32, f32)>,
 }
 
 /// Prototype normal line height for a font (display px -> prototype px).
@@ -83,6 +101,10 @@ impl ReadyScreen {
         let dots_top = weight_top + 56.0 + 16.0;
 
         let weight = NumberUnit::new(&mut root, fonts.big, px(56.0), fonts.unit, "g", W / 2, px(weight_top));
+        // The bag's box is centred on the weight row.
+        let bag_y = px(weight_top + 28.0) - MAX_H as i32 / 2;
+        let mut bag = VCanvas::new(&mut root, (W - MAX_W as i32) / 2, bag_y, MAX_W, MAX_H);
+        bag.node().set_hidden(true);
         let hint = BottomLine::new(&mut root, fonts.body);
         let status = StatusRow::new(&mut root, fonts);
         ReadyScreen {
@@ -110,6 +132,11 @@ impl ReadyScreen {
             drag: None,
             spring: None,
             rest: (0.0, 1.0),
+            bag,
+            bag_img: None,
+            bag_until: 0,
+            bag_scale: None,
+            grams_look: None,
         }
     }
 
@@ -120,6 +147,7 @@ impl ReadyScreen {
         self.spring = None;
         self.rest = (0.0, 1.0);
         self.grams = Tween::hold(bean.target_g as f32);
+        self.set_bag(now, bean.bag.clone());
         self.fill(&bean);
         self.bean = Some(bean);
         self.set_dots(now, pos, false);
@@ -127,6 +155,31 @@ impl ReadyScreen {
         self.set_problems(now, problems);
         self.hint_since = now;
         self.place(0.0, 1.0);
+    }
+
+    /// Show `img` in the target's slot from `at`; `None` shows the grams.
+    fn set_bag(&mut self, at: u32, img: Option<Arc<BagImage>>) {
+        self.bag_img = img;
+        self.bag_until = at + BAG_HOLD_MS;
+        self.bag_scale = None;
+    }
+
+    /// Progress of the bag turning into the grams (0 = bag, 1 = grams).
+    fn bag_progress(&self, now: u32) -> f32 {
+        if self.bag_img.is_none() {
+            return 1.0;
+        }
+        Ease::Ease.apply((now.saturating_sub(self.bag_until) as f32 / BAG_MORPH_MS as f32).min(1.0))
+    }
+
+    /// A tap on the slot while the bag shows: turn it into the grams now.
+    /// Returns whether the tap was used for that.
+    pub fn skip_bag(&mut self, now: u32) -> bool {
+        if self.bag_img.is_some() && now < self.bag_until {
+            self.bag_until = now;
+            return true;
+        }
+        false
     }
 
     pub fn set_problems(&mut self, now: u32, p: Problems) {
@@ -261,14 +314,65 @@ impl ReadyScreen {
     }
 
     pub fn update(&mut self, now: u32) {
+        let (dx, o) = self.update_slide(now);
+        self.update_bag(now, dx, o);
+        self.status.update(now);
+        self.weight.set(&format!("{}", self.grams.at(now).round() as i32));
+        self.layout_dots(now);
+        self.hint.set_opa(breathe(2600, self.hint_since, now));
+        let _ = &self.grab;
+    }
+
+    /// The bag in the slot: it slides with the name, waits while the finger is
+    /// on the carousel, then shrinks and fades while the grams grow into place.
+    fn update_bag(&mut self, now: u32, dx: f32, o: f32) {
+        if self.bag_img.is_some() && (self.drag.is_some() || self.spring.is_some()) && now < self.bag_until {
+            self.bag_until = now + BAG_HOLD_MS;
+        }
+        let p = self.bag_progress(now);
+        // Sliding to a bean with a bag: the old grams leave with the texts.
+        let leaving = self.trans.as_ref().and_then(|t| t.pending.as_ref()).is_some_and(|(b, _)| b.bag.is_some());
+        let grams = (p * if leaving { o } else { 1.0 }, GRAMS_START_SCALE + (1.0 - GRAMS_START_SCALE) * p);
+        if self.grams_look != Some(grams) {
+            self.grams_look = Some(grams);
+            self.weight.node().set_opa(grams.0);
+            self.weight.transform(0.0, grams.1);
+        }
+        match &self.bag_img {
+            Some(img) if p < 1.0 => {
+                let s = 1.0 - (1.0 - BAG_END_SCALE) * p;
+                if self.bag_scale != Some(s) {
+                    self.bag_scale = Some(s);
+                    let img = img.clone();
+                    self.bag.image(img.w as usize, img.h as usize, &img.bgra, s, 1.0);
+                    self.bag.commit();
+                }
+                let n = self.bag.node();
+                n.set_hidden(false);
+                n.set_translate(pxf(dx), 0.0);
+                n.set_opa(o * (1.0 - p));
+            }
+            _ => self.bag.node().set_hidden(true),
+        }
+    }
+
+    /// Carousel slide, drag or spring: places the texts and returns the
+    /// offset and opacity it used (prototype px, 0..1).
+    fn update_slide(&mut self, now: u32) -> (f32, f32) {
         if let Some(tr) = &mut self.trans {
             let (dx, o, swapped, finished) = tr.slide.at(now);
             if swapped {
                 if let Some((bean, pos)) = tr.pending.take() {
                     let at = tr.slide.start + SLIDE_OUT_MS;
                     self.fill(&bean);
-                    let from = self.grams.at(at);
-                    self.grams = Tween::new(at, COUNT_MS, from, bean.target_g as f32, Ease::OutCubic);
+                    if bean.bag.is_some() {
+                        // The bag covers the change; the grams appear already set.
+                        self.grams = Tween::hold(bean.target_g as f32);
+                    } else {
+                        let from = self.grams.at(at);
+                        self.grams = Tween::new(at, COUNT_MS, from, bean.target_g as f32, Ease::OutCubic);
+                    }
+                    self.set_bag(at, bean.bag.clone());
                     self.bean = Some(bean);
                     self.set_dots(at, pos, true);
                 }
@@ -278,10 +382,12 @@ impl ReadyScreen {
                 self.trans = None;
                 self.rest = (0.0, 1.0);
             }
+            (dx, o)
         } else if let Some(dx) = self.drag {
             let (d, o) = drag_offset(dx, self.at_end(dx));
             self.rest = (d, o);
             self.place(d, o);
+            (d, o)
         } else if let Some(sp) = self.spring {
             let (d, o, done) = sp.at(now);
             self.place(d, o);
@@ -289,13 +395,10 @@ impl ReadyScreen {
                 self.spring = None;
                 self.rest = (0.0, 1.0);
             }
+            (d, o)
         } else {
             self.place(self.rest.0, self.rest.1);
+            self.rest
         }
-        self.status.update(now);
-        self.weight.set(&format!("{}", self.grams.at(now).round() as i32));
-        self.layout_dots(now);
-        self.hint.set_opa(breathe(2600, self.hint_since, now));
-        let _ = &self.grab;
     }
 }

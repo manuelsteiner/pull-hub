@@ -328,7 +328,7 @@ impl Ui {
                 self.touch_mode = None;
             }
             Touch::Tap { x, y } => {
-                if !self.system.is_open() && self.current == Screen::Ready && self.ready.target_hit(x, y) {
+                if !self.system.is_open() && self.current == Screen::Ready && self.ready.target_hit(x, y) && !self.ready.skip_bag(now) {
                     self.events.push(UiEvent::TargetTapped);
                 }
                 if self.system.is_open() {

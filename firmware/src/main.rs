@@ -3,6 +3,7 @@
 //! BLE, net (Wi-Fi, API, hotspot, OTA), SSE, console; this main loop owns the
 //! hub and turns its actions into hardware, network and UI calls.
 
+mod bags;
 mod ble;
 mod board;
 mod console;
@@ -205,6 +206,13 @@ impl App {
         }
         let mode = self.settings.get_u32(settings::THEME).map_or(ThemeMode::Dark, ThemeMode::from_u32);
         self.input(Input::ThemeMode(mode));
+        // Beans and bags from the last state, until the server answers.
+        for (bean_id, image) in bags::load() {
+            self.input(Input::BagImage { bean_id, image: Some(image) });
+        }
+        if let Some(st) = bags::load_state() {
+            self.input(Input::Beans { beans: st.beans(), pick: st.pick() });
+        }
         self.poll_pmu();
         self.update_queue_count();
         self.input(Input::Status(self.status.clone()));

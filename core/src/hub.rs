@@ -14,6 +14,10 @@
 //! - After a shot, the pulled bean becomes the new default unless the phone
 //!   picked another.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
@@ -148,6 +152,9 @@ pub enum Input {
     /// Backend reachable.
     Server(bool),
     Beans { beans: Vec<Bean>, pick: Option<PhonePick> },
+    /// A bean's bag image arrived (from the cache at boot or the server);
+    /// `None` when it was removed.
+    BagImage { bean_id: String, image: Option<Arc<BagImage>> },
     /// Measured latch time loaded from NVS at boot.
     LatchMs(u32),
     Battery(u8),
@@ -239,6 +246,8 @@ pub struct Hub {
     links: Links,
     beans: Vec<Bean>,
     pick: Option<PhonePick>,
+    /// Bag images by bean id.
+    bags: BTreeMap<String, Arc<BagImage>>,
     carousel: Option<Carousel>,
     /// Selected carousel index.
     index: usize,
@@ -280,6 +289,7 @@ impl Hub {
             links: Links::default(),
             beans: Vec::new(),
             pick: None,
+            bags: BTreeMap::new(),
             carousel: None,
             index: 0,
             latch_ms,
@@ -353,6 +363,14 @@ impl Hub {
                 self.beans = beans;
                 self.pick = pick;
                 self.rebuild(now, &mut out);
+            }
+            Input::BagImage { bean_id, image } => {
+                let before = self.card();
+                match image {
+                    Some(i) => self.bags.insert(bean_id, i),
+                    None => self.bags.remove(&bean_id),
+                };
+                self.rebuild_since(before, now, &mut out);
             }
             Input::LatchMs(ms) => self.latch_ms = ms,
             Input::Brightness(p) => out.push(Action::Ui(UiCommand::Brightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100)))),
@@ -777,11 +795,16 @@ impl Hub {
 
     /// New beans from the server: keep the selection when it still exists.
     fn rebuild(&mut self, now: Ms, out: &mut Vec<Action>) {
+        let before = self.card();
+        self.rebuild_since(before, now, out);
+    }
+
+    /// Rebuild the carousel and show the card again if it differs from `before`.
+    fn rebuild_since(&mut self, before: (BeanCard, CarouselPos), now: Ms, out: &mut Vec<Action>) {
         if self.state != State::Ready {
             return;
         }
         let selected = self.selected().map(|b| b.id.clone());
-        let before = self.card();
         self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
         self.index = match (&self.carousel, selected) {
             (Some(c), Some(id)) => c.index_of(&id).unwrap_or(c.anchor),
@@ -824,10 +847,18 @@ impl Hub {
         match &self.carousel {
             Some(c) => {
                 let (today, tz) = self.today();
-                (c.card(self.index, today, tz), c.pos(self.index))
+                let mut card = c.card(self.index, today, tz);
+                card.bag = c.beans.get(self.index).and_then(|b| self.bags.get(&b.id)).cloned();
+                (card, c.pos(self.index))
             }
             None => (
-                BeanCard { tag: String::new(), name: "No beans yet".into(), origin: "Add a bag on your phone".into(), target_g: self.cfg.default_target_g },
+                BeanCard {
+                    tag: String::new(),
+                    name: "No beans yet".into(),
+                    origin: "Add a bag on your phone".into(),
+                    target_g: self.cfg.default_target_g,
+                    bag: None,
+                },
                 CarouselPos { index: 0, count: 1, anchor: 0 },
             ),
         }

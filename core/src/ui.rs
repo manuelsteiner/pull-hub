@@ -18,6 +18,8 @@ pub struct BeanCard {
     pub origin: String,
     /// Target yield in whole grams.
     pub target_g: u16,
+    /// The bag, shown in the target's slot before the grams.
+    pub bag: Option<std::sync::Arc<crate::bag::BagImage>>,
 }
 
 /// Position in the bean carousel, for the page dots.

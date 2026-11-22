@@ -90,6 +90,12 @@ If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
 
 ## 7. Network and setup (milestone 7)
 
+0. Bags: log `bag for <id>: WxH` for each bean with a `hub_image`. Wake: the
+   bag shows, then turns into the grams; swipe: smooth while the bag slides
+   and fades (note the frame rate in the log). Deep sleep with Wi-Fi off
+   (stop the router or PocketBase): after the wake the beans and bags are
+   there at once (from `/q/state.json` and `/q/bags/`), not "No beans yet".
+
 1. Log `Wi-Fi: connected`, then the beans from PocketBase on the ready screen.
 2. Change a bean in the admin UI: the hub updates within a second or two (SSE).
 3. Stop PocketBase (`incus stop pull-pb`): amber cloud icon; pull a shot:

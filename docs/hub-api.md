@@ -16,7 +16,8 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
   "tz_offset_s": 3600,
   "beans": [
     {"id": "…", "name": "Gatomboya", "origin": "Kenya, washed", "target_g": 36,
-     "added_at": 1795100000, "last_pulled_at": 1795150000}
+     "added_at": 1795100000, "last_pulled_at": 1795150000,
+     "image": "/hub/beans/…/image?v=gatomboya_cut_x1.png"}
   ],
   "pick": {"bean_id": "…", "at": 1795158000},
   "firmware": "0.2.0"
@@ -28,6 +29,17 @@ that bean on any hub (`null` if never pulled). `pick` is the phone's pick for
 this hub or `null`. `version` changes whenever this content changes.
 `server_time` doubles as the hub's clock until SNTP runs. Maps to
 `core::hub::Input::{Beans, WallClock}`.
+
+`image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
+`v` parameter is the file name, which changes with every upload, so the hub
+fetches an image only when the path is new.
+
+## GET /hub/beans/{id}/image
+
+The bag cutout fitted into 132 x 112 px (PocketBase thumb `132x112f`), PNG or
+WebP as uploaded; 404 when the bean has none. The hub decodes it with
+`core::bag::decode_png` (PNG only), caches it on LittleFS and passes it on as
+`Input::BagImage`.
 
 ## POST /hub/shots
 

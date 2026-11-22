@@ -6,6 +6,8 @@
 //!   `GET /hub/events`) and every 5 minutes: beans, phone pick, time zone.
 //! - The offline queue is uploaded in order; responses map to ack, reject,
 //!   retry or "token wrong" as in docs/hub-api.md.
+//! - The state and the beans' bag images are kept on LittleFS for the next
+//!   boot (see `bags`).
 //! - OTA: when idle, `GET /hub/firmware`; a newer image is downloaded and
 //!   verified in the background (see `ota`).
 //! - Setup: access point "PULL-setup" (WPA2, random password shown as QR),
@@ -34,6 +36,7 @@ use pull_core::api::{self, HubState, Outcome};
 use pull_core::hub::{HotspotEvent, Input};
 use pull_core::setup;
 
+use crate::bags;
 use crate::ota;
 use crate::reed::now_ms;
 use crate::settings::Settings;
@@ -132,6 +135,20 @@ fn http_cfg(timeout: Duration) -> HttpCfg<'static> {
 
 /// One request; returns the status and the (small) body.
 fn call(creds: &Creds, method: Method, path: &str, body: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+    call_limit(creds, method, path, body, 64 * 1024)
+}
+
+/// GET a bag image (`/hub/beans/{id}/image?v=…`): the body of a 200, else an error.
+fn fetch_image(creds: &Creds, path: &str) -> Result<Vec<u8>, String> {
+    match call_limit(creds, Method::Get, path, None, pull_core::bag::MAX_PNG_BYTES)? {
+        (200, b) if b.len() <= pull_core::bag::MAX_PNG_BYTES => Ok(b),
+        (200, _) => Err("image too big".into()),
+        (s, _) => Err(format!("HTTP {s}")),
+    }
+}
+
+/// One request; reads at most a little over `max` bytes of the response.
+fn call_limit(creds: &Creds, method: Method, path: &str, body: Option<&str>, max: usize) -> Result<(u16, Vec<u8>), String> {
     let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(15))).map_err(|e| e.to_string())?;
     let mut client = Client::wrap(conn);
     let url = format!("{}{}", creds.server, path);
@@ -153,7 +170,7 @@ fn call(creds: &Creds, method: Method, path: &str, body: Option<&str>) -> Result
     let mut buf = [0u8; 512];
     loop {
         let n = resp.read(&mut buf).map_err(|e| format!("{e:?}"))?;
-        if n == 0 || out.len() > 64 * 1024 {
+        if n == 0 || out.len() > max {
             break;
         }
         out.extend_from_slice(&buf[..n]);
@@ -172,6 +189,8 @@ struct Net {
     refresh: Arc<AtomicBool>,
     sse_started: bool,
     next_state: u64,
+    /// Version of the state saved for the next boot.
+    saved_version: Option<String>,
     next_firmware: u64,
     synced_run: u32,
     unauthorized: bool,
@@ -218,6 +237,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         refresh: Arc::new(AtomicBool::new(true)),
         sse_started: false,
         next_state: 0,
+        saved_version: None,
         next_firmware: 0,
         synced_run: 0,
         unauthorized: false,
@@ -340,6 +360,11 @@ impl Net {
                     self.server_status(None);
                     self.send(NetEvent::Input(Input::WallClock { unix: st.server_time, tz_offset_s: st.tz_offset_s }));
                     self.send(NetEvent::Input(Input::Beans { beans: st.beans(), pick: st.pick() }));
+                    if self.saved_version.as_deref() != Some(st.version.as_str()) {
+                        bags::save_state(&body);
+                        self.saved_version = Some(st.version.clone());
+                    }
+                    bags::sync(&st.images(), |path| fetch_image(&self.creds, path), |i| self.send(NetEvent::Input(i)));
                     if let Some(v) = &st.firmware {
                         if api::is_newer(v, ota::version()) && self.update_ready.as_deref() != Some(v) {
                             self.next_firmware = 0; // check now

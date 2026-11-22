@@ -587,3 +587,57 @@ mod system_center {
         assert_eq!(themes, vec![UiCommand::Theme(Theme::Dark)]);
     }
 }
+
+mod bag_images {
+    use super::*;
+    use pull_core::bag::BagImage;
+    use std::sync::Arc;
+
+    fn img() -> Arc<BagImage> {
+        Arc::new(BagImage { w: 1, h: 1, bgra: vec![0, 0, 0, 255] })
+    }
+
+    #[test]
+    fn the_selected_beans_image_rides_on_its_card() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::BagImage { bean_id: "gatomboya".into(), image: Some(img()) });
+        match s.screen_ui().last() {
+            Some(UiCommand::Ready { bean, .. }) => assert_eq!(bean.bag, Some(img())),
+            other => panic!("{other:?}"),
+        }
+        // Another bean's image changes nothing on screen until it is selected.
+        s.clear();
+        s.send(Input::BagImage { bean_id: "santa".into(), image: Some(img()) });
+        assert!(s.screen_ui().is_empty());
+        s.send(Input::Ui(UiEvent::SwipeLeft));
+        match s.screen_ui().last() {
+            Some(UiCommand::ShowBean { bean, .. }) => assert_eq!((bean.name.as_str(), bean.bag.is_some()), ("Santa Bárbara", true)),
+            other => panic!("{other:?}"),
+        }
+        // Removed: the card goes back to text only.
+        s.clear();
+        s.send(Input::BagImage { bean_id: "santa".into(), image: None });
+        match s.screen_ui().last() {
+            Some(UiCommand::Ready { bean, .. }) => assert_eq!(bean.bag, None),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn images_before_the_beans_are_kept() {
+        // At boot the cache delivers images, then the cached state; order must not matter.
+        let mut s = Sim::new();
+        s.send(Input::BagImage { bean_id: "gatomboya".into(), image: Some(img()) });
+        s.send(Input::WallClock { unix: NOW_UNIX, tz_offset_s: 0 });
+        s.send(Input::Links(Links { stopper: true, scale: true, server: true }));
+        s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "gatomboya".into(), at: NOW_UNIX - 600 }) });
+        s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None });
+        s.run(2_800, false);
+        s.send(Input::Ui(UiEvent::WakeFinished));
+        match s.screen_ui().last() {
+            Some(UiCommand::Ready { bean, .. }) => assert!(bean.bag.is_some()),
+            other => panic!("{other:?}"),
+        }
+    }
+}

@@ -101,7 +101,7 @@ impl Carousel {
                 },
             }
         };
-        BeanCard { tag, name: b.name.clone(), origin: b.origin.clone(), target_g: b.target_g }
+        BeanCard { tag, name: b.name.clone(), origin: b.origin.clone(), target_g: b.target_g, bag: None }
     }
 }
 

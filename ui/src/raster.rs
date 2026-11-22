@@ -149,6 +149,51 @@ impl Raster {
     }
 }
 
+impl Raster {
+    /// Replace the contents with an image (B, G, R, A, straight alpha; `iw` x
+    /// `ih`), centred and scaled by `s` (bilinear, premultiplied so edges stay
+    /// clean), at opacity `opa`.
+    pub fn image(&mut self, iw: usize, ih: usize, bgra: &[u8], s: f32, opa: f32) {
+        self.px.fill(0);
+        if opa <= 0.0 || s <= 0.0 || iw == 0 || ih == 0 || bgra.len() < iw * ih * 4 {
+            return;
+        }
+        let (ox, oy) = ((self.w as f32 - iw as f32 * s) / 2.0, (self.h as f32 - ih as f32 * s) / 2.0);
+        let Some(b) = self.bounds(Pt::new(ox, oy), Pt::new(ox + iw as f32 * s, oy + ih as f32 * s)) else { return };
+        // Premultiplied source pixel, transparent outside.
+        let at = |x: isize, y: isize| -> [f32; 4] {
+            if x < 0 || y < 0 || x >= iw as isize || y >= ih as isize {
+                return [0.0; 4];
+            }
+            let p = &bgra[(y as usize * iw + x as usize) * 4..][..4];
+            let a = p[3] as f32 / 255.0;
+            [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, a]
+        };
+        for y in b.y0..=b.y1 {
+            let v = (y as f32 + 0.5 - oy) / s - 0.5;
+            let (vy, fy) = (v.floor() as isize, v - v.floor());
+            for x in b.x0..=b.x1 {
+                let u = (x as f32 + 0.5 - ox) / s - 0.5;
+                let (ux, fx) = (u.floor() as isize, u - u.floor());
+                let (p00, p10, p01, p11) = (at(ux, vy), at(ux + 1, vy), at(ux, vy + 1), at(ux + 1, vy + 1));
+                let mut c = [0.0f32; 4];
+                for k in 0..4 {
+                    let top = p00[k] + (p10[k] - p00[k]) * fx;
+                    let bottom = p01[k] + (p11[k] - p01[k]) * fx;
+                    c[k] = top + (bottom - top) * fy;
+                }
+                let a = c[3] * opa;
+                if a <= 0.0 {
+                    continue;
+                }
+                let i = (y * self.w + x) * 4;
+                let un = |v: f32| (v / c[3]).round().clamp(0.0, 255.0) as u8;
+                self.px[i..i + 4].copy_from_slice(&[un(c[0]), un(c[1]), un(c[2]), (a * 255.0).round() as u8]);
+            }
+        }
+    }
+}
+
 fn union(a: Option<Bounds>, b: Bounds) -> Bounds {
     match a {
         None => b,
@@ -193,6 +238,27 @@ mod tests {
         // Colour lands in the R channel of B, G, R, A.
         let i = (5 * 20 + 5) * 4;
         assert_eq!(&r.px[i..i + 4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn image_is_centred_scaled_and_faded() {
+        // 2 x 2 opaque red into 6 x 6 at scale 1: the middle 2 x 2.
+        let red: Vec<u8> = [0, 0, 255, 255].repeat(4);
+        let mut r = Raster::new(6, 6);
+        r.image(2, 2, &red, 1.0, 1.0);
+        assert_eq!(&r.px[(2 * 6 + 2) * 4..][..4], &[0, 0, 255, 255]);
+        assert_eq!(r.px[3], 0); // top-left corner stays transparent
+        assert!((alpha_sum(&r) - 4.0).abs() < 0.01);
+        // Half opacity halves the alpha, not the colour.
+        r.image(2, 2, &red, 1.0, 0.5);
+        assert_eq!(&r.px[(2 * 6 + 2) * 4..][..4], &[0, 0, 255, 128]);
+        // Scale 2 covers about four times the area (edges are soft).
+        r.image(2, 2, &red, 2.0, 1.0);
+        assert!((alpha_sum(&r) - 16.0).abs() < 3.0, "{}", alpha_sum(&r));
+        // A transparent neighbour must not darken the colour at the edge.
+        let half: Vec<u8> = [[0, 0, 255, 255], [0, 0, 0, 0]].concat().repeat(2);
+        r.image(2, 2, &half, 1.0, 1.0);
+        assert_eq!(&r.px[(2 * 6 + 2) * 4..][..3], &[0, 0, 255]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+pub mod bag;
 pub mod beans;
 pub mod board;
 pub mod hub;

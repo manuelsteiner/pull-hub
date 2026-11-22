@@ -35,7 +35,7 @@ incus exec pull-pb -- sudo -u pb pocketbase bean-add "Forever" "Peru & Guatemala
 | Collection | Fields |
 |---|---|
 | `roasters` | `name` (unique), `url`, `note` |
-| `beans` | `name`, `origin` (the hub's second line), `roaster`, `target_g` (grams out), `dose_g` (grams in), `roast_date`, `bag_g`, `url`, `note`, `images` (up to 10 JPEG/PNG/WebP, the first is the cover; thumbs `400x400`, `800x0`), `archived` |
+| `beans` | `name`, `origin` (the hub's second line), `roaster`, `target_g` (grams out), `dose_g` (grams in), `roast_date`, `bag_g`, `url`, `note`, `images` (up to 10 JPEG/PNG/WebP, the first is the cover; thumbs `400x400`, `800x0`), `hub_image` (one bag cutout with a transparent PNG background, for the hub's ready screen), `archived` |
 | `shots` | from the hub: `hub`, `bean`, `started_at`, `duration_ds`, `yield_dg`, `target_g`, `stopped_by`; filled in later: `dose_g`, `grind`, `rating` (0 = not rated, up to 5), `note` |
 | `hubs`, `firmware` | see `docs/hub-api.md` |
 

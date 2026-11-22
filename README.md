@@ -67,6 +67,10 @@ Render the UI headless (no window, no X) to PNG frames in `ui/trial-frames/`:
 cd /work && cargo run --release -p pull-ui --example trial -- all   # or wake-vector, wake-lines, shot-warm, carousel, done
 ```
 
+`PULL_THEME=light` renders the light theme into `<scenario>-light`. The `bag`
+scenario uses cutout PNGs from `ui/trial-bags/<id>.png` (git-ignored: forever,
+zarza, choco) and falls back to a plain drawn bag.
+
 The first firmware build compiles ESP-IDF (a few minutes); later builds take under a minute.
 
 Flash and monitor (release builds; `espflash.toml` adds the partition table and the ESP-IDF bootloader with rollback):

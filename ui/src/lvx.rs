@@ -292,6 +292,11 @@ impl VCanvas {
         use crate::theme::color::resolve;
         self.raster.circle(c, r, resolve(fill), resolve(stroke), width);
     }
+    /// Replace the contents with an image (B, G, R, A, straight alpha),
+    /// centred and scaled by `s`. Images are not theme-resolved.
+    pub fn image(&mut self, w: usize, h: usize, bgra: &[u8], s: f32, opa: f32) {
+        self.raster.image(w, h, bgra, s, opa);
+    }
     /// Mark the canvas dirty after drawing.
     pub fn commit(&mut self) {
         self.node.0.invalidate();

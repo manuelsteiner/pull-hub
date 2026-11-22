@@ -21,6 +21,8 @@ __pycache__/
 
 # Trial frame sequences (regenerate with the trial example)
 /ui/trial-frames/
+# Bag cutouts for the trial's `bag` scenario (shop images, not ours to publish)
+/ui/trial-bags/
 
 # PocketBase types generated next to a local data dir
 /backend/pb_data/

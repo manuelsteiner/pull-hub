@@ -6,6 +6,7 @@ The step-by-step plan with console commands and expected results is
 - [ ] Factory backup verified (before anything is flashed).
 - [ ] Board revision (V1 SH8601/FT3168 or V2 CO5300/CST820).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
+- [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).

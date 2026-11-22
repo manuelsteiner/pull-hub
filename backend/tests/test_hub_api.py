@@ -14,11 +14,13 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import time
 import unittest
 import uuid
+import zlib
 from pathlib import Path
 from urllib import request
 from urllib.error import HTTPError
@@ -97,6 +99,16 @@ class Server:
         assert status == 200, rec
         return rec
 
+    def su_upload(self, collection, rid, field, filename, data, mime):
+        """Multipart PATCH with one file (stdlib only)."""
+        boundary = uuid.uuid4().hex
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\n"
+                f"Content-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+        status, rec = self.req("PATCH", f"/api/collections/{collection}/records/{rid}", self.su, raw=body,
+                               headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}, bearer=False)
+        assert status == 200, rec
+        return rec
+
     def su_get(self, collection, rid):
         return self.req("GET", f"/api/collections/{collection}/records/{rid}", self.su, bearer=False)[1]
 
@@ -119,6 +131,20 @@ def shot_id():
         n, r = divmod(n, 36)
         out += alphabet[r]
     return out
+
+
+def png_rgba(w, h, rgba=(200, 120, 220, 255)):
+    """A solid RGBA PNG (stdlib only)."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + bytes(rgba) * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def png_size(data):
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", data[:16]
+    return struct.unpack(">II", data[16:24])
 
 
 def shot(**kw):
@@ -181,6 +207,30 @@ class State(unittest.TestCase):
         self.assertEqual(self.state("office")["version"], v1)
         S.su_update("beans", self.gatomboya["id"], {"target_g": 37})
         self.assertNotEqual(self.state("office")["version"], v1)
+
+
+class BagImages(unittest.TestCase):
+    def test_state_links_the_image_and_the_route_fits_it(self):
+        tok = S.hubs["office"]["token"]
+        bean = S.su_create("beans", {"name": "Forever", "origin": "Peru & Guatemala, blend", "target_g": 36})
+        plain = S.su_create("beans", {"name": "Plain", "origin": "", "target_g": 36})
+        S.su_upload("beans", bean["id"], "hub_image", "forever_cut.png", png_rgba(400, 600), "image/png")
+        status, st = S.req("GET", "/hub/state", tok)
+        by_id = {b["id"]: b for b in st["beans"]}
+        self.assertIsNone(by_id[plain["id"]]["image"])
+        path = by_id[bean["id"]]["image"]
+        self.assertTrue(path.startswith(f"/hub/beans/{bean['id']}/image?v=forever_cut"), path)
+        status, data = S.req("GET", path, tok)
+        self.assertEqual(status, 200)
+        w, h = png_size(data)
+        self.assertEqual((w <= 132, h), (True, 112))  # 400 x 600 fitted by height
+        self.assertEqual(S.req("GET", path)[0], 401)
+        self.assertEqual(S.req("GET", f"/hub/beans/{plain['id']}/image", tok)[0], 404)
+        # A new upload changes the path, so the hub knows to fetch it again.
+        S.su_upload("beans", bean["id"], "hub_image", "forever_cut.png", png_rgba(50, 50), "image/png")
+        st2 = S.req("GET", "/hub/state", tok)[1]
+        self.assertNotEqual({b["id"]: b for b in st2["beans"]}[bean["id"]]["image"], path)
+        self.assertNotEqual(st2["version"], st["version"])
 
 
 class Shots(unittest.TestCase):

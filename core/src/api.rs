@@ -18,6 +18,10 @@ pub struct StateBean {
     pub added_at: Option<Unix>,
     #[serde(default)]
     pub last_pulled_at: Option<Unix>,
+    /// Path of the bag image (`/hub/beans/{id}/image?v=…`); changes with every
+    /// upload, `None` without one.
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -58,6 +62,11 @@ impl HubState {
                 last_pulled_at: b.last_pulled_at,
             })
             .collect()
+    }
+
+    /// (bean id, image path) for every bean with a bag image.
+    pub fn images(&self) -> Vec<(String, String)> {
+        self.beans.iter().filter_map(|b| Some((b.id.clone(), b.image.clone()?))).collect()
     }
 
     pub fn pick(&self) -> Option<PhonePick> {
@@ -220,7 +229,9 @@ mod tests {
     #[test]
     fn parses_the_documented_state() {
         let json = br#"{"version":"9f11","server_time":1795192232,"tz_offset_s":3600,
-            "beans":[{"id":"b1","name":"Gatomboya","origin":"Kenya, washed","target_g":36,"added_at":1795100000,"last_pulled_at":null}],
+            "beans":[{"id":"b1","name":"Gatomboya","origin":"Kenya, washed","target_g":36,"added_at":1795100000,"last_pulled_at":null,
+                      "image":"/hub/beans/b1/image?v=gatomboya_cut_x1.png"},
+                     {"id":"b2","name":"Kigeyo","origin":"","target_g":38,"added_at":1795100000,"last_pulled_at":null,"image":null}],
             "pick":{"bean_id":"b1","at":1795158000},"firmware":"0.2.0"}"#;
         let s = HubState::parse(json).unwrap();
         assert_eq!(s.tz_offset_s, 3600);
@@ -228,6 +239,7 @@ mod tests {
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));
         assert_eq!(s.firmware.as_deref(), Some("0.2.0"));
+        assert_eq!(s.images(), vec![("b1".to_owned(), "/hub/beans/b1/image?v=gatomboya_cut_x1.png".to_owned())]);
     }
 
     #[test]

@@ -4,11 +4,12 @@
 //!
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
-//!              system-center, status-row, carousel-drag (these run the real hub), all
+//!              system-center, status-row, carousel-drag, bag (these run the real hub), all
 
-use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::atomic::{AtomicU32, Ordering}};
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, Ordering}, Arc}};
 
 use lv_bevy_ecs::functions::lv_timer_handler;
+use pull_core::bag::{self, BagImage};
 use pull_core::beans::{Bean, PhonePick};
 use pull_core::hub::{Action, HotspotEvent, Hub, HubConfig, Input, Links, SystemStatus, WakeCause};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand};
@@ -196,6 +197,55 @@ fn hub_beans() -> Input {
     }
 }
 
+/// Bag images for the `bag` scenario: `ui/trial-bags/<id>.png` (git-ignored;
+/// any cutout PNG), else a plain drawn bag in `rgb`.
+fn trial_bag(id: &str, rgb: [u8; 3]) -> Arc<BagImage> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("trial-bags").join(format!("{id}.png"));
+    if let Ok(img) = fs::read(&path).map_err(|e| e.to_string()).and_then(|b| bag::decode_png(&b).map_err(|e| e.to_string())) {
+        return Arc::new(img);
+    }
+    // A stand-up pouch: rounded rectangle with a lighter label band.
+    let (w, h) = (76usize, 104usize);
+    let mut bgra = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let (dx, dy) = ((x as f32 - 37.5).abs() - 30.0, (y as f32 - 51.5).abs() - 44.0);
+            let d = dx.max(0.0).hypot(dy.max(0.0)) - 8.0 + dx.max(dy).min(0.0);
+            let a = (0.5 - d).clamp(0.0, 1.0);
+            let label = (60..80).contains(&y) && (14..62).contains(&x);
+            let c = if label { [240, 236, 228] } else { rgb };
+            bgra.extend_from_slice(&[c[2], c[1], c[0], (a * 255.0) as u8]);
+        }
+    }
+    Arc::new(BagImage { w: w as u16, h: h as u16, bgra })
+}
+
+/// The SQR test beans with their bags (Forever picked on the phone).
+fn bag_beans() -> Vec<(u32, Step)> {
+    let now = 1_795_150_000i64;
+    let b = |id: &str, name: &str, origin: &str, added: i64, pulled: Option<i64>| Bean {
+        id: id.into(),
+        name: name.into(),
+        origin: origin.into(),
+        target_g: 36,
+        added_at: now - added * 86_400,
+        last_pulled_at: pulled.map(|d| now - d * 86_400),
+    };
+    let mut s: Vec<(u32, Step)> = [("forever", [206, 161, 198]), ("zarza", [222, 96, 60]), ("choco", [214, 70, 120])]
+        .into_iter()
+        .map(|(id, rgb)| (0, Step::Hub(Input::BagImage { bean_id: id.into(), image: Some(trial_bag(id, rgb)) })))
+        .collect();
+    s.push((0, Step::Hub(Input::Beans {
+        beans: vec![
+            b("zarza", "Zarza Bloom", "Colombia, Pacamara", 1, None),
+            b("forever", "Forever", "Peru & Guatemala, blend", 6, Some(1)),
+            b("choco", "Choco Berry Cake", "Colombia, fermented", 6, Some(2)),
+        ],
+        pick: Some(PhonePick { bean_id: "forever".into(), at: now - 600 }),
+    })));
+    s
+}
+
 fn hub_boot(links: Links) -> Vec<(u32, Step)> {
     // The hub owns the theme; without this it would put the default (Dark) back.
     let mode = if light() { pull_core::ui::ThemeMode::Light } else { pull_core::ui::ThemeMode::Dark };
@@ -221,7 +271,7 @@ fn hub_boot(links: Links) -> Vec<(u32, Step)> {
 const ALL_UP: Links = Links { stopper: true, scale: true, server: true };
 
 fn bean(tag: &str, name: &str, origin: &str, g: u16) -> BeanCard {
-    BeanCard { tag: tag.into(), name: name.into(), origin: origin.into(), target_g: g }
+    BeanCard { tag: tag.into(), name: name.into(), origin: origin.into(), target_g: g, bag: None }
 }
 
 /// The prototype's bean list (`const B`), anchor = Gatomboya.
@@ -339,6 +389,23 @@ fn main() {
             (6000, Step::Tap((184, 290))),
         ]);
         play_hub(&fb, &mut ui, "manual", 7_500, s);
+    }
+    if run("bag") {
+        // Wake: the bag, then the grams. Swipe twice (each bag shows, then
+        // turns into its grams), hold a drag (the bag waits), tap the slot
+        // (straight to the grams).
+        let mut s = hub_boot(ALL_UP);
+        s.extend(bag_beans());
+        s.extend([
+            (5200, Step::Drag { a: (260, 220), b: (80, 222), ms: 300 }),
+            (7200, Step::Drag { a: (100, 220), b: (290, 222), ms: 300 }),
+            (7700, Step::Drag { a: (100, 220), b: (290, 222), ms: 300 }),
+            (9800, Step::Drag { a: (200, 220), b: (150, 222), ms: 900 }),
+            (12000, Step::Drag { a: (100, 220), b: (290, 222), ms: 300 }),
+            (12500, Step::Tap((184, 290))),
+        ]);
+        s.sort_by_key(|(t, _)| *t);
+        play_hub(&fb, &mut ui, "bag", 14_000, s);
     }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);

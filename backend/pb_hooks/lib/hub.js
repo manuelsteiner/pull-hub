@@ -91,23 +91,24 @@ function setBean(rec, beanId) {
 
 /**
  * Defaults for what the hub cannot measure: the bean's dose, and the grind of
- * the last shot with this bean (the setting carries over until changed).
- * Applied when the shot arrives and when the hub corrects its bean.
+ * the last shot with this bean (the setting carries over until changed). A new
+ * bag starts from the last grind of an earlier bag of the same coffee (same
+ * name and roaster). Applied when the shot arrives and when the hub corrects
+ * its bean.
  */
 function applyBeanDefaults(rec) {
   const beanId = rec.getString("bean");
   if (!beanId) return;
   const bean = $app.findRecordById("beans", beanId);
   rec.set("dose_g", bean.getFloat("dose_g"));
-  const prev = $app.findRecordsByFilter(
-    "shots",
-    "bean = {:bean} && grind != '' && id != {:id}",
-    "-started_at,-created",
-    1,
-    0,
-    { bean: beanId, id: rec.id },
-  );
-  rec.set("grind", prev.length ? prev[0].getString("grind") : "");
+  const last = (filter, params) => {
+    const found = $app.findRecordsByFilter("shots", `${filter} && grind != '' && id != {:id}`, "-started_at,-created", 1, 0,
+      { id: rec.id, ...params });
+    return found.length ? found[0].getString("grind") : "";
+  };
+  const grind = last("bean = {:bean}", { bean: beanId })
+    || last("bean.name = {:name} && bean.roaster = {:roaster}", { name: bean.getString("name"), roaster: bean.getString("roaster") });
+  rec.set("grind", grind);
 }
 
 function intField(b, name, { optional = false } = {}) {

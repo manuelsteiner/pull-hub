@@ -245,6 +245,26 @@ class Shots(unittest.TestCase):
         rec = S.su_get("shots", late["id"])
         self.assertEqual((rec["dose_g"], rec["grind"]), (18.5, "2.5"))
 
+    def test_a_new_bag_starts_from_the_last_grind_of_the_same_coffee(self):
+        roaster = S.su_create("roasters", {"name": f"Roaster {shot_id()}"})
+        other = S.su_create("roasters", {"name": f"Roaster {shot_id()}"})
+        old_bag = S.su_create("beans", {"name": "Zarza Bloom", "origin": "Colombia", "target_g": 36, "roaster": roaster["id"]})
+        s = shot(bean_id=old_bag["id"])
+        S.req("POST", "/hub/shots", self.tok, s)
+        S.su_update("shots", s["id"], {"grind": "1.8"})
+        new_bag = S.su_create("beans", {"name": "Zarza Bloom", "origin": "Colombia", "target_g": 36, "roaster": roaster["id"]})
+        same_name = S.su_create("beans", {"name": "Zarza Bloom", "origin": "Colombia", "target_g": 36, "roaster": other["id"]})
+        first, stranger = shot(bean_id=new_bag["id"]), shot(bean_id=same_name["id"])
+        S.req("POST", "/hub/shots", self.tok, first)
+        S.req("POST", "/hub/shots", self.tok, stranger)
+        self.assertEqual(S.su_get("shots", first["id"])["grind"], "1.8")
+        self.assertEqual(S.su_get("shots", stranger["id"])["grind"], "")  # another roaster's coffee
+        # Once the new bag has its own grind, that wins.
+        S.su_update("shots", first["id"], {"grind": "2.0"})
+        nxt = shot(bean_id=new_bag["id"], started_at=1790009000)
+        S.req("POST", "/hub/shots", self.tok, nxt)
+        self.assertEqual(S.su_get("shots", nxt["id"])["grind"], "2.0")
+
     def test_patch_is_limited_to_own_shots(self):
         s = shot()
         S.req("POST", "/hub/shots", self.tok, s)

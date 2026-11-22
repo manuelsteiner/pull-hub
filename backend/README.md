@@ -42,7 +42,8 @@ incus exec pull-pb -- sudo -u pb pocketbase bean-add "Forever" "Peru & Guatemala
 The hub only receives a bean's name, origin and target. When a shot arrives
 (or the hub corrects its bean), the server copies the bean's `dose_g` and the
 `grind` of the last shot with that bean, so a grind setting carries over until
-it is changed. Field names follow Beanconqueror where they overlap, for a later
+it is changed. A new bag (a new bean record, as in Beanconqueror's "Repeat")
+starts from the last grind of an earlier bag with the same name and roaster. Field names follow Beanconqueror where they overlap, for a later
 import or export.
 
 ## Tests

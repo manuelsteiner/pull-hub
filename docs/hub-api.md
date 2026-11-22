@@ -52,7 +52,8 @@ An unknown `bean_id` (deleted bag) is stored without bean and reported as
 `"bean_missing": true` instead of failing, so it never blocks the queue.
 
 The server fills in `dose_g` from the bean and `grind` from the last shot
-with that bean (again when a PATCH changes the bean). The hub never sends them.
+with that bean, or of an earlier bag with the same name and roaster (again
+when a PATCH changes the bean). The hub never sends them.
 
 ## PATCH /hub/shots/{id}
 

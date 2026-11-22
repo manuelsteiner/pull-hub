@@ -184,6 +184,11 @@ morph on the board is still to be measured.
   picks another bean, so the bag shows even when the bean has not changed.
 - A paddle pull at any point goes straight to the shot, as now. Waking on the
   reed switch skips the ready screen and therefore the bag.
+- Idea for later, not built: count the grams during the morph, from the
+  previous bean's target to this one's (36 → 40), instead of only fading them
+  in. It would bring back the prototype's counting where the slot stands still.
+  Left out for now because most beans share the same target, so there would
+  rarely be anything to count.
 
 ## Behaviour rules
 

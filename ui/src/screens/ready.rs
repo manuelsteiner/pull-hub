@@ -13,8 +13,7 @@ use crate::motion::{Ease, Tween};
 use crate::theme::{color, px, pxf, H, W};
 
 /// Carousel timings from the prototype (slide timings in `common::Slide`).
-const PARALLAX: f32 = 0.55;
-const COUNT_MS: u32 = 320;
+/// The whole column (tag, name, origin, bag or grams) moves as one card.
 const DOT_MS: u32 = 300;
 /// The bag shows this long after the ready screen appears or the last swipe,
 /// then turns into the grams (design spec, "the bag while choosing").
@@ -71,9 +70,9 @@ pub struct ReadyScreen {
     bag: VCanvas,
     bag_img: Option<Arc<BagImage>>,
     bag_until: u32,
-    /// Last drawn bag scale and grams (opacity, scale), to skip redundant redraws.
+    /// Last drawn bag scale and grams (opacity, scale, offset), to skip redundant redraws.
     bag_scale: Option<f32>,
-    grams_look: Option<(f32, f32)>,
+    grams_look: Option<(f32, f32, f32)>,
 }
 
 /// Prototype normal line height for a font (display px -> prototype px).
@@ -298,17 +297,13 @@ impl ReadyScreen {
         None
     }
 
-    /// Place the sliding texts: `dx` in prototype px for the name (tag and
-    /// origin move at 0.55x), `opa` for all three.
+    /// Place the sliding texts: `dx` in prototype px, `opa` for all three
+    /// (the bag and the grams follow in `update_bag`).
     fn place(&mut self, dx: f32, opa: f32) {
-        for (t, top, f) in [
-            (&mut self.tag, self.tag_y, PARALLAX),
-            (&mut self.name, self.name_y, 1.0),
-            (&mut self.origin, self.origin_y, PARALLAX),
-        ] {
+        for (t, top) in [(&mut self.tag, self.tag_y), (&mut self.name, self.name_y), (&mut self.origin, self.origin_y)] {
             let x = (W - t.width()) / 2;
             t.node().set_pos(x, top);
-            t.node().set_translate(pxf(dx * f), 0.0);
+            t.node().set_translate(pxf(dx), 0.0);
             t.node().set_opa(opa);
         }
     }
@@ -323,20 +318,20 @@ impl ReadyScreen {
         let _ = &self.grab;
     }
 
-    /// The bag in the slot: it slides with the name, waits while the finger is
-    /// on the carousel, then shrinks and fades while the grams grow into place.
+    /// The bag and the grams slide with the card. The bag waits while the
+    /// finger is on the carousel, then shrinks and fades while the grams grow
+    /// into place.
     fn update_bag(&mut self, now: u32, dx: f32, o: f32) {
         if self.bag_img.is_some() && (self.drag.is_some() || self.spring.is_some()) && now < self.bag_until {
             self.bag_until = now + BAG_HOLD_MS;
         }
         let p = self.bag_progress(now);
-        // Sliding to a bean with a bag: the old grams leave with the texts.
-        let leaving = self.trans.as_ref().and_then(|t| t.pending.as_ref()).is_some_and(|(b, _)| b.bag.is_some());
-        let grams = (p * if leaving { o } else { 1.0 }, GRAMS_START_SCALE + (1.0 - GRAMS_START_SCALE) * p);
+        let grams = (p * o, GRAMS_START_SCALE + (1.0 - GRAMS_START_SCALE) * p, dx);
         if self.grams_look != Some(grams) {
             self.grams_look = Some(grams);
             self.weight.node().set_opa(grams.0);
             self.weight.transform(0.0, grams.1);
+            self.weight.node().set_translate(pxf(dx), 0.0);
         }
         match &self.bag_img {
             Some(img) if p < 1.0 => {
@@ -365,13 +360,8 @@ impl ReadyScreen {
                 if let Some((bean, pos)) = tr.pending.take() {
                     let at = tr.slide.start + SLIDE_OUT_MS;
                     self.fill(&bean);
-                    if bean.bag.is_some() {
-                        // The bag covers the change; the grams appear already set.
-                        self.grams = Tween::hold(bean.target_g as f32);
-                    } else {
-                        let from = self.grams.at(at);
-                        self.grams = Tween::new(at, COUNT_MS, from, bean.target_g as f32, Ease::OutCubic);
-                    }
+                    // The grams slide in with the card (no counting).
+                    self.grams = Tween::hold(bean.target_g as f32);
                     self.set_bag(at, bean.bag.clone());
                     self.bean = Some(bean);
                     self.set_dots(at, pos, true);

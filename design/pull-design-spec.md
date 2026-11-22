@@ -158,6 +158,23 @@ for a typed latitude, longitude) for the Auto appearance. It follows the
 phone's light or dark setting with the palette above. Input
 fields use the background colour, sunk into the card, in both themes.
 
+## Planned: the bag while choosing (not built yet)
+
+Agreed 2026-11-22, to build after the board's frame rate is measured.
+
+- While swiping the carousel, the bean's bag image takes the target weight's
+  slot. Tag, name, origin, dots and hint keep their places; only that slot
+  changes.
+- About 0.8 s after the last swipe, the bag shrinks a little and fades while
+  the target ("36 g") fades and grows into place (about 400 ms, the usual ease).
+  The settled ready screen is unchanged.
+- The bag is at most 112 px tall and fitted to the slot by width as well, so it
+  never touches the origin line, the dots or the status row.
+- Image: a cutout of the bag (transparent background), made by the server from
+  the bean's cover when its background is plain, or uploaded by hand. Beans
+  without one show the target straight away. Same image in both themes.
+- A paddle pull at any point goes straight to the shot, as now.
+
 ## Behaviour rules
 
 - The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.

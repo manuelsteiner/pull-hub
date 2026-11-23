@@ -344,19 +344,29 @@ ShotStopper changes (fork):
   the hub: a hub that sleeps or drops BLE must never leave the pump on. Every
   remote run has a hard maximum on the ShotStopper (a shot keeps
   `MAX_SHOT_DURATION_S`).
-- A paddle pull and release during a remote run stops it (if the input can see
-  the paddle while `OUT` is high, see below). Otherwise, like today after the
-  latch, the paddle cannot stop it; only the hub, the weight, max time or the
-  machine's switch can.
+- One owner per run, no exceptions: a run started by the hub is ended by the
+  hub, the weight or max time (or the machine's switch), never by the paddle;
+  a paddle run never by the hub. Consistent and easy to explain: it is either
+  the paddle or the hub.
 - Weight stopping, tare and offset learning work as for a paddle shot.
 
 Hub:
 
-- Ready screen hint: "Pull the paddle or hold to start". Hold, not tap: a tap
-  on the target already arms the manual shot, and the screen gets touched
-  while placing the cup. While held (about 0.6 s) the drop outline draws in as
-  the progress ring, then the shot starts like a warm shot without the paddle
-  swing.
+- Ready screen: the bottom hint becomes a pill button (the `.lnk` pill:
+  hairline border, muted 18 px text) with the small drop icon and "Hold to
+  start" (or "Paddle or hold to start"). Hold, not tap: a tap on the target
+  already arms the manual shot, and the screen gets touched while placing the
+  cup. Held for 0.7 s it fills, ease-out; let go early and it runs back in
+  about 0.2 s. Three fills were mocked: a crema tint sweeping left to right, the
+  drop icon drawing its outline and then its crema curve (the logo's motif),
+  and the border tracing around in crema (`design/mockups/hold-to-start.html`,
+  interactive). When full, the label turns `text`
+  and the screen cross-fades to the shot, like a warm shot without the paddle
+  swing. The pill does not breathe (a breathing button reads as disabled).
+- Manual shot (tap the target): the pill gives way to the text "Manual: stop
+  with the paddle" (pill fades and shrinks to .94 in 300 ms, the text rises in
+  120 ms later), and back on the second tap. A manual shot is paddle only, so
+  there is no hold button then.
 - During a remote shot, holding the clock stops it.
 - A maintenance page in the system center: flush (a few seconds), backflush
   (cycle n of m, the drop drains per cycle), rinse. These are not logged as
@@ -367,8 +377,10 @@ Hub:
 To check before building:
 
 - The V3 board: does `IN` read the paddle independently of `OUT`, or does `OUT`
-  closing the switch also pull `IN`? Decides whether the paddle can stop a
-  remote run. Schematic or a bench test with serial logging.
+  closing the switch also pull `IN`? If it does, the ShotStopper cannot tell
+  whether the paddle is on at a remote start (it must refuse then) or whether
+  it is still on when a remote run ends. Schematic or a bench test with serial
+  logging.
 - That the Micra starts on an `OUT` closure with the paddle off (it already
   keeps brewing on one after the latch, so this is expected).
 - Access: the fork's BLE has no pairing, and up to two clients can connect.

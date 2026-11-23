@@ -316,8 +316,13 @@ fn main() {
         play(&fb, &mut ui, name, 3000, vec![(0, UiCommand::Wake { line: None })]);
     }
     if run("sleep") {
-        // Wake, then sleep from the settled logo (crema undraws from 0.3 s after the sleep).
-        play(&fb, &mut ui, "sleep", 5600, vec![(0, UiCommand::Wake { line: None }), (2600, UiCommand::Sleep { line: None })]);
+        // Wake, the ready screen, then the idle sleep from there (the crema
+        // undraws from 0.3 s after the sleep starts).
+        play(&fb, &mut ui, "sleep", 7600, vec![
+            (0, UiCommand::Wake { line: None }),
+            (2800, ready.clone()),
+            (4600, UiCommand::Sleep { line: None }),
+        ]);
     }
     if run("shot-warm") {
         // Ready, then the paddle at 300 ms; ShotStopper latches at 3.0 s.

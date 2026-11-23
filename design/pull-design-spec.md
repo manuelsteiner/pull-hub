@@ -287,7 +287,8 @@ set: sound standing in for haptics (tap, detent when the system center is
 pulled far enough, end of the bean list, manual on/off) and for things that
 happened (done, latch, problem, back to normal, synced), each in five
 families (taptic, wood, porcelain, drop, bell), patterned like a watch's
-haptics: success two rising, failure three falling. Judge them on the
+haptics: success two rising, failure three falling. Mixes take touches
+from one family and events from another (`taptic+drop`, the current lean). Judge them on the
 board's speaker, not on a computer.
 
 Settings, two options (`design/mockups/system-center-sound.png`: A then B,

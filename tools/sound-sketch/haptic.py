@@ -79,15 +79,19 @@ def place(length, parts):
     return out
 
 
-def vocabulary(hit, b, up):
-    """Each sound as (offset s, samples, gain) parts."""
-    touch = hit if hit is not FAMILIES["bell"][0] else (lambda f: modal(f * 1.8, [(1, 1, .006), (2.7, .4, .003)], .03, noise=.2))
+def vocabulary(hit, b, up, touch=None, tb=None):
+    """Each sound as (offset s, samples, gain) parts. `touch`/`tb` take the
+    touch sounds from another family (a mix)."""
+    if touch is None:
+        touch, tb = hit, b
+        if hit is FAMILIES["bell"][0]:
+            touch = lambda f: modal(f * 1.8, [(1, 1, .006), (2.7, .4, .003)], .03, noise=.2)
     return {
-        "tap": [(0, touch(b), .8)],
-        "detent": [(0, touch(b * 1.3), .5)],
-        "bump": [(0, touch(b * .65), .7), (.06, touch(b * .65), .45)],
-        "on": [(0, touch(b * 1.25), .8)],
-        "off": [(0, touch(b * .8), .8)],
+        "tap": [(0, touch(tb), .8)],
+        "detent": [(0, touch(tb * 1.3), .5)],
+        "bump": [(0, touch(tb * .65), .7), (.06, touch(tb * .65), .45)],
+        "on": [(0, touch(tb * 1.25), .8)],
+        "off": [(0, touch(tb * .8), .8)],
         "success": [(0, hit(b), .8), (.13, hit(b * up), .75)],
         "latch": [(0, hit(b * 1.1), .7)],
         "problem": [(0, hit(b * 1.2), .6), (.1, hit(b), .55), (.2, hit(b * .8), .5)],
@@ -123,8 +127,15 @@ def save(name, x, peak):
 LEVEL = {"tap": .25, "detent": .2, "bump": .25, "on": .25, "off": .25,
          "success": .5, "latch": .45, "problem": .45, "resolved": .35, "synced": .3}
 
-for fam, (hit, b, up) in FAMILIES.items():
-    voc = vocabulary(hit, b, up)
+# Mixes: touches from the first family, events from the second.
+MIXES = {"taptic+drop": ("taptic", "drop")}
+
+sets = {fam: vocabulary(hit, b, up) for fam, (hit, b, up) in FAMILIES.items()}
+for name, (t, e) in MIXES.items():
+    hit, b, up = FAMILIES[e]
+    sets[name] = vocabulary(hit, b, up, FAMILIES[t][0], FAMILIES[t][1])
+
+for fam, voc in sets.items():
     for name, parts in voc.items():
         save(f"{fam}-{name}", place(0.9, [(.05 + o, s, g) for o, s, g in parts]), LEVEL[name])
     for scene, (length, cues) in SCENES.items():

@@ -197,3 +197,54 @@ morph on the board is still to be measured.
 - Warnings inform, they never block a shot.
 - Shots save immediately with the bean on screen; picking a bean afterwards is a correction, never a question.
 - After a shot, the pulled bean becomes the new default unless the phone picked another.
+
+## Idea for later: the Micra over Bluetooth (not planned)
+
+Found on 2026-11-23, looked at but not decided. The Linea Micra can be read and
+controlled locally over BLE. Sources: Apollo2 (github.com/mlsorensen/Apollo2,
+MIT; `src/core/micra_link.cpp`, `tools/lmtoken`), which credits pylamarzocco
+for the UUIDs and JSON formats. This is a reverse-engineered protocol, so a
+La Marzocco firmware update can break it.
+
+What the machine offers:
+
+- Characteristics (128-bit, the service UUID is not published, so search
+  across all services): read `0a0b7847-e12b-09a8-b04b-8e0922a9abab`, command
+  `0b0b7847-…`, auth `0d0b7847-…` (same suffix). `0c0b7847-…` only exists in
+  pairing mode.
+- Auth: the machine's `bleAuthToken`, written raw (UTF-8, no NUL) to the auth
+  characteristic. The write always succeeds; a bad token shows up as garbage on
+  the next read. `lmtoken` fetches the token once by logging into the La
+  Marzocco cloud; after that everything is local. Expiry not documented.
+- Reads: write the query name to the read characteristic, wait ~150 ms, read
+  it back. `machineMode` → `"BrewingMode"` (on) or standby. `boilers` → JSON
+  array with `id` (`CoffeeBoiler1`, `SteamBoiler`), `current`, `target`, and
+  `isEnabled` for steam.
+- Commands (JSON plus a trailing NUL): `MachineChangeMode` (`BrewingMode` /
+  `StandBy`, so it can also switch the machine on), `SettingBoilerTarget`
+  (brew with one decimal, steam as an integer), `SettingBoilerEnable` (steam
+  on/off).
+- Not available: pump, flow, the group, water level. Shot stopping stays with
+  the ShotStopper.
+- One BLE client at a time; the machine stops advertising while one is
+  connected. The hub would connect, read or write, and let go, so the phone
+  app can still use Bluetooth. Wi-Fi/cloud control is not affected.
+
+What PULL could do with it, most useful first:
+
+1. Log the brew temperature with each shot (`brew_temp_c`, read at the start
+   of the shot), for comparing shots later.
+2. Heat-up on the ready screen: while the brew boiler is below target, show
+   "heating 84°" in the hint line, like the problem icons. Informs, never
+   blocks a shot.
+3. Brew temperature per bean: picking a bean sets the boiler target, the way a
+   new bag starts from the last grind.
+4. Extras: steam on/off and standby from the system center. Switching on by
+   schedule needs something awake and in BLE range (the NUC, if it is near the
+   machine), not the sleeping hub.
+
+Fit: the hub already coordinates the ShotStopper and the server and knows the
+bean, so the Micra link belongs there. NimBLE allows 3 connections by default
+and the ShotStopper uses one. Reads first; writes only once reads are reliable.
+A first step that needs no board: a read-only probe from the NUC's adapter
+(Python, bleak) with the token in a git-ignored file.

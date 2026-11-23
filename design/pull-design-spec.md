@@ -353,8 +353,8 @@ ShotStopper changes (fork):
 Hub:
 
 - Ready screen: the bottom hint becomes a pill button (the `.lnk` pill:
-  hairline border, muted 18 px text) with the small drop icon and "Move the
-  paddle or hold to start" (shorter: "Move paddle or hold to start"; it
+  hairline border, muted 18 px text) with the small drop icon and "Move paddle
+  or hold to start" (narrower than "Move the paddle or hold to start"; it
   replaces "Move the paddle left to start"). Hold, not tap: a tap on the target
   already arms the manual shot, and the screen gets touched while placing the
   cup. Held for 0.7 s it fills, ease-out; let go early and it runs back in

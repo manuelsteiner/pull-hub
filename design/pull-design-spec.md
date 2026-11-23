@@ -89,7 +89,7 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 
 **Flush.** Any shot under 8 s: small caps "FLUSH" and dim "Not logged" for 1.6 s, then back.
 
-**Done.** The final time stays exactly where the clock stopped, then lifts 30 px (800 ms ease-out, starts at 150 ms). Underneath: yield and bean ("36.2 g, Gatomboya", muted; yield only when the ShotStopper reported one), then the saved line: green check drawing in + "Saved" (on the server), or muted check + "Saved on hub" with a dim line "Syncs when the server is back". The bean name is swipeable (same carousel motion); a swipe updates the record and restarts the countdown. Countdown: small drop at the bottom, crema curve drains first (1.2 s from 1.2 s), then the outline unwinds (4.6 s from 2.4 s). When empty, the screen fades to black (900 ms) and the hub sleeps.
+**Done.** The final time stays exactly where the clock stopped, then lifts 30 px (800 ms ease-out, starts at 150 ms). Underneath: yield and bean ("36.2 g, Gatomboya", muted; yield only when the ShotStopper reported one), then the saved line: green check drawing in + "Saved" (on the server), or muted check + "Saved on hub" with a dim line "Syncs when the server is back". The bean name is swipeable (same carousel motion); a swipe updates the record and restarts the countdown. Countdown: small drop at the bottom, crema curve drains first (1.2 s from 1.2 s), then the outline unwinds (4.6 s from 2.4 s). When empty, the ready screen cross-fades in (the usual 500 ms, bag morph included), so the next shot starts from there; the hub sleeps only from the ready screen, after its idle timeout, with the sleep animation. (Changed during the firmware build: the countdown used to fade to black and sleep straight away, without the sleep animation.)
 
 **Sleep.** Reverse of wake: "PULL" fades, the crema curve undraws, then the outline. Low battery line fades with it. Used for the idle timeout and, with the bottom text "Powering off", for a long press on PWR.
 
@@ -422,8 +422,8 @@ Hub:
   done"), what to do next ("Rinse the blind basket, then backflush with water
   to wash the detergent out." / "Swap back to your basket."). No Done button:
   like a finished shot, the countdown drop at the bottom drains (crema curve,
-  then the outline) and the ready screen returns (see "Proposal: done goes
-  back to ready" below). After the detergent backflush it also
+  then the outline) and the ready screen returns (see "Done goes back to
+  ready" below). After the detergent backflush it also
   offers "Hold to backflush with water" above the drop, and the countdown runs
   6 times longer (about 40 s, time to rinse the basket); holding the pill
   pauses it. A 2 s flush has no done screen: it goes back to the Clean page.
@@ -466,9 +466,9 @@ To check before building:
 - The machine must be on; in standby a closure does nothing. With the Micra
   BLE idea above the hub could check, or switch it on.
 
-## Proposal: done goes back to ready (not decided)
+## Done goes back to ready (decided, built)
 
-Raised on 2026-11-23 with the Clean screens. Today the done screen's countdown
+Raised and decided on 2026-11-23 with the Clean screens; built the same day for the shot's done screen. Today the done screen's countdown
 ends with a fade to black and sleep (no sleep animation); only the ready
 screen's idle timeout (60 s, `HubConfig::idle_sleep_ms`) plays the sleep
 animation. Proposed: every done screen (shot, backflush) ends by
@@ -483,7 +483,7 @@ the idle timeout, always with the sleep animation.
 - After a flush from the Clean page, back on ready as well (re-entering Clean
   for another one is fine; flushes are mostly done with the paddle).
 - Cost: the hub stays awake up to 60 s longer after each shot (display and
-  radios). Small at about five shots a day, but measure it on the board; a
-  shorter idle timeout right after a done screen is the fallback.
-- Code: the done countdown in `core/src/hub.rs` goes to ready instead of
-  sleep; tests in `core/tests/hub.rs` follow.
+  radios). Negligible here (a few shots a week); a shorter idle timeout right
+  after a done screen would be the fallback.
+- Code: `UiEvent::CountdownFinished` enters ready in `core/src/hub.rs`; the
+  done screen no longer fades itself out (`ui/src/screens/done.rs`).

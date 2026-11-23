@@ -168,7 +168,7 @@ pub enum UiEvent {
     /// The "Install now" button in the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
-    /// The done-screen countdown ran out (the logic decides to sleep).
+    /// The done-screen countdown ran out (the logic goes back to ready).
     CountdownFinished,
     /// The wake animation finished (the logic decides what comes next).
     WakeFinished,

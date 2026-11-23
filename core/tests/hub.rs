@@ -53,6 +53,15 @@ impl Sim {
         self.log.iter().map(|(_, a)| a.clone()).filter(|a| !matches!(a, Action::Ui(_))).collect()
     }
 
+    /// The done countdown runs out (back to ready), then the ready screen's
+    /// idle timeout puts the hub to sleep with the sleep animation.
+    fn done_then_sleep(&mut self) {
+        self.send(Input::Ui(UiEvent::CountdownFinished));
+        let t = self.t;
+        self.run(t + 60_010, false);
+        self.send(Input::Ui(UiEvent::SleepFinished));
+    }
+
     fn clear(&mut self) {
         self.log.clear();
     }
@@ -142,8 +151,16 @@ fn warm_shot_latches_saves_and_sleeps_after_the_countdown() {
     assert_eq!(saved.started_at, Some(NOW_UNIX + 2));
     assert_eq!(saved.id.as_str().len(), 15);
 
+    // The countdown goes back to ready; sleep comes from there, animated.
     s.clear();
     s.send(Input::Ui(UiEvent::CountdownFinished));
+    assert!(matches!(s.screen_ui().as_slice(), [UiCommand::Ready { .. }, ..]));
+    assert!(!s.actions().contains(&Action::DeepSleep));
+    s.clear();
+    let t = s.t;
+    s.run(t + 60_010, false);
+    assert_eq!(s.ui(), vec![UiCommand::Sleep { line: None }]);
+    s.send(Input::Ui(UiEvent::SleepFinished));
     assert_eq!(s.actions(), vec![Action::DeepSleep]);
 }
 
@@ -251,7 +268,7 @@ fn the_pulled_bean_becomes_the_default() {
     let start = s.t;
     s.run(start + 20_000, true);
     s.run(start + 20_100, false);
-    s.send(Input::Ui(UiEvent::CountdownFinished));
+    s.done_then_sleep();
     // Next wake: Kigeyo is in the centre, the old phone pick is older than the pull.
     s.clear();
     s.t += 60_000;
@@ -392,7 +409,7 @@ mod manual_shot {
         assert_eq!(saved.yield_dg, Some(388));
         assert!(s.actions().contains(&Action::SetStopperManual(false)));
         // The next shot is a normal one again.
-        s.send(Input::Ui(UiEvent::CountdownFinished));
+        s.done_then_sleep();
         s.clear();
         s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None });
         s.run(s.t + 2_800, false);

@@ -706,10 +706,9 @@ impl Hub {
                 out.push(action);
                 self.state = state;
             }
-            (State::Done { .. }, UiEvent::CountdownFinished) => {
-                self.state = State::Asleep;
-                out.push(Action::DeepSleep);
-            }
+            // Back to ready (next shot, hold button); sleep only comes from
+            // there, after the idle timeout, with the sleep animation.
+            (State::Done { .. }, UiEvent::CountdownFinished) => self.enter_ready(now, out),
             (State::Ready, UiEvent::SwipeLeft) => {
                 self.swipe(Direction::Next, out);
             }

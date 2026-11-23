@@ -441,11 +441,10 @@ fn main() {
         ]);
     }
     if run("done") {
-        play(&fb, &mut ui, "done", 8400, vec![(0, UiCommand::Done {
-            tenths: 286,
-            yield_dg: Some(362),
-            bean_name: "Gatomboya".into(),
-            saved: SaveState::Server,
-        })]);
+        // The countdown empties at 7.1 s; the logic answers with the ready screen.
+        play(&fb, &mut ui, "done", 8400, vec![
+            (0, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server }),
+            (7110, ready.clone()),
+        ]);
     }
 }

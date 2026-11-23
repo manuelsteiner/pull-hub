@@ -35,7 +35,8 @@ impl Check {
 
 pub struct DoneScreen {
     pub root: Node,
-    wrap: Node,
+    /// Holds the screen's parts (kept alive; it used to fade them to black).
+    _wrap: Node,
     time: NumberUnit,
     /// Details line: "36.2 g, " (static) + the bean name (slides on a swipe).
     details: Node,
@@ -62,8 +63,8 @@ const CREMA_START: u32 = 1200;
 const CREMA_MS: u32 = 1200;
 const OUTLINE_START: u32 = 2400;
 const OUTLINE_MS: u32 = 4600;
-const FADE_AT: u32 = 7100;
-const SLEEP_AT: u32 = 8100;
+/// The drop is empty: the logic goes back to the ready screen (cross-fade).
+const END_AT: u32 = 7100;
 
 impl DoneScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> DoneScreen {
@@ -85,7 +86,7 @@ impl DoneScreen {
         let drop = Logo::new(&mut wrap, Renderer::Vector, (W as f32 - dw) / 2.0, pxf(292.0 - 14.0 - 18.0), dw, 6.0);
         DoneScreen {
             root,
-            wrap,
+            _wrap: wrap,
             time,
             details,
             prefix,
@@ -242,9 +243,8 @@ impl DoneScreen {
         let outline = Tween::new(c0 + OUTLINE_START, OUTLINE_MS, 0.0, OUTLINE_DASH, Ease::Linear).at(now);
         self.drop.draw(outline, crema);
         Rise::new(t0 + 1100, 600).apply(self.drop_node(), now);
-        // Fade to black, then tell the logic.
-        self.wrap.set_opa(Tween::new(c0 + FADE_AT, 900, 1.0, 0.0, Ease::Ease).at(now));
-        if !self.finished && now >= c0 + SLEEP_AT {
+        // Empty: tell the logic (it shows the ready screen).
+        if !self.finished && now >= c0 + END_AT {
             self.finished = true;
             return true;
         }

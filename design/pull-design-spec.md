@@ -248,3 +248,52 @@ bean, so the Micra link belongs there. NimBLE allows 3 connections by default
 and the ShotStopper uses one. Reads first; writes only once reads are reliable.
 A first step that needs no board: a read-only probe from the NUC's adapter
 (Python, bleak) with the token in a git-ignored file.
+
+## Idea for later: sound (not decided)
+
+Looked at on 2026-11-23; decide on the board. The hub has an ES8311 codec, a
+small onboard speaker and a microphone (Waveshare wiki; pins and amplifier
+enable not documented there, read them from the schematic). Waveshare's
+examples play 16 kHz mono 16-bit PCM.
+
+When sound earns its place (the same rule as motion: it means something):
+
+- Shot finished (stopped at the target): the most useful one, because your
+  eyes are on the cup. Plays as the done screen appears.
+- Paddle can go back (cold shot, the hint turns green): a soft double tick.
+- Problem during a shot (for example the Stopper lost): a softer falling
+  minor third. Informs, never blocks.
+- Wake: optional, at most a single quiet "plip" as the outline starts. Never
+  on a reed wake (that goes straight to the shot). Sleep: a very quiet falling
+  plip as the screen fades, or nothing.
+- Silent: the carousel, "Saved", the shot start, screen changes.
+
+One voice for all of it: a water-drop "plip" (the drop is the UI's one motif)
+and a soft glass bell, fundamentals at 880 Hz and up (a tiny speaker has no
+bass). Sketches: `tools/sound-sketch/synth.py` writes the WAVs (wake A-D,
+done chime and done plip, latch tick, problem). Favourites so far: the bell
+chime for done, the single plip (or nothing) for wake. Judge them on the
+board's speaker, not on a computer.
+
+Settings, two options (`design/mockups/system-center-sound.png`: A then B,
+dark then light; `system-center-sound-button-states.png`: B's three states):
+
+- A, two sliders (the current lean): the volume row under the brightness row,
+  the same slider with a small speaker (one wave) at the low end, centred under
+  the sun, and a round mute button at the right end, under the appearance
+  button. Mute keeps the level. Releasing the slider plays the done chime once
+  as a preview. Fits only with the update change below.
+- B, one button: a round sound button in the brightness row, after the
+  appearance button (slider, appearance, sound, so the appearance stays next to
+  the slider it belongs to). A tap cycles normal / quiet / off; the icon shows
+  two waves, one wave, or a cross, like the appearance button's three states.
+  Nothing else moves. No in-between volume, so quiet and normal must be tuned
+  on the real speaker.
+
+Default: quiet (a kitchen, often early). Stored and kept through sleep, like
+the appearance.
+
+Update line, wanted either way: replace "Update 0.3.2 ready" plus the
+separate "Install now" pill with one pill, download icon + "Install update
+0.3.2". It says what a tap does and saves a line (about 30 px), which is what
+lets option A fit.

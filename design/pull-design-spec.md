@@ -338,11 +338,11 @@ ShotStopper changes (fork), checked against the sketch:
   low. Without a scale the ShotStopper stays out of the way and the paddle
   drives the Micra directly (full manual). That stays as it is.
 - New `0xFF17` command (write, 4 bytes `op, a, b, c`): `1` shot (uses FF11's
-  goal), `2` stop, `3` flush (`a` seconds), `4` backflush and `5` rinse (`a` s
-  on, `b` s off, `c` cycles). Hard limits on the ShotStopper, whatever the hub
+  goal), `2` stop, `3` flush (`a` seconds), `4` detergent backflush and `5`
+  water backflush (`a` s on, `b` s off, `c` cycles). Hard limits on the ShotStopper, whatever the hub
   sends: flush and "on" at most 15 s, "off" at most 30 s, at most 10 cycles.
 - New `0xFF18` run state (read + notify, on change only): source (none,
-  paddle, hub), kind (shot, flush, backflush, rinse), phase (idle, water on,
+  paddle, hub), kind (shot, flush, detergent backflush, water backflush), phase (idle, water on,
   pause), cycle, cycles, and the last refusal (none, busy, paddle on, no
   scale, manual armed, bad arguments). FF12 to FF16 keep their meaning, so the
   companion app and older hubs are unaffected.
@@ -399,25 +399,32 @@ Hub:
   tile "Clean" (group-head icon; the three tiles shrink to 98 × 104 px), or,
   if three in a row feels crowded, a "Clean the machine" pill under the
   battery line (it then shares that slot with "Install update"). The Clean
-  page lists Flush (5 s), Backflush and Rinse, each with a one-line
-  description and a Back pill, like Info.
-- Backflush and rinse first show a prep screen: the blind basket drawn from
+  page lists Flush (2 s, nothing in the group, into the drip tray),
+  Backflush (water only, daily) and Backflush with detergent (weekly), each
+  with a one-line description and a Back pill, like Info. A flush clears the
+  shower screen; a backflush uses the blind basket so the pressure pushes water
+  back through the group and out of the valve. ("Rinse" was dropped as a name:
+  it sounds like a flush.)
+- Both backflushes first show a prep screen: the blind basket drawn from
   above (with crema detergent specks for the backflush), one sentence
   ("Lock in the blind basket with a quarter teaspoon of detergent."), the
   duration (dim), and Back + "Hold to start" (the same hold pill).
 - Running: small caps title, one small drop per cycle (filled crema when done,
   the current one breathing), the seconds left in the phase as the big number,
   and "Water on" (text) or "Pause" (muted) under it. Bottom slot: "Hold to
-  stop", the same pill with a muted fill. A stop is worth it for programs
-  (2 to 3 min, and the wrong basket or forgotten detergent happen); a 5 s
-  flush has none and shows the breathing drop with "Flushing" instead.
-- Done: the green check draws in, "Backflush done", what to do next ("Rinse
-  the detergent out of the blind basket, then rinse the group."), and Done +
-  "Hold to rinse", so the rinse follows without going back to the menu.
+  stop", the same pill with a muted fill. A stop is worth it for backflushes
+  (1.5 to 2.5 min, and the wrong basket or forgotten detergent happen); a 2 s
+  flush has none and shows the breathing drop with "Flushing" instead. (A
+  paddle flush is usually quicker: 1 to 2 s, never latched by the ShotStopper,
+  never logged by the hub.)
+- Done: the green check draws in, "Detergent backflush done", what to do next
+  ("Rinse the blind basket, then backflush with water to wash the detergent
+  out."), and Done + "Hold to backflush with water", so it follows without
+  going back to the menu.
 - Defaults from La Marzocco's home guide: detergent backflush weekly, about
   1/4 tsp in the blind basket, 8 to 10 s on and off for 8 to 10 cycles, then
   rinse until no suds; water-only backflush daily, 5 to 7 cycles. PULL uses
-  8 x 10/10 s and 5 x 10/10 s. The Micra's own app also has a backflush guide
+  8 x 10/10 s with detergent and 5 x 10/10 s with water. The Micra's own app also has a backflush guide
   ("Start Cleaning"); whether that runs over BLE is unknown (not in Apollo2).
 - None of these are logged as shots, which also closes the gap that long
   backflush cycles are logged as shots today.

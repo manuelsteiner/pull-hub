@@ -101,9 +101,9 @@
   <div class="scr" id="s-menu">
     <div class="c caps" style="top:40px">CLEAN</div>
     <div class="list">
-      <div class="row" data-go="flush"><div><b>Flush</b><small>5 s of water through the group</small></div><i>›</i></div>
-      <div class="row" data-go="prep-backflush"><div><b>Backflush</b><small>Blind basket and detergent, 8 × 10 s</small></div><i>›</i></div>
-      <div class="row" data-go="prep-rinse"><div><b>Rinse</b><small>Blind basket, clean water, 5 × 10 s</small></div><i>›</i></div>
+      <div class="row" data-go="flush"><div><b>Flush</b><small>2 s of water through the group</small></div><i>›</i></div>
+      <div class="row" data-go="prep-rinse"><div><b>Backflush</b><small>Blind basket, water only, 5 × 10 s</small></div><i>›</i></div>
+      <div class="row" data-go="prep-backflush"><div><b>Backflush with detergent</b><small>Blind basket and detergent, 8 × 10 s</small></div><i>›</i></div>
     </div>
     <div class="c bottom"><span class="pill" data-go="s-sc"><span class="lbl">Back</span></span></div>
   </div>
@@ -154,7 +154,7 @@
   <div class="seg" id="vSpeed"><button data-v="5" aria-pressed="true">5× (preview)</button><button data-v="1">Real time</button></div>
   <h4>Theme</h4>
   <div class="seg" id="vTheme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div>
-  <p>Start in the system center: tap <b>Clean</b>, pick a program, <b>hold</b> to start. Programs show <b>Hold to stop</b>; a flush (5 s) has no stop. After a backflush the hub offers the rinse.</p>
+  <p>Start in the system center: tap <b>Clean</b>, pick a program, <b>hold</b> to start. Backflushes show <b>Hold to stop</b>; a flush (2 s) has no stop. After the detergent backflush the hub offers the water backflush.</p>
 </div>
 </div>
 
@@ -162,11 +162,11 @@
 const $ = id => document.getElementById(id), hub = $('hub');
 const DROP = 'M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z';
 const P = {
-  backflush: { title: 'BACKFLUSH', on: 10, off: 10, n: 8, prep: 'Lock in the blind basket with a quarter teaspoon of detergent.', sub: '8 × 10 s on, 10 s off · about 2½ min',
-               done: 'Backflush done', doneSub: 'Rinse the detergent out of the blind basket, then rinse the group.', next: 'rinse', powder: true },
-  rinse:     { title: 'RINSE', on: 10, off: 10, n: 5, prep: 'Lock in the blind basket, clean, without detergent.', sub: '5 × 10 s on, 10 s off · about 1½ min',
-               done: 'Rinse done', doneSub: 'Swap back to your basket. Done for this week.', powder: false },
-  flush:     { title: 'FLUSH', on: 5, off: 0, n: 1 },
+  backflush: { title: 'DETERGENT BACKFLUSH', name: 'Detergent backflush', on: 10, off: 10, n: 8, prep: 'Lock in the blind basket with a quarter teaspoon of detergent.', sub: '8 × 10 s on, 10 s off · about 2½ min',
+               done: 'Detergent backflush done', doneSub: 'Rinse the blind basket, then backflush with water to wash the detergent out.', next: 'rinse', powder: true },
+  rinse:     { title: 'BACKFLUSH', name: 'Backflush', on: 10, off: 10, n: 5, prep: 'Lock in the blind basket, clean, without detergent.', sub: '5 × 10 s on, 10 s off · about 1½ min',
+               done: 'Backflush done', doneSub: 'Swap back to your basket.', powder: false },
+  flush:     { title: 'FLUSH', name: 'Flush', on: 2, off: 0, n: 1 },
 };
 let speed = 5, cur = null, timer = 0;
 
@@ -238,11 +238,11 @@ function run(kind) {
 function finish(stopped) {
   clearInterval(timer); const k = P[cur];
   if (cur === 'flush') return show('s-menu');
-  $('done-t').textContent = stopped ? `${k.title[0] + k.title.slice(1).toLowerCase()} stopped` : k.done;
+  $('done-t').textContent = stopped ? `${k.name} stopped` : k.done;
   $('done-s').textContent = stopped ? 'Stopped before the last cycle.' : k.doneSub;
   const b = $('done-bottom'); b.innerHTML = '';
   const close = document.createElement('span'); close.className = 'pill'; close.innerHTML = '<span class="lbl">Done</span>'; close.onclick = () => show('s-sc'); b.appendChild(close);
-  if (!stopped && k.next) b.appendChild(holdPill('Hold to rinse', () => run('rinse')));
+  if (!stopped && k.next) b.appendChild(holdPill('Hold to backflush with water', () => run('rinse')));
   show('s-done');
 }
 

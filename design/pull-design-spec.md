@@ -426,6 +426,11 @@ Hub:
   rinse until no suds; water-only backflush daily, 5 to 7 cycles. PULL uses
   8 x 10/10 s with detergent and 5 x 10/10 s with water. The Micra's own app also has a backflush guide
   ("Start Cleaning"); whether that runs over BLE is unknown (not in Apollo2).
+- Considered and left out: an automatic flush after a shot, or a flush button
+  on the done screen. The portafilter has to come off first, and when that
+  happens is unknown (often later, while steaming milk); a button on the done
+  screen is gone with its countdown before then. The paddle flush (1 to 2 s)
+  already covers it, whenever it suits.
 - None of these are logged as shots, which also closes the gap that long
   backflush cycles are logged as shots today.
 - Only offered when the ShotStopper reports the new firmware (FF17 present).

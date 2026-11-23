@@ -274,7 +274,11 @@ One voice for all of it: a water-drop "plip" (the drop is the UI's one motif)
 and a soft glass bell, fundamentals at 880 Hz and up (a tiny speaker has no
 bass). Sketches: `tools/sound-sketch/synth.py` writes the WAVs (wake A-D,
 done chime and done plip, latch tick, problem). Favourites so far: the bell
-chime or the two plips for done. Judge them on the
+chime or the two plips for done. `tools/sound-sketch/touch.py` sketches the
+other approach, short dry sounds on touch (a tock when a bean settles in the
+carousel, on arming the manual shot, on the appearance button; wood or dry)
+and a porcelain family (spoon on a cup: two taps for done, one for the latch,
+a damped knock for a problem). Judge them on the
 board's speaker, not on a computer.
 
 Settings, two options (`design/mockups/system-center-sound.png`: A then B,

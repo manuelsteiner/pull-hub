@@ -353,16 +353,20 @@ ShotStopper changes (fork):
 Hub:
 
 - Ready screen: the bottom hint becomes a pill button (the `.lnk` pill:
-  hairline border, muted 18 px text) with the small drop icon and "Hold to
-  start" (or "Paddle or hold to start"). Hold, not tap: a tap on the target
+  hairline border, muted 18 px text) with the small drop icon and "Move the
+  paddle or hold to start" (shorter: "Move paddle or hold to start"; it
+  replaces "Move the paddle left to start"). Hold, not tap: a tap on the target
   already arms the manual shot, and the screen gets touched while placing the
   cup. Held for 0.7 s it fills, ease-out; let go early and it runs back in
-  about 0.2 s. Three fills were mocked: a crema tint sweeping left to right, the
-  drop icon drawing its outline and then its crema curve (the logo's motif),
-  and the border tracing around in crema (`design/mockups/hold-to-start.html`,
+  about 0.2 s. The fill (current pick): a crema tint sweeping left to right
+  while the drop icon draws its outline and then its crema curve (the logo's
+  motif). Also mocked: each of those alone, and the border tracing around in
+  crema (`design/mockups/hold-to-start.html`,
   interactive). When full, the label turns `text`
   and the screen cross-fades to the shot, like a warm shot without the paddle
-  swing. The pill does not breathe (a breathing button reads as disabled).
+  swing: the clock in the middle, and "Stopping at 36 g" with the breathing
+  drop in the bottom slot, where the pill was. The shot label stays in that
+  slot whoever started the shot (it already does for paddle shots). The pill does not breathe (a breathing button reads as disabled).
 - Manual shot (tap the target): the pill gives way to the text "Manual: stop
   with the paddle" (pill fades and shrinks to .94 in 300 ms, the text rises in
   120 ms later), and back on the second tap. A manual shot is paddle only, so

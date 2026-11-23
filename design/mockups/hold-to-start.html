@@ -54,7 +54,13 @@
           opacity: 0; pointer-events: none; transition: opacity .5s; }
   .shot .clk { font-size: 86px; color: var(--text); font-variant-numeric: tabular-nums; }
   .shot .clk small { font-size: 28px; color: var(--muted); margin-left: 6px; }
-  .shot .lab { font-size: 18px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .shot { justify-content: flex-start; padding-top: 168px; box-sizing: border-box; }
+  .lab-slot { pointer-events: none; }
+  .lab { position: absolute; left: 50%; top: 50%; transform: translate(-50%, calc(-50% + 6px)); opacity: 0; white-space: nowrap;
+         font-size: 18px; color: var(--muted); display: flex; gap: 9px; align-items: center; transition: opacity .4s .25s, transform .4s .25s cubic-bezier(.2,.8,.2,1); }
+  .lab svg { animation: breathe 1.6s ease-in-out infinite; }
+  .shooting .lab { opacity: 1; transform: translate(-50%,-50%); }
+  .shooting .ready .slot { opacity: 0; transition: opacity .25s; }
   .ready { transition: opacity .5s; }
   .shooting .ready { opacity: 0; } .shooting .shot { opacity: 1; }
 </style></head>
@@ -75,27 +81,27 @@
           <svg class="drop" viewBox="0 0 10 12"><path id="dropPath" d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="currentColor" stroke-width="1"/>
             <path id="dropDraw" d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="var(--crema)" stroke-width="1.1"/>
             <path id="cremaDraw" d="M3.6 8a1.5 1.5 0 0 0 1.5 1.5" fill="none" stroke="var(--crema)" stroke-width="1"/></svg>
-          <span class="lbl" id="lbl">Hold to start</span>
+          <span class="lbl" id="lbl">Move the paddle or hold to start</span>
         </div>
         <div class="hint">Manual: stop with the paddle</div>
       </div>
     </div>
-    <div class="shot"><div class="clk"><span id="clk">0.0</span><small>s</small></div>
-      <div class="lab"><svg width="15" height="18" viewBox="0 0 10 12"><path d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="var(--crema)" stroke-width="1"/></svg><span>Stopping at 36 g</span></div></div>
+    <div class="shot"><div class="clk"><span id="clk">0.0</span><small>s</small></div></div>
+    <div class="abs slot lab-slot"><div class="lab"><svg width="15" height="18" viewBox="0 0 10 12"><path d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="var(--crema)" stroke-width="1"/></svg><span>Stopping at 36 g</span></div></div>
   </div>
 
   <div class="ctl">
     <h4>Fill while held</h4>
     <div class="seg" id="vFill">
-      <button data-v="tint" aria-pressed="true">Tint</button><button data-v="drop">Drop draws</button><button data-v="trace">Border traces</button>
+      <button data-v="both" aria-pressed="true">Tint + drop</button><button data-v="tint">Tint</button><button data-v="drop">Drop draws</button><button data-v="trace">Border traces</button>
     </div>
     <h4>Label</h4>
     <div class="seg" id="vLabel">
-      <button data-v="Hold to start" aria-pressed="true">Hold to start</button><button data-v="Paddle or hold to start">Paddle or hold to start</button>
+      <button data-v="Move the paddle or hold to start" aria-pressed="true">Move the paddle or hold to start</button><button data-v="Move paddle or hold to start">Move paddle or hold to start</button><button data-v="Hold to start">Hold to start</button>
     </div>
     <h4>Theme</h4>
     <div class="seg" id="vTheme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div>
-    <p><b>Hold</b> the pill (0.7 s) to start; let go early and it runs back. <b>Tap 36 g</b> to arm the manual shot: the pill gives way to the text, tap again to bring it back.</p>
+    <p><b>Hold</b> the pill (0.7 s) to start; it hands over to the shot's "Stopping at" label in the same place; let go early and it runs back. <b>Tap 36 g</b> to arm the manual shot: the pill gives way to the text, tap again to bring it back.</p>
   </div>
 </div>
 <script>
@@ -103,7 +109,7 @@ const HOLD = 700, BACK = 220;
 const hub = document.getElementById('hub'), pill = document.getElementById('pill'), fill = document.getElementById('fill');
 const lbl = document.getElementById('lbl'), dropDraw = document.getElementById('dropDraw'), cremaDraw = document.getElementById('cremaDraw');
 const traceRect = document.getElementById('traceRect');
-let variant = 'tint', p = 0, holding = false, last = 0, raf = 0, busy = false;
+let variant = 'both', p = 0, holding = false, last = 0, raf = 0, busy = false;
 
 const dropLen = dropDraw.getTotalLength(), cremaLen = cremaDraw.getTotalLength();
 function layoutTrace() {
@@ -118,8 +124,9 @@ let traceLen = 0;
 const ease = t => 1 - Math.pow(1 - t, 3);
 function paint() {
   const e = ease(p);
-  fill.style.clipPath = `inset(0 ${100 - (variant === 'tint' ? e : 0) * 100}% 0 0 round 19px)`;
-  const dp = variant === 'drop' ? Math.min(p / .75, 1) : 0, cp = variant === 'drop' ? Math.max((p - .7) / .3, 0) : 0;
+  fill.style.clipPath = `inset(0 ${100 - (variant === 'tint' || variant === 'both' ? e : 0) * 100}% 0 0 round 19px)`;
+  const dr = variant === 'drop' || variant === 'both';
+  const dp = dr ? Math.min(p / .75, 1) : 0, cp = dr ? Math.max((p - .7) / .3, 0) : 0;
   dropDraw.style.strokeDasharray = dropLen; dropDraw.style.strokeDashoffset = dropLen * (1 - ease(dp));
   cremaDraw.style.strokeDasharray = cremaLen; cremaDraw.style.strokeDashoffset = cremaLen * (1 - ease(cp));
   traceRect.style.strokeDasharray = traceLen; traceRect.style.strokeDashoffset = traceLen * (1 - (variant === 'trace' ? e : 0));

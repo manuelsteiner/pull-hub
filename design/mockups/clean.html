@@ -1,0 +1,267 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  .wrap { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; font-family: var(--font-sans, system-ui); }
+  .ctl { flex: 1; min-width: 220px; font-size: 13px; color: var(--foreground, #ddd); }
+  .ctl h4 { margin: 14px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground, #999); font-weight: 500; }
+  .ctl h4:first-child { margin-top: 0; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button { font: inherit; font-size: 12.5px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border, #333); background: var(--card, #111); color: var(--foreground, #ddd); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--primary, #3a6ff7); color: var(--primary-foreground, #fff); border-color: var(--primary, #3a6ff7); }
+  .ctl p { color: var(--muted-foreground, #999); margin: 6px 0 0; line-height: 1.45; font-size: 12.5px; }
+
+  .hub { --bg:#000; --text:#F2EEE7; --muted:#8C877F; --dim:#5F5C57; --hair:#2E2D2B; --crema:#C9A97A; --green:#A9C9A4;
+         --tile:#141413; --tileb:#2A2927; --div:#1A1918; --dot:#3A3936;
+         position: relative; width: 368px; height: 448px; border-radius: 44px; background: var(--bg); overflow: hidden; flex: none;
+         font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+         box-shadow: 0 0 0 6px #111, 0 0 0 7px #2a2a2a; touch-action: none; color: var(--text); }
+  .hub.light { --bg:#F4F1EA; --text:#1C1A17; --muted:#6B665E; --dim:#8F897F; --hair:#D9D3C8; --crema:#9C7440; --green:#4C7547;
+               --tile:#FFFDF8; --tileb:#E3DDD2; --div:#ECE7DE; --dot:#D2CCC1; box-shadow: 0 0 0 6px #ddd8cf, 0 0 0 7px #c9c3b8; }
+  .scr { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s cubic-bezier(.2,.8,.2,1); }
+  .scr.on { opacity: 1; pointer-events: auto; }
+  .c { position: absolute; left: 0; right: 0; text-align: center; }
+  .caps { font-size: 17px; letter-spacing: .08em; color: var(--muted); }
+  .mu { color: var(--muted); } .di { color: var(--dim); }
+
+  /* System center */
+  .tiles { top: 82px; display: flex; justify-content: center; gap: 22px; }
+  .tile { width: 128px; height: 128px; border-radius: 27px; background: var(--tile); border: 1px solid var(--tileb); box-sizing: border-box;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 19px; cursor: pointer; }
+  .three .tiles { gap: 12px; } .three .tile { width: 98px; height: 104px; border-radius: 24px; font-size: 17px; gap: 10px; }
+  .tile svg { width: 30px; height: 30px; }
+  .srow { top: 236px; display: flex; justify-content: center; align-items: center; gap: 0; }
+  .three .srow { top: 216px; }
+  .srow .track { width: 150px; height: 3px; background: var(--muted); border-radius: 2px; margin: 0 10px 0 12px; position: relative; }
+  .srow .track::after { content: ""; position: absolute; right: -9px; top: -7.5px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); }
+  .rb { width: 45px; height: 45px; border-radius: 50%; border: 1px solid var(--tileb); display: flex; align-items: center; justify-content: center; margin-left: 20px; }
+  .lines { top: 300px; font-size: 18px; line-height: 1.6; }
+  .three .lines { top: 280px; }
+  .grab2 { position: absolute; bottom: 20px; left: 164px; width: 40px; height: 5px; border-radius: 3px; background: var(--hair); }
+
+  .pill { display: inline-flex; align-items: center; gap: 9px; height: 38px; padding: 0 17px; border-radius: 19px; border: 1.5px solid var(--hair);
+          color: var(--muted); font-size: 18px; cursor: pointer; box-sizing: border-box; position: relative; white-space: nowrap; }
+  .pill svg { width: 15px; height: 18px; position: relative; z-index: 1; overflow: visible; }
+  .pill .lbl { position: relative; z-index: 1; }
+  .pill .fill { position: absolute; inset: 0; border-radius: 19px; background: var(--crema); opacity: .22; clip-path: inset(0 100% 0 0 round 19px); }
+  .pill.held .lbl { color: var(--text); }
+  .bottom { top: 384px; height: 40px; display: flex; justify-content: center; align-items: center; gap: 10px; }
+
+  /* Clean menu */
+  .list { position: absolute; top: 92px; left: 32px; right: 32px; text-align: left; }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px; border-bottom: 1px solid var(--div); cursor: pointer; }
+  .row:first-child { border-top: 1px solid var(--div); }
+  .row b { font-weight: 500; font-size: 21px; display: block; }
+  .row small { font-size: 15px; color: var(--muted); }
+  .row i { color: var(--dim); font-style: normal; font-size: 20px; }
+
+  /* Prep */
+  .prep-art { top: 96px; display: flex; justify-content: center; }
+  .prep-t { top: 222px; font-size: 21px; line-height: 1.35; padding: 0 34px; }
+  .prep-s { top: 300px; font-size: 16px; }
+
+  /* Run */
+  .cyc { top: 92px; display: flex; justify-content: center; gap: 12px; }
+  .cyc svg { width: 15px; height: 18px; overflow: visible; }
+  .cyc .now { animation: breathe 1.6s ease-in-out infinite; }
+  .big { top: 150px; display: flex; justify-content: center; align-items: baseline; gap: 6px; }
+  .big .n { font-size: 86px; font-variant-numeric: tabular-nums; }
+  .big .u { font-size: 28px; color: var(--muted); }
+  .phase { top: 272px; font-size: 18px; color: var(--muted); transition: color .3s; }
+  .lab { display: inline-flex; gap: 9px; align-items: center; font-size: 18px; color: var(--muted); }
+  .lab svg { width: 15px; height: 18px; animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+
+  /* Done */
+  .chk { top: 130px; display: flex; justify-content: center; }
+  .chk path { stroke-dasharray: 40; stroke-dashoffset: 40; }
+  .scr.on .chk path { animation: draw .6s .2s cubic-bezier(.2,.8,.2,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0 } }
+  .done-t { top: 206px; font-size: 26px; font-weight: 500; }
+  .done-s { top: 250px; font-size: 16px; line-height: 1.45; padding: 0 40px; }
+</style></head>
+<body>
+<div class="wrap">
+<div class="hub" id="hub">
+
+  <!-- System center -->
+  <div class="scr on" id="s-sc">
+    <div class="c caps" style="top:40px" id="sc-title">PULL</div>
+    <div class="c tiles">
+      <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4 4 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".6" fill="currentColor"/></svg>Setup</div>
+      <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>Info</div>
+      <div class="tile t3" data-go="s-menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 6.5h14M7.5 4h9"/><path d="M8 10v3M12 10v5M16 10v3M10 16v2M14 16v2"/></svg>Clean</div>
+    </div>
+    <div class="c srow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><div class="track"></div><div class="rb"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="1.6"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg></div></div>
+    <div class="c lines mu">Battery 64%</div>
+    <div class="c bottom" id="sc-bottom" style="top:352px"></div>
+    <div class="grab2"></div>
+  </div>
+
+  <!-- Clean menu -->
+  <div class="scr" id="s-menu">
+    <div class="c caps" style="top:40px">CLEAN</div>
+    <div class="list">
+      <div class="row" data-go="flush"><div><b>Flush</b><small>5 s of water through the group</small></div><i>›</i></div>
+      <div class="row" data-go="prep-backflush"><div><b>Backflush</b><small>Blind basket and detergent, 8 × 10 s</small></div><i>›</i></div>
+      <div class="row" data-go="prep-rinse"><div><b>Rinse</b><small>Blind basket, clean water, 5 × 10 s</small></div><i>›</i></div>
+    </div>
+    <div class="c bottom"><span class="pill" data-go="s-sc"><span class="lbl">Back</span></span></div>
+  </div>
+
+  <!-- Prep -->
+  <div class="scr" id="s-prep">
+    <div class="c caps" style="top:40px" id="prep-title">BACKFLUSH</div>
+    <div class="c prep-art">
+      <!-- blind basket, top view: rim, solid floor, detergent -->
+      <svg width="104" height="104" viewBox="0 0 104 104" fill="none" stroke-linecap="round">
+        <circle cx="52" cy="52" r="44" stroke="var(--text)" stroke-width="1.5"/>
+        <circle cx="52" cy="52" r="34" stroke="var(--hair)" stroke-width="1.5"/>
+        <g id="powder" fill="var(--crema)"><circle cx="47" cy="50" r="2"/><circle cx="54" cy="47" r="1.6"/><circle cx="56" cy="55" r="2.2"/><circle cx="49" cy="57" r="1.4"/><circle cx="60" cy="51" r="1.2"/></g>
+      </svg>
+    </div>
+    <div class="c prep-t" id="prep-t">Lock in the blind basket with a quarter teaspoon of detergent.</div>
+    <div class="c prep-s di" id="prep-s">8 × 10 s on, 10 s off · about 2½ min</div>
+    <div class="c bottom">
+      <span class="pill" data-go="s-menu"><span class="lbl">Back</span></span>
+      <span class="pill hold" data-start="prep"><span class="fill"></span>
+        <svg viewBox="0 0 10 12"><path d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="currentColor" stroke-width="1"/><path class="dd" d="M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z" fill="none" stroke="var(--crema)" stroke-width="1.1"/><path class="cd" d="M3.6 8a1.5 1.5 0 0 0 1.5 1.5" fill="none" stroke="var(--crema)" stroke-width="1"/></svg>
+        <span class="lbl">Hold to start</span></span>
+    </div>
+  </div>
+
+  <!-- Run (programs and flush) -->
+  <div class="scr" id="s-run">
+    <div class="c caps" style="top:40px" id="run-title">BACKFLUSH</div>
+    <div class="c cyc" id="cyc"></div>
+    <div class="c big"><span class="n" id="run-n">10</span><span class="u">s</span></div>
+    <div class="c phase" id="run-phase">Water on</div>
+    <div class="c bottom" id="run-bottom"></div>
+  </div>
+
+  <!-- Done -->
+  <div class="scr" id="s-done">
+    <div class="c chk"><svg width="56" height="56" viewBox="0 0 56 56" fill="none"><path d="M14 29l9 9 19-20" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="c done-t" id="done-t">Backflush done</div>
+    <div class="c done-s mu" id="done-s">Rinse the blind basket, then rinse the group.</div>
+    <div class="c bottom" id="done-bottom"></div>
+  </div>
+</div>
+
+<div class="ctl">
+  <h4>System center entry</h4>
+  <div class="seg" id="vEntry"><button data-v="tile" aria-pressed="true">Third tile</button><button data-v="pill">Pill under the lines</button></div>
+  <h4>Speed</h4>
+  <div class="seg" id="vSpeed"><button data-v="5" aria-pressed="true">5× (preview)</button><button data-v="1">Real time</button></div>
+  <h4>Theme</h4>
+  <div class="seg" id="vTheme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div>
+  <p>Start in the system center: tap <b>Clean</b>, pick a program, <b>hold</b> to start. Programs show <b>Hold to stop</b>; a flush (5 s) has no stop. After a backflush the hub offers the rinse.</p>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id), hub = $('hub');
+const DROP = 'M5 .8C5 .8 1.6 5.2 1.6 7.6a3.4 3.4 0 0 0 6.8 0C8.4 5.2 5 .8 5 .8Z';
+const P = {
+  backflush: { title: 'BACKFLUSH', on: 10, off: 10, n: 8, prep: 'Lock in the blind basket with a quarter teaspoon of detergent.', sub: '8 × 10 s on, 10 s off · about 2½ min',
+               done: 'Backflush done', doneSub: 'Rinse the detergent out of the blind basket, then rinse the group.', next: 'rinse', powder: true },
+  rinse:     { title: 'RINSE', on: 10, off: 10, n: 5, prep: 'Lock in the blind basket, clean, without detergent.', sub: '5 × 10 s on, 10 s off · about 1½ min',
+               done: 'Rinse done', doneSub: 'Swap back to your basket. Done for this week.', powder: false },
+  flush:     { title: 'FLUSH', on: 5, off: 0, n: 1 },
+};
+let speed = 5, cur = null, timer = 0;
+
+function show(id) { document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); }
+function holdPill(label, onDone, stop = false) {
+  const el = document.createElement('span');
+  el.className = 'pill hold';
+  el.innerHTML = `<span class="fill"></span>${stop ? '' : `<svg viewBox="0 0 10 12"><path d="${DROP}" fill="none" stroke="currentColor" stroke-width="1"/><path class="dd" d="${DROP}" fill="none" stroke="var(--crema)" stroke-width="1.1"/><path class="cd" d="M3.6 8a1.5 1.5 0 0 0 1.5 1.5" fill="none" stroke="var(--crema)" stroke-width="1"/></svg>`}<span class="lbl">${label}</span>`;
+  wireHold(el, onDone, stop);
+  return el;
+}
+function wireHold(el, onDone, stop) {
+  const fill = el.querySelector('.fill'), dd = el.querySelector('.dd'), cd = el.querySelector('.cd');
+  const dl = dd ? dd.getTotalLength() : 0, cl = cd ? cd.getTotalLength() : 0;
+  let p = 0, holding = false, last = 0, raf = 0;
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  if (stop) fill.style.background = 'var(--muted)';
+  const paint = () => {
+    const e = ease(p);
+    fill.style.clipPath = `inset(0 ${100 - e * 100}% 0 0 round 19px)`;
+    if (dd) { dd.style.strokeDasharray = dl; dd.style.strokeDashoffset = dl * (1 - ease(Math.min(p / .75, 1)));
+              cd.style.strokeDasharray = cl; cd.style.strokeDashoffset = cl * (1 - ease(Math.max((p - .7) / .3, 0))); }
+    el.style.borderColor = p > 0 ? `color-mix(in srgb, ${stop ? 'var(--muted)' : 'var(--crema)'} ${Math.round(e * 100)}%, var(--hair))` : '';
+    el.classList.toggle('held', holding);
+  };
+  const tick = t => { const dt = t - last; last = t; p = holding ? Math.min(1, p + dt / 700) : Math.max(0, p - dt / 220); paint();
+    if (holding && p >= 1) { holding = false; raf = 0; onDone(); setTimeout(() => { p = 0; paint(); }, 400); return; }
+    raf = (holding || p > 0) ? requestAnimationFrame(tick) : 0; };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); holding = true; if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } });
+  const up = () => { holding = false; };
+  addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
+  paint();
+}
+
+function prep(kind) {
+  cur = kind; const k = P[kind];
+  $('prep-title').textContent = k.title; $('prep-t').textContent = k.prep; $('prep-s').textContent = k.sub;
+  $('powder').style.display = k.powder ? '' : 'none';
+  show('s-prep');
+}
+function run(kind) {
+  cur = kind; const k = P[kind];
+  $('run-title').textContent = k.title;
+  $('cyc').innerHTML = k.n > 1 ? Array.from({ length: k.n }, (_, i) => `<svg viewBox="0 0 10 12" data-i="${i}"><path d="${DROP}" fill="none" stroke="var(--dot)" stroke-width="1"/></svg>`).join('') : '';
+  const bottom = $('run-bottom'); bottom.innerHTML = '';
+  if (k.n > 1) bottom.appendChild(holdPill('Hold to stop', () => finish(true), true));
+  else bottom.innerHTML = `<span class="lab"><svg viewBox="0 0 10 12"><path d="${DROP}" fill="none" stroke="var(--crema)" stroke-width="1"/></svg>Flushing</span>`;
+  show('s-run');
+  // phases: on, off, on, off ... (no off after the last)
+  const phases = []; for (let i = 0; i < k.n; i++) { phases.push(['on', k.on, i]); if (i < k.n - 1 && k.off) phases.push(['off', k.off, i]); }
+  let pi = 0, t0 = performance.now();
+  clearInterval(timer);
+  const step = () => {
+    const [ph, len, i] = phases[pi];
+    const left = len - (performance.now() - t0) / 1000 * speed;
+    if (left <= 0) { pi++; t0 = performance.now(); if (pi >= phases.length) return finish(false); return; }
+    $('run-n').textContent = kind === 'flush' ? left.toFixed(1) : Math.ceil(left);
+    $('run-phase').textContent = kind === 'flush' ? '' : (ph === 'on' ? 'Water on' : 'Pause');
+    $('run-phase').style.color = ph === 'on' ? 'var(--text)' : 'var(--muted)';
+    document.querySelectorAll('#cyc svg').forEach(s => {
+      const j = +s.dataset.i, path = s.firstChild;
+      path.setAttribute('stroke', j < i || (j === i && ph === 'off') ? 'var(--crema)' : (j === i ? 'var(--text)' : 'var(--dot)'));
+      path.setAttribute('fill', j < i || (j === i && ph === 'off') ? 'var(--crema)' : 'none');
+      s.classList.toggle('now', j === i && ph === 'on');
+    });
+  };
+  step(); timer = setInterval(step, 50);
+}
+function finish(stopped) {
+  clearInterval(timer); const k = P[cur];
+  if (cur === 'flush') return show('s-menu');
+  $('done-t').textContent = stopped ? `${k.title[0] + k.title.slice(1).toLowerCase()} stopped` : k.done;
+  $('done-s').textContent = stopped ? 'Stopped before the last cycle.' : k.doneSub;
+  const b = $('done-bottom'); b.innerHTML = '';
+  const close = document.createElement('span'); close.className = 'pill'; close.innerHTML = '<span class="lbl">Done</span>'; close.onclick = () => show('s-sc'); b.appendChild(close);
+  if (!stopped && k.next) b.appendChild(holdPill('Hold to rinse', () => run('rinse')));
+  show('s-done');
+}
+
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'); if (!g) return;
+  const v = g.dataset.go;
+  if (v === 'flush') run('flush'); else if (v.startsWith('prep-')) prep(v.slice(5)); else show(v);
+});
+wireHold(document.querySelector('#s-prep .hold'), () => run(cur));
+
+function seg(id, fn) { const el = $(id); el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); fn(b.dataset.v); }); }
+function entry(v) {
+  hub.classList.toggle('three', v === 'tile');
+  document.querySelector('.t3').style.display = v === 'tile' ? '' : 'none';
+  const b = $('sc-bottom'); b.innerHTML = '';
+  if (v === 'pill') { b.innerHTML = `<span class="pill" data-go="s-menu"><svg viewBox="0 0 24 24" style="width:18px;height:18px" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 6.5h14M7.5 4h9"/><path d="M8 10v3M12 10v5M16 10v3M10 16v2M14 16v2"/></svg><span class="lbl">Clean the machine</span></span>`; }
+}
+seg('vEntry', entry); seg('vSpeed', v => speed = +v); seg('vTheme', v => hub.classList.toggle('light', v === 'light'));
+entry('tile');
+</script>
+</body></html>

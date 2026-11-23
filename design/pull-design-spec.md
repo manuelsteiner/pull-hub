@@ -328,27 +328,46 @@ paddle never moved. Stopping works as now (`OUT` low at the weight, at max
 time, or on command). The hub's reed switch senses the brew solenoid, not the
 paddle, so the hub's shot clock works no matter who started the shot.
 
-ShotStopper changes (fork):
+ShotStopper changes (fork), checked against the sketch:
 
-- A new write characteristic, `0xFF17` command, separate from FF16:
-  start shot, stop, flush (seconds), backflush program, rinse program.
-  Writes outside the idle state are ignored, except stop.
-- The source of each run is fixed when it starts: paddle or remote. A run
-  started by one ignores starts from the other until it has ended and the
-  paddle reads open again. A remote start is refused while the paddle is on.
-- The kind is known for remote runs (shot, flush, backflush, rinse), so no
-  timing guesses for them; paddle runs keep today's rule (under 3 s / 8 s is
-  a flush). Reported in a new notify characteristic (`0xFF18`: source, kind,
-  cycle n of m), so FF12's values stay as they are for the companion app.
-- Programs (backflush: on/off cycles, then rinse) run on the ShotStopper, not
-  the hub: a hub that sleeps or drops BLE must never leave the pump on. Every
-  remote run has a hard maximum on the ShotStopper (a shot keeps
-  `MAX_SHOT_DURATION_S`).
-- One owner per run, no exceptions: a run started by the hub is ended by the
-  hub, the weight or max time (or the machine's switch), never by the paddle;
-  a paddle run never by the hub. Consistent and easy to explain: it is either
-  the paddle or the hub.
-- Weight stopping, tare and offset learning work as for a paddle shot.
+- How the sketch runs today: `loop()` tries to reach the scale once a second
+  (`scale.init()`, a 100 ms scan, longer while connecting) and only calls
+  `scaleConnected_task()` when the scale is there. That task holds all paddle
+  logic: debounce, start, the latch at `MIN_SHOT_DURATION_S` (3 s) that sets
+  `OUT` high, the weight and `MAX_SHOT_DURATION_S` (50 s) stops that set `OUT`
+  low. Without a scale the ShotStopper stays out of the way and the paddle
+  drives the Micra directly (full manual). That stays as it is.
+- New `0xFF17` command (write, 4 bytes `op, a, b, c`): `1` shot (uses FF11's
+  goal), `2` stop, `3` flush (`a` seconds), `4` backflush and `5` rinse (`a` s
+  on, `b` s off, `c` cycles). Hard limits on the ShotStopper, whatever the hub
+  sends: flush and "on" at most 15 s, "off" at most 30 s, at most 10 cycles.
+- New `0xFF18` run state (read + notify, on change only): source (none,
+  paddle, hub), kind (shot, flush, backflush, rinse), phase (idle, water on,
+  pause), cycle, cycles, and the last refusal (none, busy, paddle on, no
+  scale, manual armed, bad arguments). FF12 to FF16 keep their meaning, so the
+  companion app and older hubs are unaffected.
+- A remote runner for flush and programs in `loop()` itself, before the scale
+  part, so it works without a scale. It drives `OUT` from `millis()`
+  deadlines; a slow scale connect can delay the end of a phase by its own
+  length (well under a second while scanning, up to the connect timeout while
+  connecting), which is fine for cleaning. The paddle logic is skipped while
+  it runs.
+- A remote shot goes through the existing shot code: refused unless the scale
+  is connected and ready (FF15) and manual is off; then `OUT` high,
+  `setBrewingState(true)`, latched from the start (no status 2), weight and
+  max time stop it as today, `2` stop ends it with a new `ENDTYPE::REMOTE`. Its
+  status runs 1, 3, 4 like a flush, with FF18 saying who started it. Losing the
+  scale ends it, as it ends a paddle shot today.
+- Ownership: a remote start is refused while a run is active or the paddle
+  reads on (a plain `digitalRead(in)`, no scale needed). During a remote run
+  the paddle input is ignored; when it ends, paddle logic resumes only after
+  the input has read open for the debounce window. If the paddle was left on,
+  the Micra simply keeps brewing on it and that becomes a paddle run.
+- A hub that sleeps or disconnects never matters: every remote run ends on
+  its own (weight, time, last cycle).
+- About 150 to 200 lines in the sketch; no library changes. The simulator
+  (`tools/shotstopper-sim`) and `core` protocol tests get FF17/FF18 first, so
+  the hub side can be built and tested before the reflash.
 
 Hub:
 
@@ -372,10 +391,32 @@ Hub:
   120 ms later), and back on the second tap. A manual shot is paddle only, so
   there is no hold button then.
 - During a remote shot, holding the clock stops it.
-- A maintenance page in the system center: flush (a few seconds), backflush
-  (cycle n of m, the drop drains per cycle), rinse. These are not logged as
-  shots, which also closes the gap that long backflush cycles are logged as
-  shots today.
+- Clean (`design/mockups/clean.html`, interactive): a third system center
+  tile "Clean" (group-head icon; the three tiles shrink to 98 × 104 px), or,
+  if three in a row feels crowded, a "Clean the machine" pill under the
+  battery line (it then shares that slot with "Install update"). The Clean
+  page lists Flush (5 s), Backflush and Rinse, each with a one-line
+  description and a Back pill, like Info.
+- Backflush and rinse first show a prep screen: the blind basket drawn from
+  above (with crema detergent specks for the backflush), one sentence
+  ("Lock in the blind basket with a quarter teaspoon of detergent."), the
+  duration (dim), and Back + "Hold to start" (the same hold pill).
+- Running: small caps title, one small drop per cycle (filled crema when done,
+  the current one breathing), the seconds left in the phase as the big number,
+  and "Water on" (text) or "Pause" (muted) under it. Bottom slot: "Hold to
+  stop", the same pill with a muted fill. A stop is worth it for programs
+  (2 to 3 min, and the wrong basket or forgotten detergent happen); a 5 s
+  flush has none and shows the breathing drop with "Flushing" instead.
+- Done: the green check draws in, "Backflush done", what to do next ("Rinse
+  the detergent out of the blind basket, then rinse the group."), and Done +
+  "Hold to rinse", so the rinse follows without going back to the menu.
+- Defaults from La Marzocco's home guide: detergent backflush weekly, about
+  1/4 tsp in the blind basket, 8 to 10 s on and off for 8 to 10 cycles, then
+  rinse until no suds; water-only backflush daily, 5 to 7 cycles. PULL uses
+  8 x 10/10 s and 5 x 10/10 s. The Micra's own app also has a backflush guide
+  ("Start Cleaning"); whether that runs over BLE is unknown (not in Apollo2).
+- None of these are logged as shots, which also closes the gap that long
+  backflush cycles are logged as shots today.
 - Only offered when the ShotStopper reports the new firmware (FF17 present).
 
 To check before building:

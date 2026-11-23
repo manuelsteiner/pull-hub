@@ -268,9 +268,10 @@ When sound earns its place (the same rule as motion: it means something):
   including breathy and filling textures) either sounded like a notification
   or made it harsher. Wakes happen many times a day, often early. The
   sketches are in git history (commit 9b718e1, `tools/sound-sketch/intro.py`).
-  Still open: a sound on the crema curve alone, the logo's last stroke
-  (`tools/sound-sketch/curve.py`: glint, plip, stroke, notes, tock; sleep
-  mirrors it as the curve undraws).
+  A sound on the crema curve alone came closest (a falling plip as the curve
+  undraws on sleep fit well), but no moment on wake felt as right, and a
+  one-sided sound is worse than none. Decided: silent, like a phone or a
+  watch. Sketches in git history (commit b15da28, `tools/sound-sketch/curve.py`).
 - Silent: the carousel, "Saved", the shot start, screen changes.
 
 One voice for all of it: a water-drop "plip" (the drop is the UI's one motif)

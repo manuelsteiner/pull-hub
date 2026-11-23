@@ -417,10 +417,14 @@ Hub:
   flush has none and shows the breathing drop with "Flushing" instead. (A
   paddle flush is usually quicker: 1 to 2 s, never latched by the ShotStopper,
   never logged by the hub.)
-- Done: the green check draws in, "Detergent backflush done", what to do next
-  ("Rinse the blind basket, then backflush with water to wash the detergent
-  out."), and Done + "Hold to backflush with water", so it follows without
-  going back to the menu.
+- Done: the green check draws in, "Detergent backflush done" (or "Backflush
+  done"), what to do next ("Rinse the blind basket, then backflush with water
+  to wash the detergent out." / "Swap back to your basket."). No Done button:
+  like a finished shot, the countdown drop at the bottom drains (crema curve,
+  then the outline) and the hub sleeps. After the detergent backflush it also
+  offers "Hold to backflush with water" above the drop, and the countdown runs
+  6 times longer (about 40 s, time to rinse the basket); holding the pill
+  pauses it. A 2 s flush has no done screen: it goes back to the Clean page.
 - Defaults from La Marzocco's home guide: detergent backflush weekly, about
   1/4 tsp in the blind basket, 8 to 10 s on and off for 8 to 10 cycles, then
   rinse until no suds; water-only backflush daily, 5 to 7 cycles. PULL uses

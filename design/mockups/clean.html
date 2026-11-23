@@ -11,12 +11,12 @@
   .ctl p { color: var(--muted-foreground, #999); margin: 6px 0 0; line-height: 1.45; font-size: 12.5px; }
 
   .hub { --bg:#000; --text:#F2EEE7; --muted:#8C877F; --dim:#5F5C57; --hair:#2E2D2B; --crema:#C9A97A; --green:#A9C9A4;
-         --tile:#141413; --tileb:#2A2927; --div:#1A1918; --dot:#3A3936;
+         --tile:#141413; --tileb:#2A2927; --div:#1A1918; --dot:#3A3936; --track:#1F1E1D;
          position: relative; width: 368px; height: 448px; border-radius: 44px; background: var(--bg); overflow: hidden; flex: none;
          font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
          box-shadow: 0 0 0 6px #111, 0 0 0 7px #2a2a2a; touch-action: none; color: var(--text); }
   .hub.light { --bg:#F4F1EA; --text:#1C1A17; --muted:#6B665E; --dim:#8F897F; --hair:#D9D3C8; --crema:#9C7440; --green:#4C7547;
-               --tile:#FFFDF8; --tileb:#E3DDD2; --div:#ECE7DE; --dot:#D2CCC1; box-shadow: 0 0 0 6px #ddd8cf, 0 0 0 7px #c9c3b8; }
+               --tile:#FFFDF8; --tileb:#E3DDD2; --div:#ECE7DE; --dot:#D2CCC1; --track:#E6E1D7; box-shadow: 0 0 0 6px #ddd8cf, 0 0 0 7px #c9c3b8; }
   .scr { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s cubic-bezier(.2,.8,.2,1); }
   .scr.on { opacity: 1; pointer-events: auto; }
   .c { position: absolute; left: 0; right: 0; text-align: center; }
@@ -143,8 +143,16 @@
     <div class="c chk"><svg width="56" height="56" viewBox="0 0 56 56" fill="none"><path d="M14 29l9 9 19-20" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div class="c done-t" id="done-t">Backflush done</div>
     <div class="c done-s mu" id="done-s">Rinse the blind basket, then rinse the group.</div>
-    <div class="c bottom" id="done-bottom"></div>
+    <div class="c bottom" id="done-next" style="top:318px"></div>
+    <div class="c" style="bottom:21px; display:flex; justify-content:center">
+      <svg width="24" height="28" viewBox="0 0 64 72" fill="none" stroke-linecap="round">
+        <path d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" stroke="var(--track)" stroke-width="4"/>
+        <path id="cd-out" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" stroke="var(--muted)" stroke-width="4"/>
+        <path id="cd-cre" d="M24 46 a8 8 0 0 0 8 8" stroke="var(--crema)" stroke-width="4"/>
+      </svg>
+    </div>
   </div>
+  <div class="scr" id="s-sleep" data-go="s-sc"><div class="c di" style="top:210px; font-size:14px">asleep · tap to wake</div></div>
 </div>
 
 <div class="ctl">
@@ -154,7 +162,7 @@
   <div class="seg" id="vSpeed"><button data-v="5" aria-pressed="true">5× (preview)</button><button data-v="1">Real time</button></div>
   <h4>Theme</h4>
   <div class="seg" id="vTheme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div>
-  <p>Start in the system center: tap <b>Clean</b>, pick a program, <b>hold</b> to start. Backflushes show <b>Hold to stop</b>; a flush (2 s) has no stop. After the detergent backflush the hub offers the water backflush.</p>
+  <p>Start in the system center: tap <b>Clean</b>, pick a program, <b>hold</b> to start. Backflushes show <b>Hold to stop</b>; a flush (2 s) has no stop. Done screens dismiss themselves with the countdown drop, like a finished shot; after the detergent backflush it runs 6× longer (time to rinse the basket) and the hub offers the water backflush.</p>
 </div>
 </div>
 
@@ -240,10 +248,31 @@ function finish(stopped) {
   if (cur === 'flush') return show('s-menu');
   $('done-t').textContent = stopped ? `${k.name} stopped` : k.done;
   $('done-s').textContent = stopped ? 'Stopped before the last cycle.' : k.doneSub;
-  const b = $('done-bottom'); b.innerHTML = '';
-  const close = document.createElement('span'); close.className = 'pill'; close.innerHTML = '<span class="lbl">Done</span>'; close.onclick = () => show('s-sc'); b.appendChild(close);
-  if (!stopped && k.next) b.appendChild(holdPill('Hold to backflush with water', () => run('rinse')));
+  const b = $('done-next'); b.innerHTML = '';
+  const next = !stopped && k.next;
+  if (next) b.appendChild(holdPill('Hold to backflush with water', () => { cdStop(); run('rinse'); }));
   show('s-done');
+  // The shot's countdown drop: crema drains, then the outline unwinds, then sleep.
+  // 7 s like the done screen; 6x longer when the next step needs the basket swapped.
+  countdown(next ? 6 : 1);
+}
+let cdRaf = 0;
+function cdStop() { cancelAnimationFrame(cdRaf); cdRaf = 0; }
+function countdown(mult) {
+  cdStop();
+  const out = $('cd-out'), cre = $('cd-cre'), ol = out.getTotalLength(), cl = cre.getTotalLength();
+  out.style.strokeDasharray = ol; cre.style.strokeDasharray = cl;
+  let t = 0, last = performance.now();
+  const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  const f = now => {
+    const dt = (now - last) / 1000 * speed; last = now;
+    if (!document.querySelector('#s-done .hold.held')) t += dt / mult;   // holding the pill pauses it
+    cre.style.strokeDashoffset = -cl * ease(Math.min(Math.max((t - 1.2) / 1.2, 0), 1));
+    out.style.strokeDashoffset = -ol * ease(Math.min(Math.max((t - 2.4) / 4.6, 0), 1));
+    if (t >= 7) { cdRaf = 0; return show('s-sleep'); }
+    cdRaf = requestAnimationFrame(f);
+  };
+  cdRaf = requestAnimationFrame(f);
 }
 
 document.addEventListener('click', e => {

@@ -48,7 +48,7 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 | `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
 | `backend/` | PocketBase hub API (migrations, JS hooks, tests) for the `pull-pb` container. See `backend/README.md`, `docs/hub-api.md`. | PocketBase 0.40.6 |
 | `design/` | Design spec and HTML prototype (the reference for the UI). | |
-| `tools/` | `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter). | Python |
+| `tools/` | `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter), `sound-sketch/` (sound ideas as WAVs, see the design spec). | Python |
 
 Partitions (`firmware/partitions.csv`, 16 MB): `nvs` 24K, `otadata`, `ota_0` and `ota_1` 7 MB each, `queue` 1 MB (LittleFS, offline shot queue), `coredump` 64K.
 

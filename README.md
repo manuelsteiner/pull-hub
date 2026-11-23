@@ -64,7 +64,7 @@ cd /work/firmware && cargo build --release
 Render the UI headless (no window, no X) to PNG frames in `ui/trial-frames/`:
 
 ```sh
-cd /work && cargo run --release -p pull-ui --example trial -- all   # or wake-vector, wake-lines, shot-warm, carousel, done
+cd /work && cargo run --release -p pull-ui --example trial -- all   # or wake-vector, wake-lines, sleep, shot-warm, carousel, done
 ```
 
 `PULL_THEME=light` renders the light theme into `<scenario>-light`. The `bag`

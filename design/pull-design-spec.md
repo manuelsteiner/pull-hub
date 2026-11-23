@@ -297,3 +297,68 @@ Update line, wanted either way: replace "Update 0.3.2 ready" plus the
 separate "Install now" pill with one pill, download icon + "Install update
 0.3.2". It says what a tap does and saves a line (about 30 px), which is what
 lets option A fit.
+
+## Idea for later: start shots, flushes and backflushes from the hub (not decided)
+
+Looked at on 2026-11-23 against the fork's sketch
+(`AcaiaArduinoBLE/examples/shotStopper/shotStopper.ino`, `FORK.md`). Needs a
+ShotStopper reflash and a hub update; nothing is built.
+
+Why it should work: the ShotStopper's `OUT` is wired across the paddle switch.
+Today it latches `OUT` high about 3 s into a shot and the paddle goes back,
+so for the rest of every shot `OUT` alone keeps the Micra brewing. A remote
+start is the same thing started earlier: `OUT` high from second 0 with the
+paddle never moved. Stopping works as now (`OUT` low at the weight, at max
+time, or on command). The hub's reed switch senses the brew solenoid, not the
+paddle, so the hub's shot clock works no matter who started the shot.
+
+ShotStopper changes (fork):
+
+- A new write characteristic, `0xFF17` command, separate from FF16:
+  start shot, stop, flush (seconds), backflush program, rinse program.
+  Writes outside the idle state are ignored, except stop.
+- The source of each run is fixed when it starts: paddle or remote. A run
+  started by one ignores starts from the other until it has ended and the
+  paddle reads open again. A remote start is refused while the paddle is on.
+- The kind is known for remote runs (shot, flush, backflush, rinse), so no
+  timing guesses for them; paddle runs keep today's rule (under 3 s / 8 s is
+  a flush). Reported in a new notify characteristic (`0xFF18`: source, kind,
+  cycle n of m), so FF12's values stay as they are for the companion app.
+- Programs (backflush: on/off cycles, then rinse) run on the ShotStopper, not
+  the hub: a hub that sleeps or drops BLE must never leave the pump on. Every
+  remote run has a hard maximum on the ShotStopper (a shot keeps
+  `MAX_SHOT_DURATION_S`).
+- A paddle pull and release during a remote run stops it (if the input can see
+  the paddle while `OUT` is high, see below). Otherwise, like today after the
+  latch, the paddle cannot stop it; only the hub, the weight, max time or the
+  machine's switch can.
+- Weight stopping, tare and offset learning work as for a paddle shot.
+
+Hub:
+
+- Ready screen hint: "Pull the paddle or hold to start". Hold, not tap: a tap
+  on the target already arms the manual shot, and the screen gets touched
+  while placing the cup. While held (about 0.6 s) the drop outline draws in as
+  the progress ring, then the shot starts like a warm shot without the paddle
+  swing.
+- During a remote shot, holding the clock stops it.
+- A maintenance page in the system center: flush (a few seconds), backflush
+  (cycle n of m, the drop drains per cycle), rinse. These are not logged as
+  shots, which also closes the gap that long backflush cycles are logged as
+  shots today.
+- Only offered when the ShotStopper reports the new firmware (FF17 present).
+
+To check before building:
+
+- The V3 board: does `IN` read the paddle independently of `OUT`, or does `OUT`
+  closing the switch also pull `IN`? Decides whether the paddle can stop a
+  remote run. Schematic or a bench test with serial logging.
+- That the Micra starts on an `OUT` closure with the paddle off (it already
+  keeps brewing on one after the latch, so this is expected).
+- Access: the fork's BLE has no pairing, and up to two clients can connect.
+  Anyone in range with a BLE app could start the pump (hot water from an empty
+  group). Options: accept remote starts only from a bonded client, or require
+  a shared secret with the command (in `secrets.rs` on both sides). At home the
+  risk is small, but decide before shipping.
+- The machine must be on; in standby a closure does nothing. With the Micra
+  BLE idea above the hub could check, or switch it on.

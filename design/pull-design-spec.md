@@ -434,8 +434,12 @@ Hub:
   ("Start Cleaning"); whether that runs over BLE is unknown (not in Apollo2).
 - Later, with the server or the future backend: the hub logs every cleaning
   run (kind, time, stopped early or not) like a shot, and the server decides
-  what is due (water backflush daily on days with shots, detergent weekly, or
-  after so many shots; La Marzocco's guide) and says so in `/hub/state`. The
+  what is due and says so in `/hub/state`. By shots since the last one, not by
+  days: La Marzocco's daily/weekly schedule assumes daily use, and here it is
+  a few shots a week. Starting point (settings on the server, tune later):
+  water backflush after about 10 shots, detergent after about 50 shots or two
+  months, whichever comes first (coffee oils go rancid over time even with
+  few shots). The
   hub shows it quietly: a small crema dot on the Clean tile, and "Due · last
   one 2 days ago" (crema) instead of the description on that row. Not amber:
   amber is for problems that affect the next shot. Maybe also once a day as the

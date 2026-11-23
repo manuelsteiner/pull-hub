@@ -372,6 +372,18 @@ fn main() {
         ]);
         play_hub(&fb, &mut ui, "system-center", 14_800, s);
     }
+    if run("hotspot-saved") {
+        // Setup page, the phone joins and saves: the hotspot stops and the
+        // system center closes straight to the ready screen (no menu flash).
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4500, Step::Tap((135, 200))), // Setup tile
+            (6500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
+            (9000, Step::Hub(Input::Hotspot(HotspotEvent::Saved))),
+        ]);
+        play_hub(&fb, &mut ui, "hotspot-saved", 11_000, s);
+    }
     if run("theme") {
         let mut s = hub_boot(ALL_UP);
         s.extend([

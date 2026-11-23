@@ -28,6 +28,8 @@ pub const PULL_ZONE_PX: i32 = 55; // 36 * 1.53
 const SHEET_MS: u32 = 450;
 const PAGE_MS: u32 = 350;
 const IDLE_CLOSE_MS: u32 = 30_000;
+/// A hotspot stop this soon after a touch was the "Stop hotspot" tap.
+const STOP_TAP_MS: u32 = 2_000;
 
 use crate::theme::color::{ROW_LINE, TILE_BORDER, TILE_FILL};
 
@@ -237,6 +239,9 @@ pub struct SystemCenter {
     dragging: Option<f32>,
     last_touch: u32,
     hotspot: Option<HotspotInfo>,
+    /// The hotspot stopped without a tap (timed out, or the phone saved the
+    /// settings): close straight to the ready screen.
+    close_to_ready: bool,
 }
 
 impl SystemCenter {
@@ -369,6 +374,7 @@ impl SystemCenter {
             dragging: None,
             last_touch: 0,
             hotspot: None,
+            close_to_ready: false,
         };
         sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![] });
         sc.set_theme_mode(ThemeMode::Dark);
@@ -632,7 +638,13 @@ impl SystemCenter {
             }
             None => {
                 if self.page == Page::Setup {
-                    self.show_page(now, Page::Menu, false);
+                    // Stopped by a tap on "Stop hotspot": the menu. Timed out, or
+                    // the phone saved the settings: back to the ready screen.
+                    if self.open && now >= self.last_touch + STOP_TAP_MS {
+                        self.close_to_ready = true;
+                    } else {
+                        self.show_page(now, Page::Menu, false);
+                    }
                 }
             }
         }
@@ -664,6 +676,9 @@ impl SystemCenter {
             s.stop_rect = Rect { x: (W - pw) / 2, y, w: pw, h: ph }.hit();
             let dot = if s.phone { 1.0 } else { breathe(1600, s.status_since, now) };
             s.status_dot.set_opa(dot);
+        }
+        if std::mem::take(&mut self.close_to_ready) && self.open {
+            return self.release(now, -2 * SNAP_PX);
         }
         // 30 s without a touch closes it (not while the hotspot page is up).
         if self.open && self.dragging.is_none() && self.page != Page::Setup && now >= self.last_touch + IDLE_CLOSE_MS {

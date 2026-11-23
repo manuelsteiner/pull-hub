@@ -395,8 +395,9 @@ Hub:
   so without one the ShotStopper refuses it and the hub does not offer it.
   Flush and both backflushes still work without a scale (they are timed).
 - During a remote shot, holding the clock stops it.
-- Clean (`design/mockups/clean.html`, interactive): a third system center
-  tile "Clean" (group-head icon; the three tiles shrink to 98 × 104 px), or,
+- Clean (`design/mockups/clean.html`, interactive): a system center tile
+  "Clean", first in the row (Clean, Setup, Info; group-head icon; the three
+  tiles shrink to 98 × 104 px), or,
   if three in a row feels crowded, a "Clean the machine" pill under the
   battery line (it then shares that slot with "Install update"). The Clean
   page lists Flush (2 s, nothing in the group, into the drip tray),
@@ -421,7 +422,8 @@ Hub:
   done"), what to do next ("Rinse the blind basket, then backflush with water
   to wash the detergent out." / "Swap back to your basket."). No Done button:
   like a finished shot, the countdown drop at the bottom drains (crema curve,
-  then the outline) and the hub sleeps. After the detergent backflush it also
+  then the outline) and the ready screen returns (see "Proposal: done goes
+  back to ready" below). After the detergent backflush it also
   offers "Hold to backflush with water" above the drop, and the countdown runs
   6 times longer (about 40 s, time to rinse the basket); holding the pill
   pauses it. A 2 s flush has no done screen: it goes back to the Clean page.
@@ -430,6 +432,14 @@ Hub:
   rinse until no suds; water-only backflush daily, 5 to 7 cycles. PULL uses
   8 x 10/10 s with detergent and 5 x 10/10 s with water. The Micra's own app also has a backflush guide
   ("Start Cleaning"); whether that runs over BLE is unknown (not in Apollo2).
+- Later, with the server or the future backend: the hub logs every cleaning
+  run (kind, time, stopped early or not) like a shot, and the server decides
+  what is due (water backflush daily on days with shots, detergent weekly, or
+  after so many shots; La Marzocco's guide) and says so in `/hub/state`. The
+  hub shows it quietly: a small crema dot on the Clean tile, and "Due · last
+  one 2 days ago" (crema) instead of the description on that row. Not amber:
+  amber is for problems that affect the next shot. Maybe also once a day as the
+  wake bottom line ("Backflush due"), like "Updated to x.y.z".
 - Considered and left out: an automatic flush after a shot, or a flush button
   on the done screen. The portafilter has to come off first, and when that
   happens is unknown (often later, while steaming milk); a button on the done
@@ -455,3 +465,25 @@ To check before building:
   risk is small, but decide before shipping.
 - The machine must be on; in standby a closure does nothing. With the Micra
   BLE idea above the hub could check, or switch it on.
+
+## Proposal: done goes back to ready (not decided)
+
+Raised on 2026-11-23 with the Clean screens. Today the done screen's countdown
+ends with a fade to black and sleep (no sleep animation); only the ready
+screen's idle timeout (60 s, `HubConfig::idle_sleep_ms`) plays the sleep
+animation. Proposed: every done screen (shot, backflush) ends by
+cross-fading to the ready screen, and sleeping happens only from there, after
+the idle timeout, always with the sleep animation.
+
+- Consistent: one way to fall asleep, always the same animation; the countdown
+  drop means "this closes by itself" everywhere.
+- Several shots in a row land on the ready screen with the next bean and the
+  hold button (the paddle already works from anywhere, the hold button only
+  on ready).
+- After a flush from the Clean page, back on ready as well (re-entering Clean
+  for another one is fine; flushes are mostly done with the paddle).
+- Cost: the hub stays awake up to 60 s longer after each shot (display and
+  radios). Small at about five shots a day, but measure it on the board; a
+  shorter idle timeout right after a done screen is the fallback.
+- Code: the done countdown in `core/src/hub.rs` goes to ready instead of
+  sleep; tests in `core/tests/hub.rs` follow.

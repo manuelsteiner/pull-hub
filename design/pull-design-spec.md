@@ -390,6 +390,10 @@ Hub:
   with the paddle" (pill fades and shrinks to .94 in 300 ms, the text rises in
   120 ms later), and back on the second tap. A manual shot is paddle only, so
   there is no hold button then.
+- No auto-stop (Stopper or scale missing): the same morph to "No auto-stop:
+  stop with the paddle". A hub-started shot needs the scale to end on its own,
+  so without one the ShotStopper refuses it and the hub does not offer it.
+  Flush, backflush and rinse still work without a scale (they are timed).
 - During a remote shot, holding the clock stops it.
 - Clean (`design/mockups/clean.html`, interactive): a third system center
   tile "Clean" (group-head icon; the three tiles shrink to 98 × 104 px), or,

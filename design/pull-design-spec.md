@@ -263,19 +263,18 @@ When sound earns its place (the same rule as motion: it means something):
 - Paddle can go back (cold shot, the hint turns green): a soft double tick.
 - Problem during a shot (for example the Stopper lost): a softer falling
   minor third. Informs, never blocks.
-- Wake: optional, at most a single quiet "plip" as the outline starts. Never
-  on a reed wake (that goes straight to the shot). Sleep: a very quiet falling
-  plip as the screen fades, or nothing.
+- Wake and sleep: silent. The drop animation is the intro and outro; every
+  sound tried on it (single chimes, and sketches that followed the stroke,
+  including breathy and filling textures) either sounded like a notification
+  or made it harsher. Wakes happen many times a day, often early. The
+  sketches are in git history (commit 9b718e1, `tools/sound-sketch/intro.py`).
 - Silent: the carousel, "Saved", the shot start, screen changes.
 
 One voice for all of it: a water-drop "plip" (the drop is the UI's one motif)
 and a soft glass bell, fundamentals at 880 Hz and up (a tiny speaker has no
 bass). Sketches: `tools/sound-sketch/synth.py` writes the WAVs (wake A-D,
-done chime and done plip, latch tick, problem). `tools/sound-sketch/intro.py`
-writes wake and sleep sketches that follow the drop animation instead of
-pinging (E stroke, F air, G bloom, H fill); sleep is the wake played
-backwards, like the animation, and every wake settles on E6 + A6, the done
-chime's interval. Favourites so far: the bell chime or the two plips for done. Judge them on the
+done chime and done plip, latch tick, problem). Favourites so far: the bell
+chime or the two plips for done. Judge them on the
 board's speaker, not on a computer.
 
 Settings, two options (`design/mockups/system-center-sound.png`: A then B,

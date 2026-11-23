@@ -282,7 +282,12 @@ chime or the two plips for done. `tools/sound-sketch/touch.py` sketches the
 other approach, short dry sounds on touch (a tock when a bean settles in the
 carousel, on arming the manual shot, on the appearance button; wood or dry)
 and a porcelain family (spoon on a cup: two taps for done, one for the latch,
-a damped knock for a problem). Judge them on the
+a damped knock for a problem). `tools/sound-sketch/haptic.py` is the fuller
+set: sound standing in for haptics (tap, detent when the system center is
+pulled far enough, end of the bean list, manual on/off) and for things that
+happened (done, latch, problem, back to normal, synced), each in five
+families (taptic, wood, porcelain, drop, bell), patterned like a watch's
+haptics: success two rising, failure three falling. Judge them on the
 board's speaker, not on a computer.
 
 Settings, two options (`design/mockups/system-center-sound.png`: A then B,

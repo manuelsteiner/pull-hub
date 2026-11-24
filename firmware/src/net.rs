@@ -499,7 +499,7 @@ impl Net {
     fn download(&self, m: &Manifest, scheme: &str) -> Result<(), String> {
         let url = update::urls(&self.creds.updates, &m.file)
             .into_iter()
-            .find(|u| u.starts_with(scheme))
+            .find(|u| u.starts_with(&format!("{scheme}://")))
             .ok_or("no image URL")?;
         let r = get(&url, Duration::from_secs(30), |resp| {
             match resp.content_len() {

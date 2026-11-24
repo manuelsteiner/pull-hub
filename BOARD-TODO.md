@@ -12,15 +12,15 @@ The step-by-step plan with console commands and expected results is
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] BLE against the simulator, then the real ShotStopper.
 - [ ] Remote runs (hold to start, Clean): simulator first, then the
-      ShotStopper on the `remote-start` firmware (a reflash: ask first).
+      ShotStopper on the `ota` firmware (contains `remote-start`; a reflash: ask first).
 - [ ] Hold pill and cleaning screen frame rate (the pill redraws its canvas
       every frame while held).
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
 - [ ] OTA install, self-test and rollback; signed manifest from the update
       host, HTTPS with the certificate bundle and the HTTP fallback, the
       blocked build after a rollback (board-test-plan 8).
-- [ ] The ShotStopper's FF19 update status on the Info page (needs its `ota`
-      firmware: a reflash, ask first).
+- [ ] The ShotStopper's FF19 update status on the Info page (the same `ota`
+      firmware as the remote runs).
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

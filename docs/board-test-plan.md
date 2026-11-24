@@ -93,7 +93,7 @@ board. Work through it in order; each step names the console command
    none of it is logged as a shot. `--no-remote`: no pill, no Clean tile.
    The console's `remote <shot|stop|flush|backflush|detergent>` does the same
    without touching the screen.
-8. The real ShotStopper on the `remote-start` firmware (its own bench plan in
+8. The real ShotStopper on the `ota` firmware (it contains `remote-start`; its own bench plan in
    the fork's `local/remote-start-summary.md` first; flashing it needs a yes):
    a hub shot with the cup on the scale, a flush, a water backflush in the
    blind basket, and one with the hub switched off mid-run (the ShotStopper

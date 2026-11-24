@@ -49,7 +49,9 @@ WebP as uploaded; 404 when the bean has none. The hub decodes it with
 ```
 
 `id` is the client id from `core::queue::ShotId` (15 chars `[a-z0-9]`).
-`started_at`, `yield_dg`, `target_g`, `bean_id` may be `null`.
+`started_at`, `yield_dg`, `target_g`, `bean_id` may be `null`. `stopped_by`
+is `stopper` (at the weight or max time), `paddle` (the paddle went back) or
+`hub` ("Hold to stop" on a shot started from the hub).
 
 | Status | Meaning | Queue |
 |---|---|---|

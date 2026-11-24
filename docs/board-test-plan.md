@@ -85,8 +85,8 @@ board. Work through it in order; each step names the console command
 7. Remote runs, first against the simulator (FF17/FF18 on by default):
    the ready screen shows "Move paddle or hold to start"; hold it 0.7 s:
    simulator logs `write command <- 01 00 00 00`, the shot screen shows
-   "Stopping at 36 g" with no paddle swing; hold the clock: `02 00 00 00`,
-   saved as stopped by the paddle. Simulator `paddle 1`, hold again: the
+   "Stopping at 36 g" with no paddle swing; hold "Stopping at 36 g" (it reads
+   "Hold to stop"): `02 00 00 00`, saved with `stopped_by` "hub". Simulator `paddle 1`, hold again: the
    ready screen says "Move the paddle back first" in amber for 4 s.
    System center: a Clean tile first; Flush, both backflushes (prep page,
    hold to start), the cycle drops and phases follow the simulator's FF18;

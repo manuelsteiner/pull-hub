@@ -511,7 +511,7 @@ fn main() {
     }
     if run("hold-start") {
         // The ShotStopper takes remote starts: hold the pill (0.7 s fills it),
-        // the shot runs; holding the clock stops it.
+        // the shot runs; holding "Stopping at 36 g" stops it.
         REFUSE.store(0, Ordering::Relaxed);
         let mut s = hub_boot(ALL_UP);
         s.extend([
@@ -519,7 +519,9 @@ fn main() {
             // Let go early once (it runs back), then hold it full.
             (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 400 }),
             (4400, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
-            (9000, Step::Drag { a: (184, 220), b: (184, 220), ms: 900 }),
+            // Let go of "Stopping at 36 g" early once, then hold it: the shot stops.
+            (8000, Step::Drag { a: (184, 393), b: (184, 393), ms: 350 }),
+            (9000, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
         ]);
         play_hub(&fb, &mut ui, "hold-start", 13_000, s);
     }

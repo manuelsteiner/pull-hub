@@ -56,6 +56,8 @@ pub enum StoppedBy {
     Stopper,
     /// The paddle went back (no brew-by-weight, or before the latch).
     Paddle,
+    /// "Hold to stop" on the hub (a shot started from the hub).
+    Hub,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +235,7 @@ impl Queue {
                     w.u8(match r.stopped_by {
                         StoppedBy::Stopper => 0,
                         StoppedBy::Paddle => 1,
+                        StoppedBy::Hub => 2,
                     });
                 }
                 Op::SetBean { id, bean_id } => {
@@ -271,6 +274,7 @@ impl Queue {
                     stopped_by: match r.u8()? {
                         0 => StoppedBy::Stopper,
                         1 => StoppedBy::Paddle,
+                        2 => StoppedBy::Hub,
                         _ => return Err(DecodeError::Invalid),
                     },
                 }),
@@ -514,6 +518,7 @@ mod tests {
         let mut q = Queue::new();
         q.push_shot(shot(1, Some("gatomboya")));
         q.push_shot(ShotRecord { started_at: None, yield_dg: None, target_g: None, bean_id: None, stopped_by: StoppedBy::Paddle, ..shot(2, None) });
+        q.push_shot(ShotRecord { stopped_by: StoppedBy::Hub, ..shot(3, None) });
         q.set_bean(&id(9), None);
         q.set_yield(&id(8), 355);
         let bytes = q.encode();

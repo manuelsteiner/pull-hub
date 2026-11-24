@@ -2,7 +2,8 @@
 
 use pull_core::ui::{ShotMode, ShotPhase};
 
-use super::common::{breathe, centre, BottomLine, IconKind, NumberUnit};
+use super::common::{breathe, centre, BottomLine, IconKind, NumberUnit, Rise};
+use super::hold::HoldPill;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, VCanvas};
 use crate::motion::{Ease, Tween};
@@ -103,12 +104,9 @@ pub struct ShotScreen {
     label_color: Tween,
     label_color_from: u32,
     label_color_to: u32,
-    /// Remote shot: the finger is on the clock since this time, and the hold
-    /// progress (0..1) the clock shows by dimming.
-    hold: Option<u32>,
-    hold_p: f32,
-    /// Let go early: when, and the progress then (it runs back).
-    let_go: Option<(u32, f32)>,
+    /// Remote shot: "Stopping at 36 g" as a pill; held, it says "Hold to
+    /// stop" and fills, then stops the shot.
+    pub stop: HoldPill,
     stop_sent: bool,
 }
 
@@ -119,8 +117,7 @@ const RELEASE_AFTER_MS: u32 = 1600;
 const MINI_BACK_MS: u32 = 1500;
 /// Label swap: fade out, change, fade in (`transition: opacity .3s`).
 const SWAP_MS: u32 = 300;
-/// Remote shot: holding the clock this long stops it (like the hold pill).
-const HOLD_STOP_MS: f32 = 700.0;
+
 
 impl ShotScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> ShotScreen {
@@ -130,6 +127,8 @@ impl ShotScreen {
         let fs = px(56.0);
         let clock = NumberUnit::new(&mut root, fonts.big, fs, fonts.unit, "s", c.x.round() as i32, (c.y - fs as f32 / 2.0).round() as i32);
         let label = BottomLine::new(&mut root, fonts.body);
+        let mut stop = HoldPill::with_held(&mut root, fonts, "Stopping at 36 g", "Hold to stop", "Stopping at 999 g", true);
+        stop.center_at(W / 2, px(292.0 - 22.0) - fonts.body.line_height / 2);
         ShotScreen {
             root,
             paddle,
@@ -145,45 +144,24 @@ impl ShotScreen {
             label_color: Tween::hold(1.0),
             label_color_from: color::MUTED,
             label_color_to: color::MUTED,
-            hold: None,
-            hold_p: 0.0,
-            let_go: None,
+            stop,
             stop_sent: false,
         }
     }
 
-    /// Whether a touch at (x, y) is on the clock of a remote shot.
-    pub fn clock_hit(&self, _x: i32, y: i32) -> bool {
-        // The whole middle band: the clock is big, the screen has nothing else to tap.
-        self.mode == ShotMode::Remote && !self.stop_sent && (px(60.0)..px(232.0)).contains(&y)
+    /// Whether a touch at (x, y) is on the stop pill of a remote shot.
+    pub fn stop_hit(&self, x: i32, y: i32) -> bool {
+        self.mode == ShotMode::Remote && !self.stop_sent && self.stop.hit(x, y)
     }
 
-    pub fn press(&mut self, now: u32) {
-        if self.mode == ShotMode::Remote && !self.stop_sent {
-            self.hold = Some(now);
+    /// Advance the stop pill; true once when it filled.
+    pub fn stop_done(&mut self, now: u32) -> bool {
+        if self.mode != ShotMode::Remote {
+            return false;
         }
-    }
-
-    pub fn release(&mut self, now: u32) {
-        if self.hold.take().is_some() {
-            self.let_go = Some((now, self.hold_p));
-        }
-    }
-
-    /// Advance the hold; true once when the clock was held long enough.
-    pub fn hold_done(&mut self, now: u32) -> bool {
-        self.hold_p = match (self.hold, self.let_go) {
-            (Some(t), _) => (now.saturating_sub(t) as f32 / HOLD_STOP_MS).min(1.0),
-            // Back quickly when let go (like the pill, ~0.2 s from full).
-            (None, Some((t, p))) => (p - now.saturating_sub(t) as f32 / 220.0).max(0.0),
-            (None, None) => 0.0,
-        };
-        if self.hold.is_some() && self.hold_p >= 1.0 {
-            self.hold = None;
-            self.stop_sent = true;
-            return true;
-        }
-        false
+        let fired = self.stop.update(now);
+        self.stop_sent |= fired;
+        fired
     }
 
     pub fn start(&mut self, now: u32, mode: ShotMode, target_g: u16) {
@@ -194,11 +172,11 @@ impl ShotScreen {
         self.latched = None;
         self.shown_label = None;
         self.swap = None;
-        self.hold = None;
-        self.hold_p = 0.0;
-        self.let_go = None;
         self.stop_sent = false;
-        self.clock.set_num_color(color::TEXT);
+        self.stop.reset();
+        self.stop.set_label(&format!("Stopping at {target_g} g"));
+        self.stop.node().set_hidden(mode != ShotMode::Remote);
+        self.label.set_opa(if mode == ShotMode::Remote { 0.0 } else { 1.0 });
         self.clock.set("0.0");
         self.set_label_color(now, color::MUTED, color::MUTED);
         self.update(now);
@@ -285,9 +263,8 @@ impl ShotScreen {
                 self.paddle.node().set_hidden(true);
                 self.clock.transform(0.0, 1.0);
                 self.clock.node().set_opa(1.0);
-                let e = 1.0 - (1.0 - self.hold_p).powi(3);
-                self.clock.set_num_color(color::mix(color::TEXT, color::MUTED, if self.stop_sent { 1.0 } else { e }));
-                self.show_label(now, Label::Stopping);
+                Rise::new(self.started + 150, 400).apply(self.stop.node(), now);
+                return;
             }
             ShotMode::Cold | ShotMode::TimingOnly => {
                 // Plain clock, full size; after a wake-up it appears after ~0.4 s.

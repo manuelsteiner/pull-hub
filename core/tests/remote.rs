@@ -179,7 +179,7 @@ fn a_remote_shot_runs_to_the_weight_and_is_saved() {
 }
 
 #[test]
-fn holding_the_clock_stops_a_remote_shot() {
+fn hold_to_stop_ends_a_remote_shot_and_logs_it_as_stopped_on_the_hub() {
     let mut s = Sim::new(true);
     s.ui(UiEvent::HoldStart);
     s.run_state([2, 1, 1, 0, 0, 0], true);
@@ -192,7 +192,7 @@ fn holding_the_clock_stops_a_remote_shot() {
     s.run(10_500, false);
     let saved = s.saved();
     assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0].stopped_by, StoppedBy::Paddle);
+    assert_eq!(saved[0].stopped_by, StoppedBy::Hub);
 }
 
 #[test]

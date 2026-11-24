@@ -67,10 +67,16 @@ pub struct HoldPill {
     node: Node,
     canvas: VCanvas,
     label: Text,
+    /// Shown instead of `label` while held ("Hold to stop" on "Stopping at 36 g").
+    held: Option<Text>,
     stop: bool,
     w: i32,
     x: i32,
     y: i32,
+    /// Left padding plus the drop's room: where the label area starts.
+    text_x: i32,
+    cx: i32,
+    cy: i32,
     /// Drop outline and crema curve in canvas px (pills with the drop).
     drop: Option<(Polyline, Polyline)>,
     p: f32,
@@ -84,19 +90,33 @@ impl HoldPill {
     /// `drop`: the small drop before the label (start pills); `stop`: the
     /// muted fill of "Hold to stop".
     pub fn new(parent: &mut Node, fonts: &Fonts, label: &str, drop: bool, stop: bool) -> HoldPill {
+        Self::build(parent, fonts, label, None, label, drop, stop)
+    }
+
+    /// A pill whose label changes while held (`held`), and can change later
+    /// with [`HoldPill::set_label`] up to the width of `widest`.
+    pub fn with_held(parent: &mut Node, fonts: &Fonts, label: &str, held: &str, widest: &str, stop: bool) -> HoldPill {
+        Self::build(parent, fonts, label, Some(held), widest, false, stop)
+    }
+
+    fn build(parent: &mut Node, fonts: &Fonts, label: &str, held: Option<&str>, widest: &str, drop: bool, stop: bool) -> HoldPill {
         let mut node = Node::container(parent, 0, 0, 1, H);
         node.set_radius(H / 2);
         node.set_border(2, color::HAIRLINE);
         let (pad_l, pad_r) = if drop { (13, 17) } else { (17, 17) };
         let icon_w = if drop { DROP_W.round() as i32 + GAP } else { 0 };
-        let w = pad_l + icon_w + text_width(fonts.body, label, 0) + pad_r;
-        node.set_size(w, H);
-        // The fill and the drop under the label.
-        let canvas = VCanvas::new(&mut node, 0, 0, w as u32, H as u32);
+        let tw = |t: &str| text_width(fonts.body, t, 0);
+        let max_w = pad_l + icon_w + tw(widest).max(tw(label)).max(held.map_or(0, tw)) + pad_r;
+        // The fill and the drop under the label (sized for the widest label).
+        let canvas = VCanvas::new(&mut node, 0, 0, max_w as u32, H as u32);
         let mut label_t = Text::new(&mut node, fonts.body, color::MUTED);
         label_t.set_text(label);
-        let lh = label_t.font.line_height;
-        label_t.node().set_pos(pad_l + icon_w, (H - lh) / 2);
+        let held = held.map(|h| {
+            let mut t = Text::new(&mut node, fonts.body, color::TEXT);
+            t.set_text(h);
+            t.node().set_hidden(true);
+            t
+        });
         let drop = drop.then(|| {
             let s = DROP_W / 64.0;
             let m = Affine::translate(pad_l as f32, (H as f32 - DROP_H) / 2.0).then(&Affine::scale(s));
@@ -106,9 +126,56 @@ impl HoldPill {
             };
             (take(paths::DROP), take(paths::CREMA))
         });
-        let mut pill = HoldPill { node, canvas, label: label_t, stop, w, x: 0, y: 0, drop, p: 0.0, holding: false, last: 0, full_at: None, drawn: None };
+        let mut pill = HoldPill {
+            node,
+            canvas,
+            label: label_t,
+            held,
+            stop,
+            w: 0,
+            x: 0,
+            y: 0,
+            text_x: pad_l + icon_w,
+            cx: W / 2,
+            cy: H / 2,
+            drop,
+            p: 0.0,
+            holding: false,
+            last: 0,
+            full_at: None,
+            drawn: None,
+        };
+        pill.layout();
         pill.draw();
         pill
+    }
+
+    /// Size the pill for its labels and centre them in the text area.
+    fn layout(&mut self) {
+        let pad_r = 17;
+        let lw = self.label.width();
+        let hw = self.held.as_ref().map_or(0, |t| t.width());
+        let area = lw.max(hw);
+        self.w = self.text_x + area + pad_r;
+        self.node.set_size(self.w, H);
+        let lh = self.label.font.line_height;
+        let tx = self.text_x;
+        self.label.node().set_pos(tx + (area - lw) / 2, (H - lh) / 2);
+        if let Some(t) = &mut self.held {
+            t.node().set_pos(tx + (area - hw) / 2, (H - lh) / 2);
+        }
+        let (cx, cy) = (self.cx, self.cy);
+        self.center_at(cx, cy);
+        self.drawn = None;
+    }
+
+    /// A new label (up to the width given at creation), keeping the centre.
+    pub fn set_label(&mut self, text: &str) {
+        if self.label.text() != text {
+            self.label.set_text(text);
+            self.layout();
+            self.draw();
+        }
     }
 
     pub fn width(&self) -> i32 {
@@ -125,6 +192,7 @@ impl HoldPill {
 
     /// Centre the pill on (cx, cy) display px.
     pub fn center_at(&mut self, cx: i32, cy: i32) {
+        (self.cx, self.cy) = (cx, cy);
         self.x = cx - self.w / 2;
         self.y = cy - H / 2;
         self.node.set_pos(self.x, self.y);
@@ -204,6 +272,11 @@ impl HoldPill {
         let accent = if self.stop { color::MUTED } else { color::CREMA };
         self.node.set_border(2, color::mix(color::HAIRLINE, accent, e));
         self.label.set_color(if held { color::TEXT } else { color::MUTED });
+        if let Some(h) = &mut self.held {
+            // While held the pill says what holding does.
+            h.node().set_hidden(!held);
+            self.label.node().set_hidden(held);
+        }
         let cv = &mut self.canvas;
         cv.clear();
         if e > 0.0 {

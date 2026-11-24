@@ -67,7 +67,7 @@ enum TouchMode {
     /// On the brightness slider, pressed at display x. A first move that is
     /// mostly vertical hands the touch to the sheet (push up to close).
     Slider { x0: i32, engaged: bool },
-    /// Holding a hold pill (or the clock of a remote shot).
+    /// Holding a hold pill.
     Hold(HoldTarget),
 }
 
@@ -77,8 +77,8 @@ enum HoldTarget {
     Start,
     /// "Hold to start" on a backflush prep page.
     Prep,
-    /// The clock of a remote shot.
-    Clock,
+    /// "Stopping at 36 g" on a remote shot.
+    ShotStop,
     /// "Hold to stop" while cleaning.
     CleanStop,
     /// "Hold to backflush with water" after the detergent backflush.
@@ -313,8 +313,8 @@ impl Ui {
                     Some(TouchMode::Hold(HoldTarget::Start))
                 } else if matches!(self.current, Screen::Ready | Screen::Done) {
                     Some(TouchMode::Carousel)
-                } else if self.current == Screen::Shot && self.shot.clock_hit(x, y) {
-                    Some(TouchMode::Hold(HoldTarget::Clock))
+                } else if self.current == Screen::Shot && self.shot.stop_hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::ShotStop))
                 } else if self.current == Screen::Clean && self.clean.stop.hit(x, y) {
                     Some(TouchMode::Hold(HoldTarget::CleanStop))
                 } else if self.current == Screen::CleanDone && self.clean_done.offers_next() && self.clean_done.next.hit(x, y) {
@@ -418,8 +418,8 @@ impl Ui {
                     if d { p.press(now) } else { p.release(now) }
                 }
             }
-            (HoldTarget::Clock, true) => self.shot.press(now),
-            (HoldTarget::Clock, false) => self.shot.release(now),
+            (HoldTarget::ShotStop, true) => self.shot.stop.press(now),
+            (HoldTarget::ShotStop, false) => self.shot.stop.release(now),
             (HoldTarget::CleanStop, true) => self.clean.stop.press(now),
             (HoldTarget::CleanStop, false) => self.clean.stop.release(now),
             (HoldTarget::CleanNext, true) => self.clean_done.next.press(now),
@@ -459,7 +459,7 @@ impl Ui {
                     }
                 }
                 Screen::Shot => {
-                    if self.shot.hold_done(now) {
+                    if self.shot.stop_done(now) {
                         self.events.push(UiEvent::HoldStop);
                     }
                     self.shot.update(now);

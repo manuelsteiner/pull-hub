@@ -339,8 +339,12 @@ the firmware glue. Differences from the plan below, decided while building:
   first", "No scale: start with the paddle", "The Stopper is busy, try
   again", "No answer from the Stopper", "No water: is the machine on?". A
   timeout also sends a stop, in case the start arrived after all.
-- Holding the clock of a remote shot dims it over 0.7 s, then sends the
-  stop. Such a shot is logged as stopped by the paddle (by the person).
+- A remote shot's bottom line "Stopping at 36 g" is a hold pill (hairline
+  border, no drop): touched, it reads "Hold to stop" and fills muted over
+  0.7 s, then sends the stop; let go early and it runs back. (Replaces
+  "holding the clock stops it": a hidden gesture.) Such a shot is logged
+  with `stopped_by` "hub". Paddle shots cannot be stopped from the hub: the
+  fork's stop only ends hub runs.
 - While the ShotStopper is out of reach during a backflush, the hub follows
   the program on its own clock and shows the done screen at its end. If the
   hub restarts during a hub cleaning run, the run state read on connect
@@ -423,7 +427,8 @@ Hub:
   stop with the paddle". A hub-started shot needs the scale to end on its own,
   so without one the ShotStopper refuses it and the hub does not offer it.
   Flush and both backflushes still work without a scale (they are timed).
-- During a remote shot, holding the clock stops it.
+- During a remote shot, "Stopping at 36 g" is a hold pill that stops it
+  (see the decisions above).
 - Clean (`design/mockups/clean.html`, interactive): a system center tile
   "Clean", first in the row (Clean, Setup, Info; group-head icon; the three
   tiles shrink to 98 × 104 px), or,

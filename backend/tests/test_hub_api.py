@@ -254,6 +254,11 @@ class Shots(unittest.TestCase):
         self.assertEqual(S.req("POST", "/hub/shots", self.tok, s)[1]["bean_missing"], True)
         self.assertEqual(S.su_get("shots", s["id"])["bean"], "")
 
+    def test_a_shot_stopped_on_the_hub(self):
+        s = shot(stopped_by="hub")
+        self.assertEqual(S.req("POST", "/hub/shots", self.tok, s)[0], 201)
+        self.assertEqual(S.su_get("shots", s["id"])["stopped_by"], "hub")
+
     def test_validation(self):
         bad = [shot(id="TOO-SHORT"), shot(stopped_by="hand"), shot(duration_ds=-1), shot(duration_ds=1.5),
                {k: v for k, v in shot().items() if k != "duration_ds"}, shot(bean_id=5)]

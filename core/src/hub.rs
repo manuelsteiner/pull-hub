@@ -895,8 +895,8 @@ impl Hub {
             target_g: Some(shot.target_g),
             bean_id: shot.bean_id.clone(),
             stopped_by: match &shot.remote {
-                // Held to stop: the person ended it (logged like a paddle stop).
-                Some(rs) if rs.stopped => StoppedBy::Paddle,
+                // "Hold to stop" on the hub.
+                Some(rs) if rs.stopped => StoppedBy::Hub,
                 Some(_) => StoppedBy::Stopper,
                 None if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) => StoppedBy::Stopper,
                 None => StoppedBy::Paddle,

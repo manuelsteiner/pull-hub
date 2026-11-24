@@ -32,7 +32,7 @@ routerAdd("POST", "/hub/shots", (e) => {
     throw new ApiError(409, "Shot id already used by another hub.");
   }
 
-  if (b.stopped_by !== "stopper" && b.stopped_by !== "paddle") throw new BadRequestError("stopped_by must be 'stopper' or 'paddle'.");
+  if (!["stopper", "paddle", "hub"].includes(b.stopped_by)) throw new BadRequestError("stopped_by must be 'stopper', 'paddle' or 'hub'.");
   const rec = new Record($app.findCollectionByNameOrId("shots"));
   rec.set("id", b.id);
   rec.set("hub", hub.id);

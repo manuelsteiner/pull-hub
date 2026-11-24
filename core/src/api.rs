@@ -129,6 +129,7 @@ pub fn request(op: &Op) -> Request {
                 stopped_by: match r.stopped_by {
                     StoppedBy::Stopper => "stopper",
                     StoppedBy::Paddle => "paddle",
+                    StoppedBy::Hub => "hub",
                 },
             };
             Request { method: Method::Post, path: "/hub/shots".into(), body: serde_json::to_string(&body).unwrap_or_default() }

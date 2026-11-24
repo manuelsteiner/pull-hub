@@ -158,9 +158,11 @@ fn a_remote_shot_runs_to_the_weight_and_is_saved() {
     s.clear();
     s.ui(UiEvent::HoldStart);
     assert_eq!(s.writes, vec![(1_000, vec![1, 0, 0, 0])]);
-    assert!(s.has_ui(&UiCommand::ShotStart { mode: ShotMode::Remote, target_g: 36 }));
+    // The shot screen waits for the answer (no flash of it on a refusal).
+    assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::ShotStart { .. } | UiCommand::ShotClock { .. })));
     // Accepted: FF18 hub/shot, FF12 1; the valve opens 80 ms later.
     s.run_state([2, 1, 1, 0, 0, 0], true);
+    assert!(s.has_ui(&UiCommand::ShotStart { mode: ShotMode::Remote, target_g: 36 }));
     s.status(1);
     s.run(1_080, false);
     s.run(1_080 + 27_000, true);
@@ -200,6 +202,7 @@ fn a_refused_start_goes_back_to_ready_and_says_why() {
         s.ui(UiEvent::HoldStart);
         s.clear();
         s.run_state([0, 0, 0, 0, 0, refusal], true);
+        assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::ShotStart { .. })));
         assert!(s.uis().iter().any(|c| matches!(c, UiCommand::Ready { .. })));
         assert!(s.has_ui(&UiCommand::Notice(notice)));
         assert_eq!(s.hub.state_name(), "ready");

@@ -21,6 +21,7 @@ commands:
   off                  power off through the AXP2101
   sim shot <s> | sim flush   inject a shot (valve open for <s> seconds) or a 3 s flush
   sim stopper <0-4>    inject a ShotStopper status
+  remote <shot|stop|flush|backflush|detergent>  as if held or tapped on the screen (real FF17 writes!)
   wifi                 Wi-Fi state
   queue                offline queue
   ble                  ShotStopper link

@@ -4,14 +4,17 @@
 //!
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
-//!              system-center, status-row, carousel-drag, bag (these run the real hub), all
+//!              system-center, status-row, carousel-drag, bag, hold-start, hold-refused, clean,
+//!              clean-flush (these run the real hub), all
 
-use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, Ordering}, Arc}};
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, AtomicU8, Ordering}, Arc}};
 
 use lv_bevy_ecs::functions::lv_timer_handler;
 use pull_core::bag::{self, BagImage};
 use pull_core::beans::{Bean, PhonePick};
-use pull_core::hub::{Action, HotspotEvent, Hub, HubConfig, Input, Links, SystemStatus, WakeCause};
+use pull_core::hub::{Action, HotspotEvent, Hub, HubConfig, Input, Links, StopperStatus, SystemStatus, WakeCause};
+use pull_core::reed::{ShotKind, ValveEvent};
+use pull_core::stopper::{Refusal, RemoteCmd, RemoteReply, RunKind, RunPhase, RunSource, RunState};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand};
 use pull_ui::{lvx, platform, screens::logo::Renderer, theme, Ui};
 
@@ -91,6 +94,62 @@ fn play(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: V
     println!("{name}: {frame} frames -> {}", out.display());
 }
 
+/// The stand-in ShotStopper's answer to the next start (0 = accept, else a refusal code).
+static REFUSE: AtomicU8 = AtomicU8::new(0);
+/// Its cleaning phases last this long (the real ones 10 s), so the trial stays short.
+const FAKE_PHASE_MS: u32 = 1_500;
+
+/// What the stand-in ShotStopper does after a remote command at `t`: inputs for the hub, with times.
+/// `open`: when the valve of a running remote shot opened (for a stop).
+fn fake_stopper(cmd: RemoteCmd, t: u32, open: &mut Option<u32>) -> Vec<(u32, Input)> {
+    let run = |source, kind, phase, cycle, cycles| Input::StopperRun(RunState { source, kind, phase, cycle, cycles, refusal: None, seq: 0 });
+    let idle = || run(RunSource::None, RunKind::None, RunPhase::Idle, 0, 0);
+    let refusal = match REFUSE.load(Ordering::Relaxed) {
+        2 => Some(Refusal::PaddleOn),
+        3 => Some(Refusal::NoScale),
+        1 => Some(Refusal::Busy),
+        _ => None,
+    };
+    if let (Some(r), false) = (refusal, cmd == RemoteCmd::Stop) {
+        return vec![(t + 80, Input::RemoteReply(RemoteReply::Refused(r)))];
+    }
+    let mut out = vec![(t + 80, Input::RemoteReply(RemoteReply::Accepted))];
+    match cmd {
+        RemoteCmd::Shot => {
+            out.push((t + 80, run(RunSource::Hub, RunKind::Shot, RunPhase::WaterOn, 0, 0)));
+            out.push((t + 90, Input::Stopper(StopperStatus::Brewing)));
+            out.push((t + 150, Input::Valve(ValveEvent::Opened { at: (t + 150) as u64 })));
+            *open = Some(t + 150);
+        }
+        RemoteCmd::Stop => {
+            if let Some(o) = open.take() {
+                let at = t + 120;
+                out.push((at, Input::Valve(ValveEvent::Closed { opened_at: o as u64, at: at as u64, kind: ShotKind::Shot })));
+                out.push((at, Input::Stopper(StopperStatus::Stopped)));
+            }
+            out.push((t + 80, idle()));
+        }
+        RemoteCmd::Flush { on_s } => {
+            out.push((t + 80, run(RunSource::Hub, RunKind::Flush, RunPhase::WaterOn, 1, 1)));
+            out.push((t + 80 + u32::from(on_s) * 1000, idle()));
+        }
+        RemoteCmd::Backflush { detergent, cycles, .. } => {
+            let kind = if detergent { RunKind::DetergentBackflush } else { RunKind::WaterBackflush };
+            let mut at = t + 80;
+            for c in 1..=cycles {
+                out.push((at, run(RunSource::Hub, kind, RunPhase::WaterOn, c, cycles)));
+                at += FAKE_PHASE_MS;
+                if c < cycles {
+                    out.push((at, run(RunSource::Hub, kind, RunPhase::Pause, c, cycles)));
+                    at += FAKE_PHASE_MS;
+                }
+            }
+            out.push((at, idle()));
+        }
+    }
+    out
+}
+
 /// A scripted step for the hub-driven scenarios.
 enum Step {
     /// An input to the hub (as the firmware would send it).
@@ -116,12 +175,23 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
     let mut frame = 0;
     let mut panel = 255u8;
     let base = BASE.load(Ordering::Relaxed);
-    let apply = |hub: &mut Hub, ui: &mut Ui, t: u32, input: Input, pending: &mut Vec<(u32, Input)>| {
+    let mut open: Option<u32> = None;
+    let mut apply = |hub: &mut Hub, ui: &mut Ui, t: u32, input: Input, pending: &mut Vec<(u32, Input)>| {
+        // Valve times are absolute, like the reed detector's.
+        let input = match input {
+            Input::Valve(ValveEvent::Opened { at }) => Input::Valve(ValveEvent::Opened { at: at + u64::from(base) }),
+            Input::Valve(ValveEvent::Closed { opened_at, at, kind }) => Input::Valve(ValveEvent::Closed { opened_at: opened_at + u64::from(base), at: at + u64::from(base), kind }),
+            i => i,
+        };
         for a in hub.handle((base + t) as u64, input) {
             match a {
                 Action::Ui(c) => ui.handle(base + t, c),
                 // Stand-in firmware: the hotspot comes up 300 ms later.
                 Action::StartHotspot => pending.push((t + 300, Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }))),
+                Action::Remote(cmd) => {
+                    println!("{name} {t:5} ms: remote {cmd:?}");
+                    pending.extend(fake_stopper(cmd, t, &mut open));
+                }
                 other => println!("{name} {t:5} ms: firmware action {other:?}"),
             }
         }
@@ -438,6 +508,64 @@ fn main() {
             (14100, Step::Hub(Input::Synced(3))),
         ]);
         play_hub(&fb, &mut ui, "status-row", 17_500, s);
+    }
+    if run("hold-start") {
+        // The ShotStopper takes remote starts: hold the pill (0.7 s fills it),
+        // the shot runs; holding the clock stops it.
+        REFUSE.store(0, Ordering::Relaxed);
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperRemote { available: true })),
+            // Let go early once (it runs back), then hold it full.
+            (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 400 }),
+            (4400, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+            (9000, Step::Drag { a: (184, 220), b: (184, 220), ms: 900 }),
+        ]);
+        play_hub(&fb, &mut ui, "hold-start", 13_000, s);
+    }
+    if run("hold-refused") {
+        // The paddle is on: the ShotStopper refuses, the ready screen says why.
+        REFUSE.store(2, Ordering::Relaxed);
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+            // Manual next shot: the pill gives way to the text, and back.
+            (10000, Step::Tap((184, 290))),
+            (12000, Step::Tap((184, 290))),
+        ]);
+        s.push((9900, Step::Hub(Input::StopperManual { available: true, armed: false })));
+        s.sort_by_key(|(t, _)| *t);
+        play_hub(&fb, &mut ui, "hold-refused", 14_000, s);
+        REFUSE.store(0, Ordering::Relaxed);
+    }
+    if run("clean") {
+        // System center, Clean, Backflush with detergent, hold to start; the
+        // stand-in runs each phase for 1.5 s. Then the water backflush from the
+        // done screen, stopped with "Hold to stop".
+        REFUSE.store(0, Ordering::Relaxed);
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4800, Step::Tap((74, 200))),   // Clean tile
+            (6300, Step::Tap((184, 271))),  // Backflush with detergent
+            (8000, Step::Drag { a: (224, 393), b: (224, 393), ms: 900 }),
+            // 8 cycles: done at about 8.9 + 22.5 s.
+            (34000, Step::Drag { a: (184, 337), b: (184, 337), ms: 900 }),
+            (38500, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+        ]);
+        play_hub(&fb, &mut ui, "clean", 48_000, s);
+    }
+    if run("clean-flush") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4800, Step::Tap((74, 200))),   // Clean tile
+            (6300, Step::Tap((184, 127))),  // Flush
+        ]);
+        play_hub(&fb, &mut ui, "clean-flush", 11_000, s);
     }
     if run("carousel-drag") {
         let mut s = hub_boot(ALL_UP);

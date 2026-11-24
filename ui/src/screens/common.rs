@@ -2,7 +2,7 @@
 //! prototype's keyframe animations (rise, breathe), number + unit pairs and
 //! the bottom hint line.
 
-use crate::lvx::{ascent, Font, Node, Text};
+use crate::lvx::{ascent, text_width, Font, Node, Text};
 use crate::motion::{Ease, Tween};
 use crate::path::Pt;
 use crate::theme::{color, px, pxf, W};
@@ -239,4 +239,68 @@ impl Slide {
 /// Centre of the 240 x 292 prototype screen, in display px.
 pub fn centre() -> Pt {
     Pt::new(pxf(120.0), pxf(146.0))
+}
+
+/// Centred text wrapped at word boundaries to `max_w` display px: one label
+/// per line, `line_h` apart (CSS `line-height` in display px).
+pub struct Paragraph {
+    lines: Vec<Text>,
+    font: Font,
+    color: u32,
+    top: i32,
+    max_w: i32,
+    line_h: i32,
+}
+
+impl Paragraph {
+    pub fn new(font: Font, color: u32, top: i32, max_w: i32, line_h: i32) -> Paragraph {
+        Paragraph { lines: Vec::new(), font, color, top, max_w, line_h }
+    }
+
+    /// Greedy word wrap.
+    pub fn wrap(font: Font, text: &str, max_w: i32) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            match out.last_mut() {
+                Some(l) if text_width(font, &format!("{l} {word}"), 0) <= max_w => {
+                    l.push(' ');
+                    l.push_str(word);
+                }
+                _ => out.push(word.to_owned()),
+            }
+        }
+        out
+    }
+
+    pub fn set(&mut self, parent: &mut Node, text: &str) {
+        let lines = Self::wrap(self.font, text, self.max_w);
+        while self.lines.len() < lines.len() {
+            self.lines.push(Text::new(parent, self.font, self.color));
+        }
+        let pad = (self.line_h - self.font.line_height) / 2;
+        for (i, t) in self.lines.iter_mut().enumerate() {
+            match lines.get(i) {
+                Some(l) => {
+                    t.set_text(l);
+                    let x = (W - t.width()) / 2;
+                    t.node().set_hidden(false);
+                    t.node().set_pos(x, self.top + i as i32 * self.line_h + pad);
+                }
+                None => t.node().set_hidden(true),
+            }
+        }
+    }
+
+    pub fn set_color(&mut self, c: u32) {
+        self.color = c;
+        for t in &mut self.lines {
+            t.set_color(c);
+        }
+    }
+
+    pub fn apply(&mut self, f: impl Fn(&mut Node)) {
+        for t in &mut self.lines {
+            f(t.node());
+        }
+    }
 }

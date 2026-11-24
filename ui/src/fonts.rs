@@ -25,6 +25,8 @@ pub struct Fonts {
     pub small: Font,
     /// 14 -> 21 px, logo word "PULL".
     pub logo: Font,
+    /// 17 -> 26 px medium, cleaning done ("Backflush done").
+    pub title: Font,
 }
 
 impl Fonts {
@@ -45,6 +47,7 @@ impl Fonts {
             body13_medium: ttf(MEDIUM, px(font::BODY13)),
             small: ttf(REGULAR, px(font::SMALL_CAPS)),
             logo: ttf(REGULAR, px(font::LOGO)),
+            title: ttf(MEDIUM, px(font::TITLE)),
         }
     }
 }

@@ -103,6 +103,7 @@ pub mod font {
     pub const BODY13: f32 = 13.0;
     pub const SMALL_CAPS: f32 = 11.0;
     pub const LOGO: f32 = 14.0;
+    pub const TITLE: f32 = 17.0;
 }
 
 /// The SVG paths from the spec and the prototype, in their own viewBox units.

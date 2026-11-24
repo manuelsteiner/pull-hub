@@ -20,6 +20,10 @@ pub enum IconKind {
     Wifi,
     /// Info tile, 24 x 24.
     Info,
+    /// Clean tile (group head with water), 24 x 24.
+    Clean,
+    /// List row chevron, dim, 8 x 12.
+    Chevron,
     /// Brightness slider: small sun, muted.
     SunLow,
     /// Appearance button, 16 x 16: moon (Dark), sun (Light), half circle (Auto).
@@ -81,6 +85,11 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 11 V16.5", TEXT, 1.5),
             fill("M12 7 A.8 .8 0 1 1 12 8.6 A.8 .8 0 1 1 12 7 Z", TEXT),
         ]),
+        IconKind::Clean => ((24.0, 24.0), (24.0, 24.0), vec![
+            stroke("M5 6.5 H19 M7.5 4 H16.5", TEXT, 1.5),
+            stroke("M8 10 V13 M12 10 V15 M16 10 V13 M10 16 V18 M14 16 V18", TEXT, 1.5),
+        ]),
+        IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),
             stroke("M4.5 16.5 V19 A1.5 1.5 0 0 0 6 20.5 H18 A1.5 1.5 0 0 0 19.5 19 V16.5", GREEN, 2.2),

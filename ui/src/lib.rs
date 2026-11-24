@@ -27,6 +27,7 @@ use gesture::{Gestures, Touch};
 use lvx::Node;
 use motion::{Ease, Tween};
 use screens::{
+    clean::{CleanDoneScreen, CleanScreen},
     done::DoneScreen,
     flush::FlushScreen,
     logo::Renderer,
@@ -44,9 +45,12 @@ pub enum Screen {
     Shot,
     Flush,
     Done,
+    /// A flush or backflush started from the hub.
+    Clean,
+    CleanDone,
 }
 
-const SCREENS: [Screen; 5] = [Screen::Wake, Screen::Ready, Screen::Shot, Screen::Flush, Screen::Done];
+const SCREENS: [Screen; 7] = [Screen::Wake, Screen::Ready, Screen::Shot, Screen::Flush, Screen::Done, Screen::Clean, Screen::CleanDone];
 /// Screen cross-fade (spec: 500 ms).
 const FADE_MS: u32 = 500;
 /// Theme switch: the panel dims to dark, the UI is built again, it comes back.
@@ -63,6 +67,22 @@ enum TouchMode {
     /// On the brightness slider, pressed at display x. A first move that is
     /// mostly vertical hands the touch to the sheet (push up to close).
     Slider { x0: i32, engaged: bool },
+    /// Holding a hold pill (or the clock of a remote shot).
+    Hold(HoldTarget),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldTarget {
+    /// "Move paddle or hold to start" on the ready screen.
+    Start,
+    /// "Hold to start" on a backflush prep page.
+    Prep,
+    /// The clock of a remote shot.
+    Clock,
+    /// "Hold to stop" while cleaning.
+    CleanStop,
+    /// "Hold to backflush with water" after the detergent backflush.
+    CleanNext,
 }
 
 pub struct Ui {
@@ -72,9 +92,11 @@ pub struct Ui {
     shot: ShotScreen,
     flush: FlushScreen,
     done: DoneScreen,
+    clean: CleanScreen,
+    clean_done: CleanDoneScreen,
     system: SystemCenter,
     current: Screen,
-    fades: [Tween; 5],
+    fades: [Tween; 7],
     events: Vec<UiEvent>,
     gestures: Gestures,
     touch_mode: Option<TouchMode>,
@@ -107,11 +129,13 @@ impl Ui {
             shot: ShotScreen::new(&mut root, &fonts),
             flush: FlushScreen::new(&mut root, &fonts),
             done: DoneScreen::new(&mut root, &fonts),
+            clean: CleanScreen::new(&mut root, &fonts),
+            clean_done: CleanDoneScreen::new(&mut root, &fonts),
             // Created last: drawn above every screen.
             system: SystemCenter::new(&mut root, &fonts),
             _root: root,
             current: Screen::Black,
-            fades: [Tween::hold(0.0); 5],
+            fades: [Tween::hold(0.0); 7],
             events: Vec::new(),
             gestures: Gestures::new(),
             touch_mode: None,
@@ -142,6 +166,8 @@ impl Ui {
             Screen::Shot => &mut self.shot.root,
             Screen::Flush => &mut self.flush.root,
             Screen::Done => &mut self.done.root,
+            Screen::Clean => &mut self.clean.root,
+            Screen::CleanDone => &mut self.clean_done.root,
             Screen::Black => unreachable!("black has no node"),
         }
     }
@@ -247,7 +273,20 @@ impl Ui {
             }
             UiCommand::Theme(t) => self.set_theme(now, t),
             UiCommand::ThemeMode(m) => self.system.set_theme_mode(m),
-            UiCommand::Manual(on) => self.ready.set_manual(on),
+            UiCommand::Manual(on) => self.ready.set_manual(now, on),
+            UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
+            UiCommand::Notice(n) => self.ready.notice(now, n),
+            UiCommand::CleanRun { program } => {
+                self.close_system_center(now);
+                self.clean.start(now, program);
+                self.switch(now, Screen::Clean, false);
+            }
+            UiCommand::CleanPhase { cycle, on, ms_left } => self.clean.set_phase(now, cycle, on, ms_left),
+            UiCommand::CleanDone { program, stopped } => {
+                self.clean_done.show(now, program, stopped);
+                self.switch(now, Screen::CleanDone, false);
+            }
+            UiCommand::ShowClean => self.system.open_on(now, Page::Clean),
         }
     }
 
@@ -263,16 +302,35 @@ impl Ui {
             Touch::Down { x, y } => {
                 self.touch_mode = if self.system.slider_hit(x, y) {
                     Some(TouchMode::Slider { x0: x, engaged: false })
+                } else if self.system.prep_pill_hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::Prep))
                 } else if self.system.is_open() {
                     // Push up closes it from every page; taps still reach the buttons.
                     Some(TouchMode::Sheet { was_open: true })
                 } else if self.current == Screen::Ready && y < PULL_ZONE_PX {
                     Some(TouchMode::Sheet { was_open: false })
+                } else if self.current == Screen::Ready && self.ready.pill_hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::Start))
                 } else if matches!(self.current, Screen::Ready | Screen::Done) {
                     Some(TouchMode::Carousel)
+                } else if self.current == Screen::Shot && self.shot.clock_hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::Clock))
+                } else if self.current == Screen::Clean && self.clean.stop.hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::CleanStop))
+                } else if self.current == Screen::CleanDone && self.clean_done.offers_next() && self.clean_done.next.hit(x, y) {
+                    Some(TouchMode::Hold(HoldTarget::CleanNext))
                 } else {
                     None
                 };
+                if let Some(TouchMode::Hold(h)) = self.touch_mode {
+                    self.hold(now, h, true);
+                }
+            }
+            // A finger that wanders off is not a hold any more.
+            Touch::Drag { .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
+                if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
+                    self.hold(now, h, false);
+                }
             }
             Touch::Drag { dx, dy } => match self.touch_mode {
                 Some(TouchMode::Sheet { was_open: false }) => self.system.drag(now, dy.max(0) as f32 / h),
@@ -295,6 +353,11 @@ impl Ui {
                 }
                 _ => {}
             },
+            Touch::Release { .. } | Touch::Tap { .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
+                if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
+                    self.hold(now, h, false);
+                }
+            }
             Touch::Release { dx, dy } => {
                 match self.touch_mode {
                     Some(TouchMode::Sheet { .. }) => {
@@ -345,6 +408,25 @@ impl Ui {
         }
     }
 
+    /// Press (`down`) or let go of a hold target.
+    fn hold(&mut self, now: u32, h: HoldTarget, down: bool) {
+        match (h, down) {
+            (HoldTarget::Start, true) => self.ready.pill.press(now),
+            (HoldTarget::Start, false) => self.ready.pill.release(now),
+            (HoldTarget::Prep, d) => {
+                if let Some(p) = self.system.prep_pill() {
+                    if d { p.press(now) } else { p.release(now) }
+                }
+            }
+            (HoldTarget::Clock, true) => self.shot.press(now),
+            (HoldTarget::Clock, false) => self.shot.release(now),
+            (HoldTarget::CleanStop, true) => self.clean.stop.press(now),
+            (HoldTarget::CleanStop, false) => self.clean.stop.release(now),
+            (HoldTarget::CleanNext, true) => self.clean_done.next.press(now),
+            (HoldTarget::CleanNext, false) => self.clean_done.next.release(now),
+        }
+    }
+
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
         self.update_dip(now);
@@ -371,8 +453,29 @@ impl Ui {
                         self.events.push(if self.current == Screen::Wake && self.fades[i].to > 0.0 { UiEvent::WakeFinished } else { UiEvent::SleepFinished });
                     }
                 }
-                Screen::Ready => self.ready.update(now),
-                Screen::Shot => self.shot.update(now),
+                Screen::Ready => {
+                    if self.ready.update(now) && self.current == Screen::Ready {
+                        self.events.push(UiEvent::HoldStart);
+                    }
+                }
+                Screen::Shot => {
+                    if self.shot.hold_done(now) {
+                        self.events.push(UiEvent::HoldStop);
+                    }
+                    self.shot.update(now);
+                }
+                Screen::Clean => {
+                    if self.clean.update(now) && self.current == Screen::Clean {
+                        self.events.push(UiEvent::HoldStop);
+                    }
+                }
+                Screen::CleanDone => {
+                    if let Some(e) = self.clean_done.update(now) {
+                        if self.current == Screen::CleanDone {
+                            self.events.push(e);
+                        }
+                    }
+                }
                 Screen::Flush => self.flush.update(now),
                 Screen::Done => {
                     if self.done.update(now) {
@@ -446,7 +549,8 @@ impl Ui {
             if let Some((bean, pos, problems)) = fresh.last_ready.clone() {
                 fresh.ready.show(now, bean, pos, problems);
             }
-            fresh.ready.set_manual(self.ready.manual());
+            fresh.ready.set_manual(now, self.ready.manual());
+            fresh.ready.set_hold(now, self.ready.hold());
             fresh.switch(now, Screen::Ready, true);
             if sheet_open {
                 fresh.system.open_now(now);

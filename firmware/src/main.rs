@@ -244,6 +244,11 @@ impl App {
                 let _ = self.ble.send(ble::BleCmd::SetManual(on));
                 self.ble_write_at = now_ms();
             }
+            Action::Remote(cmd) => {
+                info!("remote: {cmd:?}");
+                let _ = self.ble.send(ble::BleCmd::Remote(cmd));
+                self.ble_write_at = now_ms();
+            }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
             Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
             Action::StoreThemeMode(m) => self.settings.set_u32(settings::THEME, m.to_u32()),
@@ -463,6 +468,22 @@ impl App {
                 Some(st) => self.input(Input::Stopper(st)),
                 None => println!("sim stopper <0-4>"),
             },
+            // The same events the screen sends: the hub decides, then writes FF17.
+            ["remote", what] => {
+                use pull_core::ui::{CleanProgram, UiEvent};
+                let e = match *what {
+                    "shot" => Some(UiEvent::HoldStart),
+                    "stop" => Some(UiEvent::HoldStop),
+                    "flush" => Some(UiEvent::CleanStart(CleanProgram::Flush)),
+                    "backflush" => Some(UiEvent::CleanStart(CleanProgram::Backflush)),
+                    "detergent" => Some(UiEvent::CleanStart(CleanProgram::DetergentBackflush)),
+                    _ => None,
+                };
+                match e {
+                    Some(e) => self.input(Input::Ui(e)),
+                    None => println!("remote <shot|stop|flush|backflush|detergent>"),
+                }
+            }
             ["wifi"] => println!("wifi {:?}, address {:?}, server '{}' error {:?}", self.status.wifi, self.status.address, self.status.server_host, self.status.server_error),
             ["queue"] => {
                 let q = self.shared.queue.lock().map(|q| (q.len(), q.queued_shots())).unwrap_or((0, 0));

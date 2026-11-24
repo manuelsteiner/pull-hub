@@ -1,6 +1,8 @@
+pub mod clean;
 pub mod common;
 pub mod done;
 pub mod flush;
+pub mod hold;
 pub mod icons;
 pub mod logo;
 pub mod ready;

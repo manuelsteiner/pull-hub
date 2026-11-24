@@ -1,7 +1,9 @@
 //! System center (spec "System center"): a sheet pulled down from the top of
 //! the ready screen with the menu (Setup, Info tiles, battery and update
 //! lines), the Wi-Fi setup page (QR code, hotspot countdown) and the
-//! read-only Info page.
+//! read-only Info page. With the ShotStopper's remote firmware a third tile,
+//! Clean, comes first: the Clean page lists Flush and both backflushes, and
+//! the backflushes have a prep page with "Hold to start" (spec "Clean").
 //!
 //! Addition to the spec: a brightness slider under the tiles (small sun,
 //! track, large sun). Drag or tap; the view applies it at once and reports
@@ -9,11 +11,13 @@
 //! round button cycles the appearance: Dark (moon), Light (sun), Auto (half
 //! circle: light from sunrise to sunset).
 
-use pull_core::ui::{HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
+use pull_core::ui::{CleanProgram, HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
 
 use crate::theme::color::theme;
 
-use super::common::{breathe, IconKind};
+use super::clean::{caps, set_caps, title};
+use super::common::{breathe, IconKind, Paragraph};
+use super::hold::HoldPill;
 use super::icons::Icon;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
@@ -38,7 +42,11 @@ pub enum Page {
     Menu,
     Setup,
     Info,
+    Clean,
+    Prep,
 }
+
+const PAGES: [Page; 5] = [Page::Menu, Page::Setup, Page::Info, Page::Clean, Page::Prep];
 
 #[derive(Debug, Clone, Copy)]
 struct Rect {
@@ -86,28 +94,41 @@ impl Pill {
 }
 
 struct TileView {
+    node: Node,
     rect: Rect,
     /// Owned so its pixels outlive the canvas that shows them.
-    _icon: Icon,
+    icon: Icon,
+    text: Text,
 }
 
 fn tile(parent: &mut Node, fonts: &Fonts, x: i32, y: i32, kind: IconKind, label: &str) -> TileView {
     let s = px(84.0);
-    let mut n = Node::container(parent, x, y, s, s);
-    n.set_radius(px(18.0));
-    n.set_bg(TILE_FILL, 1.0);
-    n.set_border(1, TILE_BORDER);
-    let mut icon = Icon::new(&mut n, kind);
-    let mut t = Text::new(&mut n, fonts.body, color::TEXT);
-    t.set_text(label);
-    let gap = px(8.0);
-    let col = icon.h + gap + t.font.line_height;
-    let top = (s - col) / 2;
-    let iw = icon.w;
-    icon.place((s - iw) / 2, top);
-    let tw = t.width();
-    t.node().set_pos((s - tw) / 2, top + icon.h + gap);
-    TileView { rect: Rect { x, y, w: s, h: s }, _icon: icon }
+    let mut node = Node::container(parent, x, y, s, s);
+    node.set_bg(TILE_FILL, 1.0);
+    node.set_border(1, TILE_BORDER);
+    let icon = Icon::new(&mut node, kind);
+    let mut text = Text::new(&mut node, fonts.body, color::TEXT);
+    text.set_text(label);
+    let mut t = TileView { node, rect: Rect { x, y, w: s, h: s }, icon, text };
+    t.layout(x, y, s, s, px(18.0));
+    t
+}
+
+impl TileView {
+    fn layout(&mut self, x: i32, y: i32, w: i32, h: i32, radius: i32) {
+        self.rect = Rect { x, y, w, h };
+        self.node.set_pos(x, y);
+        self.node.set_size(w, h);
+        self.node.set_radius(radius);
+        let gap = px(8.0);
+        let col = self.icon.h + gap + self.text.font.line_height;
+        let top = (h - col) / 2;
+        let iw = self.icon.w;
+        self.icon.place((w - iw) / 2, top);
+        let tw = self.text.width();
+        let ih = self.icon.h;
+        self.text.node().set_pos((w - tw) / 2, top + ih + gap);
+    }
 }
 
 fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
@@ -174,8 +195,12 @@ impl Slider {
 
 struct Menu {
     page: Node,
+    clean: TileView,
     setup: TileView,
     info: TileView,
+    /// Top of the tile row and whether the Clean tile shows.
+    tiles_top: i32,
+    clean_shown: Option<bool>,
     slider: Slider,
     _appearance: Node,
     /// One icon per setting (LVGL holds their pixels); only the current one shows.
@@ -224,15 +249,83 @@ struct InfoPage {
     back_rect: Rect,
 }
 
+/// The Clean page: three rows and Back.
+struct CleanPage {
+    page: Node,
+    /// Touch areas of Flush, Backflush, Backflush with detergent.
+    rows: [Rect; 3],
+    back_rect: Rect,
+    /// Owned so their pixels outlive the canvases.
+    _chevrons: Vec<Icon>,
+}
+
+/// A backflush prep page: the blind basket from above, what to do, how long,
+/// Back and "Hold to start".
+struct PrepPage {
+    page: Node,
+    title: Text,
+    art: VCanvas,
+    text: Paragraph,
+    sub: Text,
+    back_rect: Rect,
+    start: HoldPill,
+    program: CleanProgram,
+}
+
+/// Clean page rows (mockup `clean.html`): name and one line.
+const CLEAN_ROWS: [(CleanProgram, &str, &str); 3] = [
+    (CleanProgram::Flush, "Flush", "2 s of water through the group"),
+    (CleanProgram::Backflush, "Backflush", "Blind basket, water only, 5 \u{d7} 10 s"),
+    (CleanProgram::DetergentBackflush, "Backflush with detergent", "Blind basket, detergent, 8 \u{d7} 10 s"),
+];
+
+fn prep_text(p: CleanProgram) -> (&'static str, &'static str) {
+    match p {
+        CleanProgram::DetergentBackflush => ("Lock in the blind basket with a quarter teaspoon of detergent.", "8 \u{d7} 10 s on, 10 s off \u{b7} about 2\u{bd} min"),
+        _ => ("Lock in the blind basket, clean, without detergent.", "5 \u{d7} 10 s on, 10 s off \u{b7} about 1\u{bd} min"),
+    }
+}
+
+/// The blind basket from above: rim, solid floor, detergent specks.
+fn draw_basket(cv: &mut VCanvas, detergent: bool) {
+    use crate::path::Pt;
+    let c = Pt::new(52.0, 52.0);
+    cv.clear();
+    cv.circle(c, 44.0, color::BG, color::TEXT, 1.5);
+    cv.circle(c, 34.0, color::BG, color::HAIRLINE, 1.5);
+    if detergent {
+        for (x, y, r) in [(47.0, 50.0, 2.0), (54.0, 47.0, 1.6), (56.0, 55.0, 2.2), (49.0, 57.0, 1.4), (60.0, 51.0, 1.2)] {
+            cv.circle(Pt::new(x, y), r, color::CREMA, color::CREMA, 0.0);
+        }
+    }
+    cv.commit();
+}
+
+/// A `Back` pill centred at `cx` in the bottom slot; returns its touch area.
+fn back_pill(page: &mut Node, fonts: &Fonts, cx: i32) -> Rect {
+    let mut back = Pill::new(page, fonts, "Back");
+    let (bw, bh) = back.size();
+    let r = Rect { x: cx - bw / 2, y: bottom_mid(fonts) - bh / 2, w: bw, h: bh };
+    back.node.set_pos(r.x, r.y);
+    r.hit()
+}
+
+/// The middle of the bottom slot (the ready screen's hint line).
+fn bottom_mid(fonts: &Fonts) -> i32 {
+    px(292.0 - 22.0) - fonts.body.line_height / 2
+}
+
 pub struct SystemCenter {
     sheet: Node,
     grab: Node,
     menu: Menu,
     setup: Setup,
     info: InfoPage,
+    clean: CleanPage,
+    prep: PrepPage,
     fonts: Fonts,
     page: Page,
-    page_fade: [Tween; 3],
+    page_fade: [Tween; 5],
     /// Sheet position 0 (closed) .. 1 (open).
     pos: Tween,
     open: bool,
@@ -265,6 +358,7 @@ impl SystemCenter {
         let tiles_top = top + lh_small + px(16.0);
         let gap = px(14.0);
         let x0 = (W - 2 * tiles - gap) / 2;
+        let clean = tile(&mut page, fonts, x0, tiles_top, IconKind::Clean, "Clean");
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
         // Slider row: the slider, then the round appearance button at the right end
@@ -293,8 +387,11 @@ impl SystemCenter {
         let grab = Node::rect(&mut sheet, (W - px(26.0)) / 2, H - px(14.0) - px(3.0), px(26.0), px(3.0), px(2.0), color::HAIRLINE);
         let menu = Menu {
             page,
+            clean,
             setup,
             info,
+            tiles_top,
+            clean_shown: None,
             slider,
             _appearance: button,
             appearance_icons,
@@ -360,15 +457,60 @@ impl SystemCenter {
         back.node.set_pos(back_rect.x, back_rect.y);
         let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect: back_rect.hit() };
 
+        // ---- clean (display px from the mockup)
+        let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        let mut t = caps(&mut page, fonts, 40);
+        set_caps(&mut t, "CLEAN", 40);
+        let (left, right) = (32, W - 32);
+        let mut y = 92;
+        let mut rows = [Rect { x: 0, y: 0, w: 0, h: 0 }; 3];
+        let mut chevrons = Vec::new();
+        let row_h = 13 + fonts.body13_medium.line_height + fonts.small.line_height + 13;
+        Node::rect(&mut page, left, y, right - left, 1, 0, ROW_LINE);
+        for (i, (_, name, line)) in CLEAN_ROWS.iter().enumerate() {
+            let mut n = Text::new(&mut page, fonts.body13_medium, color::TEXT);
+            n.set_text(name);
+            n.node().set_pos(left + 2, y + 13);
+            let mut l = Text::new(&mut page, fonts.small, color::MUTED);
+            l.set_text(line);
+            l.node().set_pos(left + 2, y + 13 + fonts.body13_medium.line_height);
+            let mut chev = Icon::new(&mut page, IconKind::Chevron);
+            let (cw, ch) = (chev.w, chev.h);
+            chev.place(right - 4 - cw, y + (row_h - ch) / 2);
+            chevrons.push(chev);
+            Node::rect(&mut page, left, y + row_h, right - left, 1, 0, ROW_LINE);
+            rows[i] = Rect { x: left, y, w: right - left, h: row_h };
+            y += row_h + 1;
+        }
+        let back_rect = back_pill(&mut page, fonts, W / 2);
+        let clean = CleanPage { page, rows, back_rect, _chevrons: chevrons };
+
+        // ---- prep
+        let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        let ptitle = caps(&mut page, fonts, 40);
+        let mut art = VCanvas::new(&mut page, (W - 104) / 2, 96, 104, 104);
+        draw_basket(&mut art, true);
+        let text = Paragraph::new(fonts.body13, color::TEXT, 214, W - 60, 27);
+        let sub = Text::new(&mut page, fonts.small, color::DIM);
+        let mut start = HoldPill::new(&mut page, fonts, "Hold to start", true, false);
+        let back_w = crate::lvx::text_width(fonts.body, "Back", 0) + 2 * px(10.0) + 2; // `Pill::size`
+        let gap = 10;
+        let total = back_w + gap + start.width();
+        let x0 = (W - total) / 2;
+        let back_rect = back_pill(&mut page, fonts, x0 + back_w / 2);
+        start.center_at(x0 + back_w + gap + start.width() / 2, bottom_mid(fonts));
+        let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
         let mut sc = SystemCenter {
             sheet,
             grab,
             menu,
             setup,
             info,
+            clean,
+            prep,
             fonts: *fonts,
             page: Page::Menu,
-            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0)],
+            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
             pos: Tween::hold(0.0),
             open: false,
             dragging: None,
@@ -376,7 +518,7 @@ impl SystemCenter {
             hotspot: None,
             close_to_ready: false,
         };
-        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![] });
+        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![], clean: false });
         sc.set_theme_mode(ThemeMode::Dark);
         sc
     }
@@ -430,7 +572,10 @@ impl SystemCenter {
     fn show_page(&mut self, now: u32, p: Page, instant: bool) {
         self.page = p;
         let dur = if instant { 0 } else { PAGE_MS };
-        for (i, page) in [Page::Menu, Page::Setup, Page::Info].into_iter().enumerate() {
+        if p != Page::Prep {
+            self.prep.start.reset();
+        }
+        for (i, page) in PAGES.into_iter().enumerate() {
             let target = if page == p { 1.0 } else { 0.0 };
             self.page_fade[i] = self.page_fade[i].retarget(now, target, dur, Ease::Ease);
         }
@@ -480,11 +625,38 @@ impl SystemCenter {
 
     /// Open at once on the menu (after the UI was built again for a theme switch).
     pub fn open_now(&mut self, now: u32) {
+        self.open_on(now, Page::Menu);
+    }
+
+    /// Open at once on `page` (the Clean page after a flush).
+    pub fn open_on(&mut self, now: u32, page: Page) {
         self.open = true;
         self.dragging = None;
         self.pos = Tween::hold(1.0);
         self.last_touch = now;
-        self.show_page(now, Page::Menu, true);
+        self.show_page(now, page, true);
+    }
+
+    /// The prep page's "Hold to start", when that page shows.
+    pub fn prep_pill(&mut self) -> Option<&mut HoldPill> {
+        (self.open && self.page == Page::Prep).then_some(&mut self.prep.start)
+    }
+
+    pub fn prep_pill_hit(&self, x: i32, y: i32) -> bool {
+        self.open && self.page == Page::Prep && self.prep.start.hit(x, y)
+    }
+
+    fn show_prep(&mut self, now: u32, p: CleanProgram) {
+        let pr = &mut self.prep;
+        pr.program = p;
+        set_caps(&mut pr.title, title(p), 40);
+        draw_basket(&mut pr.art, p == CleanProgram::DetergentBackflush);
+        let (text, sub) = prep_text(p);
+        pr.text.set(&mut pr.page, text);
+        pr.sub.set_text(sub);
+        let x = (W - pr.sub.width()) / 2;
+        pr.sub.node().set_pos(x, 318);
+        self.show_page(now, Page::Prep, false);
     }
 
     /// A tap at (x, y) while open. Returns the event for the logic, if any.
@@ -499,6 +671,10 @@ impl SystemCenter {
             Page::Menu if self.menu.slider.rect.contains(x, y) => {
                 self.slide(now, x);
                 Some(UiEvent::BrightnessSet(self.menu.slider.percent))
+            }
+            Page::Menu if self.menu.clean_shown == Some(true) && self.menu.clean.rect.contains(x, y) => {
+                self.show_page(now, Page::Clean, false);
+                Some(UiEvent::TileTapped(Tile::Clean))
             }
             Page::Menu if self.menu.setup.rect.contains(x, y) => {
                 self.show_page(now, Page::Setup, false);
@@ -517,11 +693,29 @@ impl SystemCenter {
                 self.show_page(now, Page::Menu, false);
                 None
             }
+            Page::Clean if self.clean.back_rect.contains(x, y) => {
+                self.show_page(now, Page::Menu, false);
+                None
+            }
+            Page::Clean => match self.clean.rows.iter().position(|r| r.contains(x, y)).map(|i| CLEAN_ROWS[i].0) {
+                // A flush starts on the tap; the logic answers with the cleaning screen.
+                Some(CleanProgram::Flush) => Some(UiEvent::CleanStart(CleanProgram::Flush)),
+                Some(p) => {
+                    self.show_prep(now, p);
+                    None
+                }
+                None => None,
+            },
+            Page::Prep if self.prep.back_rect.contains(x, y) => {
+                self.show_page(now, Page::Clean, false);
+                None
+            }
             _ => None,
         }
     }
 
     pub fn set_info(&mut self, info: &SystemInfo) {
+        self.layout_tiles(info.clean);
         let m = &mut self.menu;
         let lh = self.fonts.small.line_height;
         // Battery line: icon only when low.
@@ -559,6 +753,31 @@ impl SystemCenter {
             None => m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 },
         }
         self.set_rows(info);
+    }
+
+    /// Two square tiles (Setup, Info), or three narrower ones with Clean
+    /// first (mockup: 98 x 104 px, 12 apart), in the same row band.
+    fn layout_tiles(&mut self, clean: bool) {
+        let m = &mut self.menu;
+        if m.clean_shown == Some(clean) {
+            return;
+        }
+        m.clean_shown = Some(clean);
+        let band = px(84.0);
+        m.clean.node.set_hidden(!clean);
+        if clean {
+            let (w, h, gap) = (98, 104, 12);
+            let x0 = (W - 3 * w - 2 * gap) / 2;
+            let y = m.tiles_top + (band - h) / 2;
+            for (i, t) in [&mut m.clean, &mut m.setup, &mut m.info].into_iter().enumerate() {
+                t.layout(x0 + i as i32 * (w + gap), y, w, h, 24);
+            }
+        } else {
+            let gap = px(14.0);
+            let x0 = (W - 2 * band - gap) / 2;
+            m.setup.layout(x0, m.tiles_top, band, band, px(18.0));
+            m.info.layout(x0 + band + gap, m.tiles_top, band, band, px(18.0));
+        }
     }
 
     fn set_rows(&mut self, info: &SystemInfo) {
@@ -656,7 +875,7 @@ impl SystemCenter {
         let p = self.progress(now);
         self.sheet.set_hidden(p <= 0.0);
         self.sheet.set_translate(0.0, (p - 1.0) * H as f32);
-        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page].into_iter().enumerate() {
+        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page].into_iter().enumerate() {
             let o = self.page_fade[i].at(now);
             page.set_hidden(o <= 0.0);
             page.set_opa(o);
@@ -676,6 +895,11 @@ impl SystemCenter {
             s.stop_rect = Rect { x: (W - pw) / 2, y, w: pw, h: ph }.hit();
             let dot = if s.phone { 1.0 } else { breathe(1600, s.status_since, now) };
             s.status_dot.set_opa(dot);
+        }
+        // The prep page's "Hold to start" filled: the logic starts the program.
+        if self.prep.start.update(now) && self.open && self.page == Page::Prep {
+            self.last_touch = now;
+            return Some(UiEvent::CleanStart(self.prep.program));
         }
         if std::mem::take(&mut self.close_to_ready) && self.open {
             return self.release(now, -2 * SNAP_PX);

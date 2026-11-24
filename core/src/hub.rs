@@ -555,7 +555,10 @@ impl Hub {
         };
         match &mut self.state {
             State::Shot(Shot { remote: Some(rs), .. }) if !rs.accepted && !rs.valve_seen => match failed {
-                None => rs.accepted = true,
+                None => {
+                    rs.accepted = true;
+                    self.show_remote_shot(now, out);
+                }
                 Some(n) => self.remote_failed(now, n, out),
             },
             State::Clean(c) if !c.accepted && !c.seen => match failed {
@@ -564,6 +567,14 @@ impl Hub {
             },
             // A stop, or an answer that came too late: nothing to do.
             _ => {}
+        }
+    }
+
+    /// The shot screen for an accepted remote shot (or one whose valve opened first).
+    fn show_remote_shot(&mut self, now: Ms, out: &mut Vec<Action>) {
+        if let State::Shot(shot) = &self.state {
+            out.push(Action::Ui(UiCommand::ShotStart { mode: shot.mode, target_g: shot.target_g }));
+            self.tick(now, out);
         }
     }
 
@@ -809,7 +820,14 @@ impl Hub {
 
     fn valve_opened(&mut self, now: Ms, at: Ms, out: &mut Vec<Action>) {
         match &mut self.state {
-            State::Shot(Shot { remote: Some(rs), .. }) => rs.valve_seen = true,
+            State::Shot(Shot { remote: Some(rs), .. }) => {
+                let first = !rs.valve_seen && !rs.accepted;
+                rs.valve_seen = true;
+                if first {
+                    // The valve beat the answer: the shot is on.
+                    self.show_remote_shot(now, out);
+                }
+            }
             // The valve of a hub cleaning run.
             State::Off | State::Shot(_) | State::Clean(_) => {}
             // Woke from sleep or still in the wake animation: cold start.
@@ -846,8 +864,12 @@ impl Hub {
         self.yield_dg = None;
         self.last_shot = None;
         self.state = State::Shot(shot);
-        out.push(Action::Ui(UiCommand::ShotStart { mode, target_g }));
-        self.tick(now, out);
+        // A remote shot shows once the ShotStopper accepted it (the ready
+        // screen stays, with the pill full, for the ~0.1 s that takes).
+        if !remote {
+            out.push(Action::Ui(UiCommand::ShotStart { mode, target_g }));
+            self.tick(now, out);
+        }
     }
 
     fn valve_closed(&mut self, now: Ms, duration: Ms, kind: ShotKind, out: &mut Vec<Action>) {
@@ -898,7 +920,8 @@ impl Hub {
         match &mut self.state {
             State::Shot(shot) => {
                 let tenths = (now.saturating_sub(shot.start) / 100) as u32;
-                if tenths != shot.tenths {
+                let shown = shot.remote.as_ref().is_none_or(|r| r.accepted || r.valve_seen);
+                if shown && tenths != shot.tenths {
                     shot.tenths = tenths;
                     out.push(Action::Ui(UiCommand::ShotClock { tenths }));
                 }

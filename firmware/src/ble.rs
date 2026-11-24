@@ -1,7 +1,8 @@
 //! NimBLE client for the ShotStopper (milestone 5), on top of the
 //! transport-free `pull_core::stopper::StopperClient`: scan (active, the name
 //! is in the scan response), connect, subscribe FF12-FF15, read the current
-//! values after every (re)connect, write the goal weight when it changes.
+//! values after every (re)connect, write the goal weight when it changes,
+//! and send remote commands (FF17) when the hub asks.
 //! Runs in its own thread; hub inputs go to the main loop.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +15,7 @@ use esp32_nimble::{BLEAdvertisedDevice, BLEDevice, BLEScan};
 use esp_idf_svc::hal::task::block_on;
 use log::{info, warn};
 use pull_core::hub::Input;
-use pull_core::stopper::{self, BleOp, Char, StopperClient};
+use pull_core::stopper::{self, BleOp, Char, RemoteCmd, StopperClient};
 
 /// From the main loop to the BLE thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +23,8 @@ pub enum BleCmd {
     SetGoal(u8),
     /// FF16: the next shot manual or not.
     SetManual(bool),
+    /// FF17: start or stop a remote run.
+    Remote(RemoteCmd),
 }
 
 const SCAN_MS: i32 = 8_000;
@@ -67,6 +70,8 @@ fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>) {
                 BleCmd::SetManual(on) => {
                     let _ = client_state.set_manual(on);
                 }
+                // Never queued for later: a start must not happen minutes after the hold.
+                BleCmd::Remote(cmd) => forward(client_state.remote(cmd).inputs, &inputs),
             }
         }
         let found = block_on(scan(device));
@@ -192,6 +197,11 @@ async fn session(
                 Ok(BleCmd::SetGoal(g)) => ops.extend(state.set_goal(g).ops),
                 Ok(BleCmd::SetManual(on)) => {
                     let o = state.set_manual(on);
+                    forward(o.inputs, inputs);
+                    ops.extend(o.ops);
+                }
+                Ok(BleCmd::Remote(cmd)) => {
+                    let o = state.remote(cmd);
                     forward(o.inputs, inputs);
                     ops.extend(o.ops);
                 }

@@ -16,7 +16,11 @@ The step-by-step plan with console commands and expected results is
 - [ ] Hold pill and cleaning screen frame rate (the pill redraws its canvas
       every frame while held).
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
-- [ ] OTA install, self-test and rollback.
+- [ ] OTA install, self-test and rollback; signed manifest from the update
+      host, HTTPS with the certificate bundle and the HTTP fallback, the
+      blocked build after a rollback (board-test-plan 8).
+- [ ] The ShotStopper's FF19 update status on the Info page (needs its `ota`
+      firmware: a reflash, ask first).
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

@@ -130,12 +130,26 @@ If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
 
 ## 8. OTA (milestone 8)
 
-1. Bump `firmware/Cargo.toml` version, `tools/publish-firmware.sh "test"`.
-2. Within 6 h, or after a state refresh that sees the new version: log
-   `OTA: … ready`; Info page "Firmware 0.1.0, 0.1.1 ready"; menu "Install now".
+Process: `docs/updates.md`. Needs the update host set (setup page or
+`UPDATES_URL`); a local `python3 -m http.server` serving
+`firmware/target/ota/` works as one (`http://<NUC LAN IP>:8000`).
+
+1. Raise `build` (and `version`) in `firmware/Cargo.toml`, then
+   `tools/ota-release.sh image` and `tools/ota-release.sh sign`; upload.
+2. Within 6 h, right after saving the setup page, or after a restart: log
+   `OTA: host has build 2 …`, then `OTA: … written and verified`; Info page
+   "Firmware 0.1.0, 0.1.1 ready"; menu "Install now". `ota` on the console
+   shows the build and the blocked build.
 3. Let it sleep: it restarts dark, self-tests, sleeps; next wake shows
    "Updated to 0.1.1".
 4. "Install now": sleep animation, restart, wake with "Updated to".
 5. Rollback: publish an image that cannot start Wi-Fi (wrong server is not
    enough; e.g. a build with the Wi-Fi thread disabled): after 90 s it reboots
-   into the previous version.
+   into the previous version, logs `OTA: build N was rolled back, blocked`, and
+   does not download that build again (`ota` shows it as blocked).
+6. A manifest with one changed byte (e.g. the version) is refused:
+   `update check: manifest signature does not verify`, nothing downloads.
+7. HTTP fallback: with an `https://` update host that has no TLS on the
+   machine, the log shows the HTTPS failure, then the manifest over HTTP.
+8. ShotStopper on the `ota` firmware: the Info page's Stopper row shows
+   `build N`, and `build N+1 at power-on` once it staged an update.

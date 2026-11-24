@@ -43,12 +43,13 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 
 | Path | What | Builds with |
 |---|---|---|
-| `core/` | Hub state machine (`hub`, including remote shots and cleaning runs), ShotStopper BLE protocol with FF17/FF18 remote runs (`stopper`), reed valve detection (`reed`), bean carousel order (`beans`), offline shot queue (`queue`), the UI interface (`ui`). No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
+| `core/` | Hub state machine (`hub`, including remote shots and cleaning runs), ShotStopper BLE protocol with FF17/FF18 remote runs (`stopper`), reed valve detection (`reed`), bean carousel order (`beans`), offline shot queue (`queue`), signed update manifests (`update`), the UI interface (`ui`). No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
 | `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
 | `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
 | `backend/` | PocketBase hub API (migrations, JS hooks, tests) for the `pull-pb` container. See `backend/README.md`, `docs/hub-api.md`. | PocketBase 0.40.6 |
 | `design/` | Design spec and HTML prototype (the reference for the UI). | |
-| `tools/` | `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter), `sound-sketch/` (sound ideas as WAVs, see the design spec). | Python |
+| `keys/` | `hub-ota.pub.pem`: the public half of the update signing key (compiled into the firmware). | |
+| `tools/` | `ota-release.sh` (signed update release, `docs/updates.md`), `prepare-fonts.sh` (Inter with tabular digits), `shotstopper-sim/` (BLE ShotStopper simulator on the NUC's adapter), `sound-sketch/` (sound ideas as WAVs, see the design spec). | Python |
 
 Partitions (`firmware/partitions.csv`, 16 MB): `nvs` 24K, `otadata`, `ota_0` and `ota_1` 7 MB each, `queue` 1 MB (LittleFS, offline shot queue), `coredump` 64K.
 
@@ -88,13 +89,16 @@ The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys
 
 1. Follow `docs/board-test-plan.md` from the top (backup first).
 2. `firmware/src/secrets.rs` (git-ignored, copy `secrets.example.rs`): Wi-Fi,
-   `SERVER_URL`, `HUB_TOKEN` (`pocketbase hub-add`, see `backend/README.md`).
+   `SERVER_URL`, `HUB_TOKEN` (`pocketbase hub-add`, see `backend/README.md`),
+   `UPDATES_URL` (the update host, `docs/updates.md`). A `secrets.rs` copied
+   before `UPDATES_URL` existed needs that line added.
 3. The board reaches PocketBase over Wi-Fi, so `pull-pb` must be reachable from
    the LAN. One way (opens port 8090 on the NUC):
    `incus config device add pull-pb lan proxy listen=tcp:0.0.0.0:8090 connect=tcp:127.0.0.1:8090`
    and `SERVER_URL = "http://<NUC LAN IP>:8090"`.
 4. Console: `espflash monitor`, then `help` for the test commands.
-5. OTA releases: `tools/publish-firmware.sh` (bump `firmware/Cargo.toml` first).
+5. Updates: signed releases on the update host, `tools/ota-release.sh` (raise
+   `build` in `firmware/Cargo.toml` first). See `docs/updates.md`.
 
 ## Restore the factory firmware
 

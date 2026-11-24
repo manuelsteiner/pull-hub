@@ -24,6 +24,12 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
 }
 ```
 
+`firmware` (the latest release in the `firmware` collection) is no longer used
+by the hub: updates come from the update host (`docs/updates.md`).
+
+```json
+```
+
 `beans` are the non-archived bags; `last_pulled_at` is the latest shot with
 that bean on any hub (`null` if never pulled). `pick` is the phone's pick for
 this hub or `null`. `version` changes whenever this content changes.
@@ -80,9 +86,11 @@ Server-sent events. `event: state` with `{"version": "…"}` when the state
 changes (checked every second), `: ping` comments every 15 s, `retry: 3000`.
 The stream ends after 10 minutes; reconnect. On a new version, GET /hub/state.
 
-## GET /hub/firmware
+## GET /hub/firmware (not used by the hub any more)
 
-204 when there is no release. Otherwise:
+The hub firmware gets its updates from the signed manifest on the update host
+(`docs/updates.md`). This route and the `firmware` collection are still there
+until the backend drops them. 204 when there is no release. Otherwise:
 
 ```json
 {"version": "0.2.0", "sha256": "…", "size": 1001776, "notes": "…",

@@ -1,0 +1,91 @@
+# Firmware updates
+
+The hub and the ShotStopper get their updates from the same static update host, in the same
+format (the ShotStopper's side: AcaiaArduinoBLE `FORK.md`, "Updates over Wi-Fi"). The update
+host is separate from the API server: it only serves files.
+
+```
+<update host>/hub/manifest.json
+<update host>/hub/hub-<build>.bin
+<update host>/shotstopper/...
+```
+
+There is no channel folder: `manifest.json` always points to the one current image.
+
+## Manifest
+
+```json
+{
+  "product": "hub",
+  "version": "0.3.2",
+  "build": 7,
+  "file": "hub-7.bin",
+  "size": 1234567,
+  "sha256": "<64 hex, lowercase>",
+  "sig": "<hex of the DER ECDSA signature>",
+  "notes": "optional, not signed"
+}
+```
+
+- `build` goes up with every release. The hub installs only a build higher than its own
+  (`[package.metadata.ota] build` in `firmware/Cargo.toml`) and never a build it rolled back
+  once. `version` is only displayed ("Update 0.3.2 ready", "Updated to 0.3.2").
+- `file` is a plain file name in the same folder (`[A-Za-z0-9._-]`).
+- `sig` is ECDSA P-256 / SHA-256 over `product|build|version|file|size|sha256`, with the values
+  exactly as in the manifest. The hub checks it against `keys/hub-ota.pub.pem` (compiled in)
+  before downloading, then checks the image's size and SHA-256 before it switches slots. Unknown
+  fields are ignored.
+- The hub has its own key pair, separate from the ShotStopper's, so neither key can sign the
+  other product's firmware. The private key lives at `~/.config/pull-ota/hub-ota.key.pem` and in
+  the password manager, never in the repo.
+
+The signature, not the connection, makes an image trusted. So the hub tries HTTPS first (ESP-IDF
+certificate bundle) and falls back to plain HTTP when HTTPS fails to connect, and the update host
+is a setting, not a constant: any host or mirror serving signed files works.
+
+## The update host setting
+
+- Setup page (system center, Setup): "Update host", e.g. `https://updates.example.com`.
+- First boot: `UPDATES_URL` in `firmware/src/secrets.rs`. It is also copied on a later boot when
+  no update host is stored yet (hubs set up before the setting existed).
+- Empty: no update checks.
+
+## On the hub
+
+1. Every 6 h while idle (no shot), and right after the setup page saved, `net` fetches the
+   manifest, verifies it and compares builds.
+2. A wanted build is downloaded into the other OTA slot (a shot aborts it), and its size and
+   SHA-256 are checked. Nothing restarts yet: the system center shows "Update x.y.z ready" and
+   "Install now".
+3. It installs when the hub goes to sleep, or on "Install now": boot slot switched, restart.
+4. The new build boots in PENDING_VERIFY and runs the self-test (display, Wi-Fi and BLE within
+   90 s), then marks itself valid. Otherwise it marks itself invalid and the bootloader goes back
+   to the previous build.
+5. A build that was being installed but is not the one running at the next boot was rolled back
+   (failed self-test or crash). It is blocked (NVS `ota_blocked`) and never downloaded again;
+   publish a higher build instead.
+
+## Releasing
+
+1. Raise `build` under `[package.metadata.ota]` in `firmware/Cargo.toml` (and `version`), commit.
+2. In `pull-dev`: `tools/ota-release.sh image` (release build, app image without bootloader).
+3. Where the private key is: `tools/ota-release.sh sign [key.pem]`. It checks that the key
+   matches `keys/hub-ota.pub.pem`, signs, verifies the signature with the public key and writes
+   `firmware/target/ota/hub/{manifest.json, hub-<build>.bin}`.
+4. Upload the `.bin` first and `manifest.json` last, into `/hub/` on the update host. The server
+   must send a `Content-Length` (plain static files do).
+
+New key pair (only if the old one is lost; every hub then needs a cable flash with the new
+public key):
+
+```sh
+umask 077; mkdir -p ~/.config/pull-ota
+openssl ecparam -name prime256v1 -genkey -noout -out ~/.config/pull-ota/hub-ota.key.pem
+openssl ec -in ~/.config/pull-ota/hub-ota.key.pem -pubout -out keys/hub-ota.pub.pem
+```
+
+## The ShotStopper's updates
+
+The ShotStopper updates itself at power-on, without the hub. The hub reads its status (FF19)
+and shows it in the Info page's Stopper row: its build, "build 13 at power-on" once a new build
+is staged, "downloading 40%", or what went wrong ("Wi-Fi failed", "no server", ...).

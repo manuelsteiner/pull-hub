@@ -11,10 +11,17 @@
 //! | FF14   | u16 LE     | Final yield in 0.1 g, 3 s after the end; 0xFFFF if the scale left first |
 //! | FF15   | u8         | Bit 0 scale connected, bit 1 ready to stop at weight |
 //! | FF16   | u8         | Manual next shot: 1 = no latch, no stop at weight (read/write/notify) |
+//! | FF17   | 4 bytes    | Remote command `op, a, b, c` (write only), see [`RemoteCmd`] |
+//! | FF18   | 7 bytes    | Run state (read/notify), see [`RunState`] |
 //!
 //! FF16 (fork commit 2655697) is read when a shot starts, RAM only, and goes
 //! back to 0 (notified) when a manual shot ends. Older firmware lacks it: then
 //! manual shots are simply not offered.
+//!
+//! FF17/FF18 (fork branch `remote-start`) let the hub start a shot, a flush
+//! or a backflush. Only offered when FF18 is there. Every FF17 write bumps
+//! FF18's counter (byte 6), accepted or refused, so the hub sees the answer
+//! to each command even when nothing else changes.
 //!
 //! ArduinoBLE turns `"0xFFxx"` into the 128-bit UUID
 //! `00000000-0000-0000-0000-00000000ffxx`; match by the last 16 bits.
@@ -66,17 +73,21 @@ pub enum Char {
     Yield,
     Link,
     Manual,
+    /// FF17, write only.
+    Command,
+    /// FF18.
+    Run,
 }
 
 impl Char {
-    pub const ALL: [Char; 6] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual];
+    pub const ALL: [Char; 8] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Command, Char::Run];
     /// Read after every connect, in this order (status last, so a shot in
     /// progress is reported with the link state already known).
-    pub const READ_ON_CONNECT: [Char; 5] = [Char::Goal, Char::Link, Char::Manual, Char::Yield, Char::Status];
-    pub const NOTIFY: [Char; 5] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual];
+    pub const READ_ON_CONNECT: [Char; 6] = [Char::Goal, Char::Link, Char::Manual, Char::Run, Char::Yield, Char::Status];
+    pub const NOTIFY: [Char; 6] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Run];
     /// Characteristics older firmware may not have (not an error when missing).
     pub fn optional(self) -> bool {
-        self == Char::Manual
+        matches!(self, Char::Manual | Char::Command | Char::Run)
     }
 
     pub fn id(self) -> u16 {
@@ -87,6 +98,8 @@ impl Char {
             Char::Yield => 0xFF14,
             Char::Link => 0xFF15,
             Char::Manual => 0xFF16,
+            Char::Command => 0xFF17,
+            Char::Run => 0xFF18,
         }
     }
 
@@ -108,6 +121,112 @@ impl LinkBits {
     }
 }
 
+/// An FF17 command. The ShotStopper refuses (never clamps) anything outside
+/// its limits; [`RemoteCmd::valid`] checks the same limits on the hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteCmd {
+    /// A shot that stops at FF11's goal weight (needs the scale).
+    Shot,
+    /// Stop the hub's run (never a paddle run).
+    Stop,
+    Flush { on_s: u8 },
+    Backflush { detergent: bool, on_s: u8, off_s: u8, cycles: u8 },
+}
+
+impl RemoteCmd {
+    pub const MAX_ON_S: u8 = 15;
+    pub const MAX_OFF_S: u8 = 30;
+    pub const MAX_CYCLES: u8 = 10;
+
+    pub fn bytes(self) -> [u8; 4] {
+        match self {
+            RemoteCmd::Shot => [1, 0, 0, 0],
+            RemoteCmd::Stop => [2, 0, 0, 0],
+            RemoteCmd::Flush { on_s } => [3, on_s, 0, 0],
+            RemoteCmd::Backflush { detergent, on_s, off_s, cycles } => [if detergent { 4 } else { 5 }, on_s, off_s, cycles],
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        let on = |s: u8| (1..=Self::MAX_ON_S).contains(&s);
+        match self {
+            RemoteCmd::Shot | RemoteCmd::Stop => true,
+            RemoteCmd::Flush { on_s } => on(on_s),
+            RemoteCmd::Backflush { on_s, off_s, cycles, .. } => on(on_s) && (1..=Self::MAX_OFF_S).contains(&off_s) && (1..=Self::MAX_CYCLES).contains(&cycles),
+        }
+    }
+}
+
+/// Who owns the current run (FF18 byte 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunSource {
+    #[default]
+    None,
+    Paddle,
+    Hub,
+}
+
+/// What is running (FF18 byte 1). A paddle run is `None` until it latches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunKind {
+    #[default]
+    None,
+    Shot,
+    Flush,
+    DetergentBackflush,
+    WaterBackflush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunPhase {
+    #[default]
+    Idle,
+    WaterOn,
+    Pause,
+}
+
+/// Why the ShotStopper refused a command (FF18 byte 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// A run is active, or a hub run just ended and the paddle has not read open yet.
+    Busy,
+    PaddleOn,
+    NoScale,
+    ManualArmed,
+    BadArguments,
+}
+
+/// FF18 run state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunState {
+    pub source: RunSource,
+    pub kind: RunKind,
+    pub phase: RunPhase,
+    /// Current cycle from 1 (flush 1, shot 0).
+    pub cycle: u8,
+    pub cycles: u8,
+    /// The answer to the last command: `None` = accepted (or nothing sent yet).
+    pub refusal: Option<Refusal>,
+    /// +1 per FF17 write, wrapping.
+    pub seq: u8,
+}
+
+impl RunState {
+    /// The same run, ignoring the command answer fields.
+    fn same_run(&self, o: &RunState) -> bool {
+        (self.source, self.kind, self.phase, self.cycle, self.cycles) == (o.source, o.kind, o.phase, o.cycle, o.cycles)
+    }
+}
+
+/// The ShotStopper's answer to a command, from the FF18 counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteReply {
+    Accepted,
+    Refused(Refusal),
+    /// Not connected, or the ShotStopper has no FF17.
+    NotSent,
+}
+
 /// A decoded characteristic value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
@@ -120,12 +239,56 @@ pub enum Value {
     Link(LinkBits),
     /// FF16: the next shot is manual.
     Manual(bool),
+    Run(RunState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
     Length { expected: usize, got: usize },
     UnknownStatus(u8),
+    /// FF18 byte `index` holds an unknown value.
+    UnknownRun { index: usize, value: u8 },
+}
+
+fn decode_run(d: &[u8]) -> Result<RunState, DecodeError> {
+    let [source, kind, phase, cycle, cycles, refusal, seq] = *d else {
+        return Err(DecodeError::Length { expected: 7, got: d.len() });
+    };
+    let bad = |index: usize, value: u8| DecodeError::UnknownRun { index, value };
+    Ok(RunState {
+        source: match source {
+            0 => RunSource::None,
+            1 => RunSource::Paddle,
+            2 => RunSource::Hub,
+            v => return Err(bad(0, v)),
+        },
+        kind: match kind {
+            0 => RunKind::None,
+            1 => RunKind::Shot,
+            3 => RunKind::Flush,
+            4 => RunKind::DetergentBackflush,
+            5 => RunKind::WaterBackflush,
+            v => return Err(bad(1, v)),
+        },
+        phase: match phase {
+            0 => RunPhase::Idle,
+            1 => RunPhase::WaterOn,
+            2 => RunPhase::Pause,
+            v => return Err(bad(2, v)),
+        },
+        cycle,
+        cycles,
+        refusal: match refusal {
+            0 => None,
+            1 => Some(Refusal::Busy),
+            2 => Some(Refusal::PaddleOn),
+            3 => Some(Refusal::NoScale),
+            4 => Some(Refusal::ManualArmed),
+            5 => Some(Refusal::BadArguments),
+            v => return Err(bad(5, v)),
+        },
+        seq,
+    })
 }
 
 pub fn decode(c: Char, data: &[u8]) -> Result<Value, DecodeError> {
@@ -150,6 +313,9 @@ pub fn decode(c: Char, data: &[u8]) -> Result<Value, DecodeError> {
         }),
         Char::Link => Value::Link(LinkBits::from_byte(byte(data)?)),
         Char::Manual => Value::Manual(byte(data)? == 1),
+        Char::Run => Value::Run(decode_run(data)?),
+        // Write only: never read or notified.
+        Char::Command => return Err(DecodeError::Length { expected: 0, got: data.len() }),
     })
 }
 
@@ -177,6 +343,10 @@ pub struct StopperClient {
     device_manual: Option<bool>,
     /// Whether the hub wants the next shot manual.
     wanted_manual: bool,
+    /// FF18 as last read or notified on this connection (FF17/FF18 there).
+    run: Option<RunState>,
+    /// A command was written; its answer is the next FF18 counter change.
+    pending_seq: Option<u8>,
 }
 
 /// Inputs for the hub, plus the BLE operations to perform.
@@ -207,6 +377,8 @@ impl StopperClient {
         self.last_status = None;
         self.manual_available = false;
         self.device_manual = None;
+        self.run = None;
+        self.pending_seq = None;
         let mut ops: Vec<BleOp> = Char::NOTIFY.into_iter().map(BleOp::Subscribe).collect();
         ops.extend(Char::READ_ON_CONNECT.into_iter().map(BleOp::Read));
         Outcome { inputs: vec![self.link_input()], ops }
@@ -219,7 +391,32 @@ impl StopperClient {
         self.last_status = None;
         self.manual_available = false;
         self.device_manual = None;
-        Outcome { inputs: vec![self.link_input(), self.manual_input()], ops: vec![] }
+        let had_remote = self.run.take().is_some();
+        let mut inputs = vec![self.link_input(), self.manual_input()];
+        if had_remote {
+            inputs.push(Input::StopperRemote { available: false });
+        }
+        if self.pending_seq.take().is_some() {
+            inputs.push(Input::RemoteReply(RemoteReply::NotSent));
+        }
+        Outcome { inputs, ops: vec![] }
+    }
+
+    /// Whether the ShotStopper takes remote commands (FF18 seen).
+    pub fn remote_available(&self) -> bool {
+        self.connected && self.run.is_some()
+    }
+
+    /// Send an FF17 command (from `Action::Remote`). Its answer comes back as
+    /// `Input::RemoteReply` once FF18's counter moves.
+    pub fn remote(&mut self, cmd: RemoteCmd) -> Outcome {
+        match self.run {
+            Some(r) if self.connected && cmd.valid() => {
+                self.pending_seq = Some(r.seq);
+                Outcome { inputs: vec![], ops: vec![BleOp::Write(Char::Command, cmd.bytes().to_vec())] }
+            }
+            _ => Outcome { inputs: vec![Input::RemoteReply(RemoteReply::NotSent)], ops: vec![] },
+        }
     }
 
     fn link_input(&self) -> Input {
@@ -301,6 +498,21 @@ impl StopperClient {
                 out.ops.extend(self.manual_op());
                 if first || spent {
                     out.inputs.push(self.manual_input());
+                }
+            }
+            Value::Run(r) => {
+                let before = self.run.replace(r);
+                if before.is_none() {
+                    out.inputs.push(Input::StopperRemote { available: true });
+                }
+                if let Some(seq) = self.pending_seq {
+                    if r.seq != seq {
+                        self.pending_seq = None;
+                        out.inputs.push(Input::RemoteReply(r.refusal.map_or(RemoteReply::Accepted, RemoteReply::Refused)));
+                    }
+                }
+                if !before.is_some_and(|b| b.same_run(&r)) {
+                    out.inputs.push(Input::StopperRun(r));
                 }
             }
         }
@@ -406,5 +618,87 @@ mod tests {
         let o = c.value(&uuid128(0xFF16), &[1]).unwrap();
         assert_eq!(o.ops, vec![BleOp::Write(Char::Manual, vec![0])]);
         assert_eq!(c.disconnected().inputs[1], Input::StopperManual { available: false, armed: false });
+    }
+
+    const RUN: u16 = 0xFF18;
+
+    fn remote_client(seq: u8) -> StopperClient {
+        let mut c = StopperClient::new();
+        c.connected();
+        let o = c.value(&uuid128(RUN), &[0, 0, 0, 0, 0, 0, seq]).unwrap();
+        assert_eq!(o.inputs, vec![Input::StopperRemote { available: true }, Input::StopperRun(RunState { seq, ..Default::default() })]);
+        c
+    }
+
+    #[test]
+    fn commands_encode_like_the_fork_and_respect_its_limits() {
+        assert_eq!(RemoteCmd::Shot.bytes(), [1, 0, 0, 0]);
+        assert_eq!(RemoteCmd::Stop.bytes(), [2, 0, 0, 0]);
+        assert_eq!(RemoteCmd::Flush { on_s: 2 }.bytes(), [3, 2, 0, 0]);
+        assert_eq!(RemoteCmd::Backflush { detergent: true, on_s: 10, off_s: 10, cycles: 8 }.bytes(), [4, 10, 10, 8]);
+        assert_eq!(RemoteCmd::Backflush { detergent: false, on_s: 10, off_s: 10, cycles: 5 }.bytes(), [5, 10, 10, 5]);
+        assert!(RemoteCmd::Backflush { detergent: false, on_s: 15, off_s: 30, cycles: 10 }.valid());
+        assert!(!RemoteCmd::Flush { on_s: 0 }.valid());
+        assert!(!RemoteCmd::Flush { on_s: 16 }.valid());
+        assert!(!RemoteCmd::Backflush { detergent: false, on_s: 10, off_s: 31, cycles: 5 }.valid());
+        assert!(!RemoteCmd::Backflush { detergent: false, on_s: 10, off_s: 10, cycles: 11 }.valid());
+    }
+
+    #[test]
+    fn decodes_the_run_state() {
+        let r = decode(Char::Run, &[2, 4, 2, 3, 8, 0, 41]).unwrap();
+        assert_eq!(r, Value::Run(RunState { source: RunSource::Hub, kind: RunKind::DetergentBackflush, phase: RunPhase::Pause, cycle: 3, cycles: 8, refusal: None, seq: 41 }));
+        let Value::Run(r) = decode(Char::Run, &[0, 0, 0, 0, 0, 2, 0]).unwrap() else { panic!() };
+        assert_eq!(r.refusal, Some(Refusal::PaddleOn));
+        assert_eq!(decode(Char::Run, &[0; 6]), Err(DecodeError::Length { expected: 7, got: 6 }));
+        assert_eq!(decode(Char::Run, &[0, 2, 0, 0, 0, 0, 0]), Err(DecodeError::UnknownRun { index: 1, value: 2 }));
+    }
+
+    #[test]
+    fn remote_needs_ff18_and_a_connection() {
+        let mut c = StopperClient::new();
+        assert_eq!(c.remote(RemoteCmd::Shot).inputs, vec![Input::RemoteReply(RemoteReply::NotSent)]);
+        c.connected();
+        // Older firmware: no FF18 read, nothing is written.
+        let o = c.remote(RemoteCmd::Flush { on_s: 2 });
+        assert!(o.ops.is_empty());
+        assert_eq!(o.inputs, vec![Input::RemoteReply(RemoteReply::NotSent)]);
+        // An invalid command is never written.
+        let mut c = remote_client(0);
+        assert!(c.remote(RemoteCmd::Flush { on_s: 20 }).ops.is_empty());
+    }
+
+    #[test]
+    fn the_counter_answers_each_command() {
+        let mut c = remote_client(7);
+        assert!(c.remote_available());
+        let o = c.remote(RemoteCmd::Backflush { detergent: false, on_s: 10, off_s: 10, cycles: 5 });
+        assert_eq!(o.ops, vec![BleOp::Write(Char::Command, vec![5, 10, 10, 5])]);
+        // Accepted: counter 8, the run starts in the same notification.
+        let o = c.value(&uuid128(RUN), &[2, 5, 1, 1, 5, 0, 8]).unwrap();
+        let run = RunState { source: RunSource::Hub, kind: RunKind::WaterBackflush, phase: RunPhase::WaterOn, cycle: 1, cycles: 5, refusal: None, seq: 8 };
+        assert_eq!(o.inputs, vec![Input::RemoteReply(RemoteReply::Accepted), Input::StopperRun(run)]);
+        // Phase changes without a command: only the run state.
+        let o = c.value(&uuid128(RUN), &[2, 5, 2, 1, 5, 0, 8]).unwrap();
+        assert_eq!(o.inputs.len(), 1);
+        assert!(matches!(o.inputs[0], Input::StopperRun(RunState { phase: RunPhase::Pause, .. })));
+        // A refusal that repeats the last one still answers (the counter moves),
+        // and the unchanged run is not reported again.
+        c.remote(RemoteCmd::Shot);
+        let o = c.value(&uuid128(RUN), &[2, 5, 2, 1, 5, 1, 9]).unwrap();
+        assert_eq!(o.inputs, vec![Input::RemoteReply(RemoteReply::Refused(Refusal::Busy))]);
+        c.remote(RemoteCmd::Shot);
+        let o = c.value(&uuid128(RUN), &[2, 5, 2, 1, 5, 1, 10]).unwrap();
+        assert_eq!(o.inputs, vec![Input::RemoteReply(RemoteReply::Refused(Refusal::Busy))]);
+    }
+
+    #[test]
+    fn a_disconnect_drops_the_pending_command_and_the_remote() {
+        let mut c = remote_client(0);
+        c.remote(RemoteCmd::Shot);
+        let o = c.disconnected();
+        assert!(o.inputs.contains(&Input::StopperRemote { available: false }));
+        assert!(o.inputs.contains(&Input::RemoteReply(RemoteReply::NotSent)));
+        assert!(!c.remote_available());
     }
 }

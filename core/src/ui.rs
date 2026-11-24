@@ -62,6 +62,69 @@ pub enum ShotMode {
     Cold,
     /// No brew-by-weight: plain clock, "Timing".
     TimingOnly,
+    /// Started from the hub (hold to start): the ShotStopper holds the
+    /// machine from second 0, so no paddle guard; "Stopping at 36 g" at once,
+    /// and holding the clock stops the shot.
+    Remote,
+}
+
+/// A cleaning program on the Clean page (spec "Clean"). Defaults from La
+/// Marzocco's home guide; all within the ShotStopper's limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanProgram {
+    /// 2 s of water through the empty group.
+    Flush,
+    /// Blind basket, water only: 5 x 10 s on, 10 s off.
+    Backflush,
+    /// Blind basket with detergent: 8 x 10 s on, 10 s off.
+    DetergentBackflush,
+}
+
+impl CleanProgram {
+    pub fn on_s(self) -> u8 {
+        match self {
+            CleanProgram::Flush => 2,
+            _ => 10,
+        }
+    }
+
+    pub fn off_s(self) -> u8 {
+        match self {
+            CleanProgram::Flush => 0,
+            _ => 10,
+        }
+    }
+
+    pub fn cycles(self) -> u8 {
+        match self {
+            CleanProgram::Flush => 1,
+            CleanProgram::Backflush => 5,
+            CleanProgram::DetergentBackflush => 8,
+        }
+    }
+
+    /// From the start to the end of the last "on" phase (no pause after it).
+    pub fn total_ms(self) -> u32 {
+        let (on, off, n) = (u32::from(self.on_s()), u32::from(self.off_s()), u32::from(self.cycles()));
+        (n * on + (n - 1) * off) * 1000
+    }
+}
+
+/// Why a hub start did not happen, shown for a few seconds in the ready
+/// screen's bottom slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    /// The ShotStopper is busy (a run is active or just ended).
+    Busy,
+    PaddleOn,
+    NoScale,
+    ManualArmed,
+    /// Refused for bad arguments (a hub bug).
+    Refused,
+    /// No answer within a few seconds (BLE trouble).
+    NoAnswer,
+    /// Accepted, but the valve never opened: the machine is in standby or off.
+    NoWater,
 }
 
 /// Phase reported by the ShotStopper (or the latch-time fallback).
@@ -103,6 +166,8 @@ pub struct SystemInfo {
     /// A downloaded update waiting to be installed ("Update 0.3.2 ready" and an "Install now" button).
     pub update_ready: Option<String>,
     pub rows: Vec<InfoRow>,
+    /// Show the Clean tile (the ShotStopper takes remote runs).
+    pub clean: bool,
 }
 
 /// The Wi-Fi setup hotspot (Setup page).
@@ -155,6 +220,21 @@ pub enum UiCommand {
     /// The next shot is manual (sent after `Ready` when it is armed, and on
     /// every change): target muted, hint "Manual: stop with the paddle".
     Manual(bool),
+    /// The ready screen offers "Move paddle or hold to start" (the
+    /// ShotStopper takes remote starts, auto-stop is there, manual is off).
+    /// Sent after `Ready` and on every change.
+    HoldToStart(bool),
+    /// A hub start did not happen; the ready screen says why.
+    Notice(Notice),
+    /// A cleaning run started: its screen with cycle 1, water on.
+    CleanRun { program: CleanProgram },
+    /// The cleaning run's phase: cycle (from 1), water on or pause, and the
+    /// time left in it (the view counts down).
+    CleanPhase { cycle: u8, on: bool, ms_left: u32 },
+    /// The run ended (`stopped`: held to stop before the end).
+    CleanDone { program: CleanProgram, stopped: bool },
+    /// Open the system center on the Clean page (after a flush).
+    ShowClean,
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -180,6 +260,13 @@ pub enum UiEvent {
     ThemeModeSet(ThemeMode),
     /// The target weight on the ready screen was tapped (manual next shot on/off).
     TargetTapped,
+    /// "Hold to start" on the ready screen filled: start a shot from the hub.
+    HoldStart,
+    /// Held to stop: the clock of a remote shot, or "Hold to stop" while cleaning.
+    HoldStop,
+    /// Start a cleaning program (Flush tapped, a prep page's hold filled, or
+    /// "Hold to backflush with water" after the detergent backflush).
+    CleanStart(CleanProgram),
 }
 
 /// The hub's colour theme. Dark is the design; light is the same design on
@@ -234,6 +321,7 @@ impl ThemeMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tile {
+    Clean,
     Setup,
     Info,
 }
@@ -273,5 +361,12 @@ mod tests {
         assert!(!Problems { scale_missing: true, ..Default::default() }.auto_stop());
         assert!(!Problems { stopper_missing: true, ..Default::default() }.auto_stop());
         assert!(Problems { server_offline: true, ..Default::default() }.auto_stop());
+    }
+
+    #[test]
+    fn clean_programs_fit_the_stopper_limits() {
+        assert_eq!(CleanProgram::Flush.total_ms(), 2_000);
+        assert_eq!(CleanProgram::Backflush.total_ms(), 90_000);
+        assert_eq!(CleanProgram::DetergentBackflush.total_ms(), 150_000);
     }
 }

@@ -22,12 +22,12 @@ python3 -m venv ~/.cache/pull-sim-venv && ~/.cache/pull-sim-venv/bin/pip install
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/host-dbus/system_bus_socket
 ~/.cache/pull-sim-venv/bin/python sim.py              # then type: normal, flush, dropout, manual, show, quit
 ~/.cache/pull-sim-venv/bin/python sim.py --play normal
-~/.cache/pull-sim-venv/bin/python -m unittest         # scenario parser, no Bluetooth needed
+~/.cache/pull-sim-venv/bin/python -m unittest         # scenario parser and remote runs, no Bluetooth needed
 ```
 
 Commands: `normal`, `flush`, `dropout`, `manual` (scenarios), `link <n>`,
 `status <n>`, `time <n>`, `yield <n>`, `goal <g>`, `arm <0|1>` (FF16 as if
-the hub wrote it), `show`, `quit`. Like the firmware, status, link and manual
+the hub wrote it), `paddle <0|1>`, `show`, `quit`. Like the firmware, status, link and manual
 notify only on change; the scale "connects" (link 3) a second after start.
 `--uuid16` switches to Bluetooth base UUIDs.
 
@@ -35,6 +35,15 @@ FF16 (manual next shot) follows the fork: read when a scenario starts; while
 it is 1 the script's latch (status 2) is dropped and FF16 goes back to 0 when
 the valve closes, unless the hub wrote FF16 during that shot. `--no-manual`
 acts like firmware before FF16 (the characteristic is missing).
+
+FF17/FF18 (remote runs, the fork's `remote-start` branch) are there unless
+`--no-remote`: FF17 takes `op a b c` (1 shot, 2 stop, 3 flush, 4 detergent
+backflush, 5 water backflush), FF18 notifies the run state and the answer
+(refusal and a counter that moves on every command). The limits and the
+order of the refusals follow `handleCommand()` (`remote.py`, tested by
+`test_remote.py`). A timed run logs the valve opening in its on phases; a
+remote shot plays `normal` without the latch; `paddle 1` makes the next start
+answer "paddle on".
 
 ## Check with a phone
 

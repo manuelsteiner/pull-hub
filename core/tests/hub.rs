@@ -40,9 +40,10 @@ impl Sim {
         }
     }
 
-    /// UI commands without the system center refreshes that follow many changes.
+    /// UI commands without the system center refreshes and the "hold to
+    /// start" flag that follow many changes.
     fn screen_ui(&self) -> Vec<UiCommand> {
-        self.ui().into_iter().filter(|c| !matches!(c, UiCommand::SystemInfo(_))).collect()
+        self.ui().into_iter().filter(|c| !matches!(c, UiCommand::SystemInfo(_) | UiCommand::HoldToStart(_))).collect()
     }
 
     fn ui(&self) -> Vec<UiCommand> {

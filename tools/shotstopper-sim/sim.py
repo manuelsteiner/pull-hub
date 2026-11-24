@@ -11,13 +11,19 @@ FF16 like the fork: read when a shot starts; a manual shot has no latch
 unless the hub wrote FF16 during that shot. Use `--no-manual` to act like
 older firmware without FF16.
 
+FF17/FF18 (remote runs) like the fork's `remote-start` branch: FF17 takes
+`op a b c`, FF18 reports the run and the answer (refusal and a counter that
+moves on every command). Timed runs open the "valve" in their on phases; a
+remote shot plays the normal scenario without the latch. `paddle 1` makes
+the next start answer "paddle on". `--no-remote` drops FF17/FF18.
+
 Runs in the pull-dev container against the host's BlueZ through the mounted
 system bus socket:
 
     DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/host-dbus/system_bus_socket \\
         ~/.cache/pull-sim-venv/bin/python sim.py
 
-Commands: normal | flush | dropout | manual | link <n> | status <n> | goal <g> | arm <0|1> | show | help | quit
+Commands: normal | flush | dropout | manual | link <n> | status <n> | goal <g> | arm <0|1> | paddle <0|1> | show | help | quit
 """
 
 import argparse
@@ -32,9 +38,14 @@ from dbus_fast.auth import UID_NOT_SPECIFIED, AuthExternal
 import bless.backends.bluezdbus.server as bluez_server
 from bless import BlessServer, GATTAttributePermissions, GATTCharacteristicProperties
 
+import remote
 import scenarios
 
 log = logging.getLogger("sim")
+
+# FF17 (write only) and FF18 (7 bytes): not in scenarios.txt.
+REMOTE_CHARS = {"command": 0xFF17, "run": 0xFF18}
+SCENARIOS = {}
 
 # The host's dbus-daemon sees the container's uid mapped (1000 -> 1001000),
 # so do not claim a uid in AUTH EXTERNAL: let the daemon use the socket's
@@ -50,10 +61,14 @@ def uuid(short: int, base16: bool) -> str:
 
 
 class ShotStopper:
-    def __init__(self, server: BlessServer, base16: bool, with_manual: bool = True):
+    def __init__(self, server: BlessServer, base16: bool, with_manual: bool = True, with_remote: bool = True):
         self.server = server
         self.base16 = base16
         self.with_manual = with_manual
+        self.with_remote = with_remote
+        self.run = remote.Run()
+        self.paddle_on = False
+        self.remote_task = None
         self.service = uuid(0x0FFE, base16)
         self.values = {"goal": 36, "status": 0, "time": 0, "yield": 0, "link": 0, "manual": 0}
         self.in_shot = False
@@ -62,7 +77,7 @@ class ShotStopper:
         self.t0 = time.monotonic()
 
     def u(self, char: str) -> str:
-        return uuid(scenarios.CHARS[char], self.base16)
+        return uuid(REMOTE_CHARS.get(char) or scenarios.CHARS[char], self.base16)
 
     async def setup(self):
         await self.server.add_new_service(self.service)
@@ -76,6 +91,10 @@ class ShotStopper:
             props, perms = {"goal": (rw, perm_rw), "manual": (rwn, perm_rw)}.get(name, (rn, GATTAttributePermissions.readable))
             value = bytearray(scenarios.encode(name, self.values[name]))
             await self.server.add_new_characteristic(self.service, self.u(name), props, value, perms)
+        if self.with_remote:
+            w = GATTCharacteristicProperties.write
+            await self.server.add_new_characteristic(self.service, self.u("command"), w, bytearray(4), GATTAttributePermissions.writeable)
+            await self.server.add_new_characteristic(self.service, self.u("run"), rn, bytearray(self.run.encode()), GATTAttributePermissions.readable)
         self.server.read_request_func = self.on_read
         self.server.write_request_func = self.on_write
 
@@ -84,15 +103,18 @@ class ShotStopper:
 
     def name_of(self, char_uuid) -> str:
         short = int(str(char_uuid)[-4:], 16)
-        return next(n for n, s in scenarios.CHARS.items() if s == short)
+        return next(n for n, s in {**scenarios.CHARS, **REMOTE_CHARS}.items() if s == short)
 
     def on_read(self, characteristic, **_):
         name = self.name_of(characteristic.uuid)
-        log.info("%s read  %-6s -> %d", self.stamp(), name, self.values[name])
+        log.info("%s read  %-6s -> %s", self.stamp(), name, bytes(characteristic.value).hex() if name == "run" else self.values[name])
         return characteristic.value
 
     def on_write(self, characteristic, value, **_):
         name = self.name_of(characteristic.uuid)
+        if name == "command":
+            self.command(bytes(value))
+            return
         if name not in ("goal", "manual") or len(value) != 1:
             log.warning("%s ignored write to %s: %s", self.stamp(), name, bytes(value).hex())
             return
@@ -117,6 +139,80 @@ class ShotStopper:
         ch.value = bytearray(scenarios.encode(name, v))
         self.server.update_value(self.service, self.u(name))
         log.info("%s notify %-6s = %s", self.stamp(), name, f"0x{v:04x}" if v == 0xFFFF else v)
+
+    # ---- remote runs (FF17/FF18) ----
+
+    def publish(self):
+        ch = self.server.get_characteristic(self.u("run"))
+        ch.value = bytearray(self.run.encode())
+        self.server.update_value(self.service, self.u("run"))
+        log.info("%s notify run    = %s", self.stamp(), self.run.encode().hex(" "))
+
+    def command(self, cmd: bytes):
+        self.run.seq = (self.run.seq + 1) & 0xFF
+        log.info("%s write command <- %s", self.stamp(), cmd.hex(" "))
+        if cmd[:1] == bytes([remote.STOP]):
+            self.run.refusal = remote.NONE
+            if self.remote_task and not self.remote_task.done():
+                self.remote_task.cancel()
+                log.info("%s remote stop", self.stamp())
+            self.publish()
+            return
+        running = (self.remote_task is not None and not self.remote_task.done()) or (self.task is not None and not self.task.done())
+        ready = self.values["link"] & 2 != 0
+        why = remote.check(cmd, running=running, paddle_on=self.paddle_on, scale_ready=ready, manual=self.values["manual"] == 1)
+        self.run.refusal = why
+        if why:
+            log.info("%s refused: %d", self.stamp(), why)
+            self.publish()
+            return
+        self.remote_task = asyncio.create_task(self.remote_shot() if cmd[0] == remote.SHOT else self.timed(*cmd))
+
+    async def remote_shot(self):
+        """The normal scenario without the latch, started by the hub."""
+        sc = SCENARIOS["normal"]
+        self.run.source, self.run.kind, self.run.phase = remote.SRC_HUB, remote.SHOT, remote.ON
+        self.publish()
+        start = time.monotonic()
+        events = [(sc.valve[0], "valve", 1), (sc.valve[1], "valve", 0)] + [u for u in sc.updates if not (u[1] == "status" and u[2] == 2)]
+        try:
+            for at, char, v in sorted(events, key=lambda e: e[0]):
+                await asyncio.sleep(max(0, start + at / 1000 - time.monotonic()))
+                if char == "valve":
+                    log.info("%s valve %s", self.stamp(), "OPEN (hub shot)" if v else "CLOSED")
+                    if not v:
+                        self.end_run()
+                else:
+                    self.set(char, v)
+        except asyncio.CancelledError:
+            log.info("%s valve CLOSED (stopped)", self.stamp())
+            self.set("time", int((time.monotonic() - start) * 10))
+            self.set("status", 3)
+            self.end_run()
+            await asyncio.sleep(3)
+            self.set("yield", 200)
+            self.set("status", 4)
+
+    async def timed(self, op, a, b, c):
+        start = time.monotonic()
+        self.run.source, self.run.kind = remote.SRC_HUB, op
+        self.run.cycles = 1 if op == remote.FLUSH else c
+        try:
+            for at, phase, cycle in remote.phases(op, a, b, c):
+                await asyncio.sleep(max(0, start + at / 1000 - time.monotonic()))
+                if phase == remote.IDLE:
+                    break
+                self.run.phase, self.run.cycle = phase, cycle
+                log.info("%s valve %s", self.stamp(), "OPEN" if phase == remote.ON else "CLOSED")
+                self.publish()
+        except asyncio.CancelledError:
+            pass
+        log.info("%s valve CLOSED", self.stamp())
+        self.end_run()
+
+    def end_run(self):
+        self.run.source, self.run.kind, self.run.phase, self.run.cycle, self.run.cycles = remote.SRC_NONE, 0, remote.IDLE, 0, 0
+        self.publish()
 
     async def play(self, sc: scenarios.Scenario):
         manual = self.values["manual"] == 1
@@ -166,6 +262,9 @@ async def repl(ss: ShotStopper, all_scenarios: dict):
             ss.task = asyncio.create_task(ss.play(all_scenarios[cmd]))
         elif cmd in ("link", "status", "time", "yield") and len(args) == 1:
             ss.set(cmd, int(args[0], 0))
+        elif cmd == "paddle" and len(args) == 1:
+            ss.paddle_on = args[0] == "1"
+            print("paddle", "on (remote starts are refused)" if ss.paddle_on else "off")
         elif cmd == "arm" and len(args) == 1 and ss.with_manual:
             ss.set("manual", 1 if args[0] == "1" else 0)
         elif cmd == "goal" and len(args) == 1:
@@ -185,12 +284,14 @@ async def main():
     ap.add_argument("--scenarios", type=Path, default=Path(__file__).with_name("scenarios.txt"))
     ap.add_argument("--play", help="play one scenario after start-up, then keep running")
     ap.add_argument("--no-manual", action="store_true", help="act like firmware before FF16 (no manual next shot)")
+    ap.add_argument("--no-remote", action="store_true", help="act like firmware before FF17/FF18 (no remote runs)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     all_scenarios = scenarios.load(args.scenarios)
+    SCENARIOS.update(all_scenarios)
     server = BlessServer(name=args.name, adapter=args.adapter)
-    ss = ShotStopper(server, args.uuid16, with_manual=not args.no_manual)
+    ss = ShotStopper(server, args.uuid16, with_manual=not args.no_manual, with_remote=not args.no_remote)
     await ss.setup()
     await server.start()
     log.info("advertising as %r, service %s", args.name, ss.service)

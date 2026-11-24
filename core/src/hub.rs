@@ -3,7 +3,14 @@
 //! go out. No hardware, no clocks of its own: every input carries `now`.
 //!
 //! States: off, sleeping (animation, then deep sleep), wake, ready, shot,
-//! flush, done. The system center and Wi-Fi setup are overlays on ready.
+//! flush, done, clean (a hub-started flush or backflush) and clean done. The
+//! system center and Wi-Fi setup are overlays on ready.
+//!
+//! Remote runs (ShotStopper FF17/FF18, spec "start shots, flushes and
+//! backflushes from the hub"): the hub asks, the ShotStopper decides and
+//! drives the machine; every run ends on its own there. A refusal or no
+//! answer brings the ready screen back with a notice. Cleaning runs are never
+//! logged as shots; a remote shot is logged like any other.
 //!
 //! Rules from the spec's "Behaviour rules":
 //! - The reed switch beats everything: from any state a paddle pull starts
@@ -21,6 +28,8 @@ use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
+use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState};
+use crate::ui::{CleanProgram, Notice};
 /// How often Auto looks at the sun (a switch lands within this of sunrise/sunset).
 const THEME_CHECK_MS: Ms = 30_000;
 
@@ -40,6 +49,11 @@ pub struct HubConfig {
     pub low_battery_percent: u8,
     /// Target used when there are no beans.
     pub default_target_g: u16,
+    /// A remote start without an answer from the ShotStopper this long: give up.
+    pub remote_answer_ms: Ms,
+    /// A remote shot whose valve has not opened this long: the machine is
+    /// off or in standby; stop it.
+    pub remote_valve_ms: Ms,
 }
 
 impl Default for HubConfig {
@@ -51,6 +65,8 @@ impl Default for HubConfig {
             hotspot_ms: 300_000,
             low_battery_percent: 15,
             default_target_g: 36,
+            remote_answer_ms: 3_000,
+            remote_valve_ms: 4_000,
         }
     }
 }
@@ -174,6 +190,12 @@ pub enum Input {
     /// The ShotStopper's "manual next shot" (FF16): whether it has it, and
     /// whether an arm is still pending (false once a manual shot used it).
     StopperManual { available: bool, armed: bool },
+    /// The ShotStopper takes remote commands (FF17/FF18 there).
+    StopperRemote { available: bool },
+    /// The answer to the last `Action::Remote`.
+    RemoteReply(RemoteReply),
+    /// FF18 changed (who runs what, which phase).
+    StopperRun(RunState),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -195,6 +217,8 @@ pub enum Action {
     StoreThemeMode(crate::ui::ThemeMode),
     /// Arm or disarm the ShotStopper's manual next shot (FF16).
     SetStopperManual(bool),
+    /// Send a command to the ShotStopper (FF17).
+    Remote(RemoteCmd),
     StartHotspot,
     StopHotspot,
     /// Install the downloaded update (after the sleep animation).
@@ -215,6 +239,32 @@ struct Shot {
     wall_start: Option<Unix>,
     /// Manual shot: the paddle ends it, the ShotStopper does not.
     manual: bool,
+    /// Started from the hub.
+    remote: Option<RemoteShot>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RemoteShot {
+    sent_at: Ms,
+    accepted: bool,
+    valve_seen: bool,
+    /// Held to stop (the person ended it, not the weight).
+    stopped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct CleanRun {
+    program: CleanProgram,
+    sent_at: Ms,
+    accepted: bool,
+    /// The ShotStopper reported this run in FF18.
+    seen: bool,
+    cycle: u8,
+    on: bool,
+    /// When the shown phase ends (hub clock; FF18 moves it on).
+    phase_end: Ms,
+    /// "Hold to stop" was held.
+    stopping: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,6 +276,9 @@ enum State {
     Shot(Shot),
     Flush { until: Ms },
     Done { id: ShotId },
+    Clean(CleanRun),
+    /// The backflush done screen (back to ready when its countdown runs out).
+    CleanDone { program: CleanProgram, stopped: bool },
     /// Sleep animation running; then deep sleep, power off or update.
     Sleeping { after: AfterSleep },
     /// Deep sleep requested; nothing happens until the next boot.
@@ -269,6 +322,10 @@ pub struct Hub {
     manual_available: bool,
     /// The next shot is manual: no latch, no stop at weight.
     manual_armed: bool,
+    /// The ShotStopper takes remote commands.
+    remote_available: bool,
+    /// What the ready screen was last told about "hold to start".
+    hold_shown: Option<bool>,
     /// SSID, password and phone state once the access point is up.
     hotspot: Option<(String, String, bool)>,
     status: SystemStatus,
@@ -305,6 +362,8 @@ impl Hub {
             next_theme_check: 0,
             manual_available: false,
             manual_armed: false,
+            remote_available: false,
+            hold_shown: None,
             hotspot: None,
             status: SystemStatus::default(),
             rng: u64::from_le_bytes(seed) | 1,
@@ -325,6 +384,8 @@ impl Hub {
             State::Shot(_) => "shot",
             State::Flush { .. } => "flush",
             State::Done { .. } => "done",
+            State::Clean(_) => "clean",
+            State::CleanDone { .. } => "clean done",
             State::Sleeping { .. } => "sleeping",
             State::Asleep => "asleep",
             State::Off => "off",
@@ -385,6 +446,13 @@ impl Hub {
                     self.set_manual(false, false, &mut out);
                 }
             }
+            Input::StopperRemote { available } => {
+                self.remote_available = available;
+                self.push_system_info(&mut out);
+                self.show_hold(&mut out);
+            }
+            Input::RemoteReply(r) => self.remote_reply(now, r, &mut out),
+            Input::StopperRun(r) => self.stopper_run(now, r, &mut out),
             Input::Location { lat, lon } => {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
@@ -440,6 +508,183 @@ impl Hub {
         if matches!(self.state, State::Ready) {
             out.push(Action::Ui(UiCommand::Manual(on)));
         }
+        self.show_hold(out);
+    }
+
+    /// Remote shots need the ShotStopper's FF17, auto-stop (a hub shot ends
+    /// at the weight) and no manual arm.
+    fn hold_to_start(&self) -> bool {
+        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed
+    }
+
+    /// Tell the ready screen whether it offers "hold to start", when that changed.
+    fn show_hold(&mut self, out: &mut Vec<Action>) {
+        if self.state != State::Ready {
+            return;
+        }
+        let h = self.hold_to_start();
+        if self.hold_shown != Some(h) {
+            self.hold_shown = Some(h);
+            out.push(Action::Ui(UiCommand::HoldToStart(h)));
+        }
+    }
+
+    // ---- remote runs ----
+
+    fn notice(r: Refusal) -> Notice {
+        match r {
+            Refusal::Busy => Notice::Busy,
+            Refusal::PaddleOn => Notice::PaddleOn,
+            Refusal::NoScale => Notice::NoScale,
+            Refusal::ManualArmed => Notice::ManualArmed,
+            Refusal::BadArguments => Notice::Refused,
+        }
+    }
+
+    /// A remote start did not happen: back to ready, saying why.
+    fn remote_failed(&mut self, now: Ms, n: Notice, out: &mut Vec<Action>) {
+        self.enter_ready(now, out);
+        out.push(Action::Ui(UiCommand::Notice(n)));
+    }
+
+    fn remote_reply(&mut self, now: Ms, r: RemoteReply, out: &mut Vec<Action>) {
+        let failed = match r {
+            RemoteReply::Accepted => None,
+            RemoteReply::Refused(x) => Some(Self::notice(x)),
+            RemoteReply::NotSent => Some(Notice::NoAnswer),
+        };
+        match &mut self.state {
+            State::Shot(Shot { remote: Some(rs), .. }) if !rs.accepted && !rs.valve_seen => match failed {
+                None => rs.accepted = true,
+                Some(n) => self.remote_failed(now, n, out),
+            },
+            State::Clean(c) if !c.accepted && !c.seen => match failed {
+                None => c.accepted = true,
+                Some(n) => self.remote_failed(now, n, out),
+            },
+            // A stop, or an answer that came too late: nothing to do.
+            _ => {}
+        }
+    }
+
+    fn program_of(r: &RunState) -> Option<CleanProgram> {
+        use crate::stopper::RunKind;
+        match r.kind {
+            RunKind::Flush => Some(CleanProgram::Flush),
+            RunKind::WaterBackflush => Some(CleanProgram::Backflush),
+            RunKind::DetergentBackflush => Some(CleanProgram::DetergentBackflush),
+            _ => None,
+        }
+    }
+
+    fn stopper_run(&mut self, now: Ms, r: RunState, out: &mut Vec<Action>) {
+        use crate::stopper::RunPhase;
+        let hub_clean = r.source == RunSource::Hub && Self::program_of(&r).is_some();
+        match &mut self.state {
+            State::Clean(c) => {
+                if hub_clean {
+                    let first = !c.seen;
+                    c.seen = true;
+                    c.accepted = true;
+                    let on = r.phase != RunPhase::Pause;
+                    let cycle = r.cycle.max(1);
+                    if (cycle, on) != (c.cycle, c.on) || first {
+                        c.cycle = cycle;
+                        c.on = on;
+                        let s = if on { c.program.on_s() } else { c.program.off_s() };
+                        c.phase_end = now + Ms::from(s) * 1000;
+                        out.push(Action::Ui(UiCommand::CleanPhase { cycle, on, ms_left: u32::from(s) * 1000 }));
+                    }
+                } else if c.seen || c.accepted {
+                    // The run is over (last cycle, or stopped).
+                    let (program, stopped) = (c.program, c.stopping || c.cycle < c.program.cycles());
+                    self.clean_finished(now, program, stopped, out);
+                }
+            }
+            // The hub restarted during a cleaning run it started: show it again.
+            State::Ready if hub_clean => {
+                if let Some(p) = Self::program_of(&r) {
+                    self.start_clean_screen(now, p, true, out);
+                    self.stopper_run(now, r, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The cleaning screen for `p` (cycle 1, water on).
+    fn start_clean_screen(&mut self, now: Ms, p: CleanProgram, accepted: bool, out: &mut Vec<Action>) {
+        self.system_center_open = false;
+        self.stop_hotspot(out);
+        let on_ms = Ms::from(p.on_s()) * 1000;
+        self.state = State::Clean(CleanRun { program: p, sent_at: now, accepted, seen: false, cycle: 1, on: true, phase_end: now + on_ms, stopping: false });
+        out.push(Action::Ui(UiCommand::CleanRun { program: p }));
+        out.push(Action::Ui(UiCommand::CleanPhase { cycle: 1, on: true, ms_left: on_ms as u32 }));
+    }
+
+    fn start_clean(&mut self, now: Ms, p: CleanProgram, out: &mut Vec<Action>) {
+        let cmd = match p {
+            CleanProgram::Flush => RemoteCmd::Flush { on_s: p.on_s() },
+            _ => RemoteCmd::Backflush { detergent: p == CleanProgram::DetergentBackflush, on_s: p.on_s(), off_s: p.off_s(), cycles: p.cycles() },
+        };
+        out.push(Action::Remote(cmd));
+        self.start_clean_screen(now, p, false, out);
+    }
+
+    fn clean_finished(&mut self, now: Ms, program: CleanProgram, stopped: bool, out: &mut Vec<Action>) {
+        self.last_activity = now;
+        if program == CleanProgram::Flush {
+            // No done screen: back to the Clean page.
+            self.enter_ready(now, out);
+            self.system_center_open = true;
+            out.push(Action::Ui(UiCommand::ShowClean));
+            return;
+        }
+        self.state = State::CleanDone { program, stopped };
+        out.push(Action::Ui(UiCommand::CleanDone { program, stopped }));
+    }
+
+    /// Timeouts and the local phase clock while the ShotStopper is out of reach.
+    fn tick_remote(&mut self, now: Ms, out: &mut Vec<Action>) {
+        let (answer_ms, valve_ms) = (self.cfg.remote_answer_ms, self.cfg.remote_valve_ms);
+        let stopper = self.links.stopper;
+        match &mut self.state {
+            State::Shot(Shot { remote: Some(rs), .. }) if !rs.valve_seen => {
+                if !rs.accepted && now >= rs.sent_at + answer_ms {
+                    out.push(Action::Remote(RemoteCmd::Stop));
+                    self.remote_failed(now, Notice::NoAnswer, out);
+                } else if rs.accepted && now >= rs.sent_at + valve_ms {
+                    out.push(Action::Remote(RemoteCmd::Stop));
+                    self.remote_failed(now, Notice::NoWater, out);
+                }
+            }
+            State::Clean(c) => {
+                if !c.accepted && !c.seen && now >= c.sent_at + answer_ms {
+                    out.push(Action::Remote(RemoteCmd::Stop));
+                    self.remote_failed(now, Notice::NoAnswer, out);
+                } else if !stopper && now >= c.phase_end {
+                    // Out of reach: the ShotStopper runs the program on its own;
+                    // follow it on the hub's clock until it is back.
+                    let p = c.program;
+                    if c.on && c.cycle >= p.cycles() {
+                        let stopped = c.stopping;
+                        self.clean_finished(now, p, stopped, out);
+                    } else {
+                        if c.on {
+                            c.on = false;
+                        } else {
+                            c.cycle += 1;
+                            c.on = true;
+                        }
+                        let s = if c.on { p.on_s() } else { p.off_s() };
+                        c.phase_end += Ms::from(s) * 1000;
+                        let left = c.phase_end.saturating_sub(now) as u32;
+                        out.push(Action::Ui(UiCommand::CleanPhase { cycle: c.cycle, on: c.on, ms_left: left }));
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     // ---- inputs ----
@@ -449,7 +694,7 @@ impl Hub {
         self.last_activity = now;
         if cause == WakeCause::Reed {
             // Woke on the paddle: the shot is already running.
-            self.start_shot(now, now, true, out);
+            self.start_shot(now, now, true, false, out);
             return;
         }
         self.state = State::Wake;
@@ -469,6 +714,7 @@ impl Hub {
                 out.push(Action::Ui(UiCommand::Problems(l.problems())));
             }
             self.push_system_info(out);
+            self.show_hold(out);
         }
     }
 
@@ -542,6 +788,7 @@ impl Hub {
                 row("Queued shots", st.queued_shots.to_string(), None),
                 row("Address", st.address.clone().unwrap_or_else(|| "none".into()), None),
             ],
+            clean: self.remote_available,
         }
     }
 
@@ -561,23 +808,26 @@ impl Hub {
     }
 
     fn valve_opened(&mut self, now: Ms, at: Ms, out: &mut Vec<Action>) {
-        match self.state {
-            State::Off | State::Shot(_) => {}
+        match &mut self.state {
+            State::Shot(Shot { remote: Some(rs), .. }) => rs.valve_seen = true,
+            // The valve of a hub cleaning run.
+            State::Off | State::Shot(_) | State::Clean(_) => {}
             // Woke from sleep or still in the wake animation: cold start.
-            State::Booting | State::Asleep | State::Wake => self.start_shot(now, at, true, out),
-            _ => self.start_shot(now, at, false, out),
+            State::Booting | State::Asleep | State::Wake => self.start_shot(now, at, true, false, out),
+            _ => self.start_shot(now, at, false, false, out),
         }
     }
 
-    fn start_shot(&mut self, now: Ms, at: Ms, cold: bool, out: &mut Vec<Action>) {
+    fn start_shot(&mut self, now: Ms, at: Ms, cold: bool, remote: bool, out: &mut Vec<Action>) {
         self.system_center_open = false;
         self.stop_hotspot(out);
         let manual = self.manual_armed;
         let auto = self.links.problems().auto_stop() && !manual;
-        let mode = match (auto, cold) {
-            (false, _) => ShotMode::TimingOnly,
-            (true, true) => ShotMode::Cold,
-            (true, false) => ShotMode::Warm,
+        let mode = match (remote, auto, cold) {
+            (true, _, _) => ShotMode::Remote,
+            (false, false, _) => ShotMode::TimingOnly,
+            (false, true, true) => ShotMode::Cold,
+            (false, true, false) => ShotMode::Warm,
         };
         let bean = self.selected();
         let target_g = bean.map_or(self.cfg.default_target_g, |b| b.target_g);
@@ -591,6 +841,7 @@ impl Hub {
             tenths: u32::MAX,
             wall_start: self.wall_at(at),
             manual,
+            remote: remote.then_some(RemoteShot { sent_at: now, accepted: false, valve_seen: false, stopped: false }),
         };
         self.yield_dg = None;
         self.last_shot = None;
@@ -621,7 +872,13 @@ impl Hub {
             yield_dg: self.yield_dg,
             target_g: Some(shot.target_g),
             bean_id: shot.bean_id.clone(),
-            stopped_by: if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) { StoppedBy::Stopper } else { StoppedBy::Paddle },
+            stopped_by: match &shot.remote {
+                // Held to stop: the person ended it (logged like a paddle stop).
+                Some(rs) if rs.stopped => StoppedBy::Paddle,
+                Some(_) => StoppedBy::Stopper,
+                None if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) => StoppedBy::Stopper,
+                None => StoppedBy::Paddle,
+            },
         };
         // The pulled bean becomes the default (until the phone picks another).
         if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {
@@ -655,10 +912,14 @@ impl Hub {
                     shot.latched_at = Some(now);
                     out.push(Action::Ui(UiCommand::ShotPhase(ShotPhase::Latched)));
                 }
+                if shot.remote.is_some() {
+                    self.tick_remote(now, out);
+                }
             }
             State::Flush { until } if now >= *until => {
                 self.enter_ready(now, out);
             }
+            State::Clean(_) => self.tick_remote(now, out),
             State::Ready => {
                 if let Some(t) = self.hotspot_until {
                     if now >= t {
@@ -708,7 +969,28 @@ impl Hub {
             }
             // Back to ready (next shot, hold button); sleep only comes from
             // there, after the idle timeout, with the sleep animation.
-            (State::Done { .. }, UiEvent::CountdownFinished) => self.enter_ready(now, out),
+            (State::Done { .. } | State::CleanDone { .. }, UiEvent::CountdownFinished) => self.enter_ready(now, out),
+            (State::Ready, UiEvent::HoldStart) if self.hold_to_start() => {
+                out.push(Action::Remote(RemoteCmd::Shot));
+                self.start_shot(now, now, false, true, out);
+            }
+            (State::Shot(Shot { remote: Some(_), .. }), UiEvent::HoldStop) => {
+                if let State::Shot(Shot { remote: Some(rs), .. }) = &mut self.state {
+                    rs.stopped = true;
+                }
+                out.push(Action::Remote(RemoteCmd::Stop));
+            }
+            (State::Clean(_), UiEvent::HoldStop) => {
+                if let State::Clean(c) = &mut self.state {
+                    c.stopping = true;
+                }
+                out.push(Action::Remote(RemoteCmd::Stop));
+            }
+            (State::Ready, UiEvent::CleanStart(p)) if self.remote_available => self.start_clean(now, p, out),
+            // "Hold to backflush with water" after the detergent backflush.
+            (State::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false }, UiEvent::CleanStart(CleanProgram::Backflush)) if self.remote_available => {
+                self.start_clean(now, CleanProgram::Backflush, out)
+            }
             (State::Ready, UiEvent::SwipeLeft) => {
                 self.swipe(Direction::Next, out);
             }
@@ -779,6 +1061,7 @@ impl Hub {
     fn enter_ready(&mut self, now: Ms, out: &mut Vec<Action>) {
         self.state = State::Ready;
         self.last_activity = now;
+        self.hold_shown = None;
         self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
         self.index = self.carousel.as_ref().map_or(0, |c| c.anchor);
         let (bean, pos) = self.card();
@@ -789,6 +1072,7 @@ impl Hub {
         if self.manual_armed {
             out.push(Action::Ui(UiCommand::Manual(true)));
         }
+        self.show_hold(out);
         self.push_system_info(out);
     }
 
@@ -817,6 +1101,8 @@ impl Hub {
             if self.manual_armed {
                 out.push(Action::Ui(UiCommand::Manual(true)));
             }
+            self.hold_shown = None;
+            self.show_hold(out);
         }
     }
 

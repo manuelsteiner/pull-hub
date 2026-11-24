@@ -37,7 +37,7 @@ incus exec pull-pb -- sudo -u pb pocketbase bean-add "Forever" "Peru & Guatemala
 | `roasters` | `name` (unique), `url`, `note` |
 | `beans` | `name`, `origin` (the hub's second line), `roaster`, `target_g` (grams out), `dose_g` (grams in), `roast_date`, `bag_g`, `url`, `note`, `images` (up to 10 JPEG/PNG/WebP, the first is the cover; thumbs `400x400`, `800x0`), `hub_image` (one bag cutout with a transparent PNG background, for the hub's ready screen), `archived` |
 | `shots` | from the hub: `hub`, `bean`, `started_at`, `duration_ds`, `yield_dg`, `target_g`, `stopped_by`; filled in later: `dose_g`, `grind`, `rating` (0 = not rated, up to 5), `note` |
-| `hubs`, `firmware` | see `docs/hub-api.md` (`firmware` is no longer used: updates come from the update host, `docs/updates.md`) |
+| `hubs` | see `docs/hub-api.md`; `firmware` is the version the hub last reported. Firmware updates come from the update host (`docs/updates.md`), not from here. |
 
 The hub only receives a bean's name, origin and target. When a shot arrives
 (or the hub corrects its bean), the server copies the bean's `dose_g` and the

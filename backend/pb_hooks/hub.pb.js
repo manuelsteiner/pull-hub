@@ -2,7 +2,7 @@
 // Hub API. All routes need `Authorization: Bearer <hub token>` (see `pocketbase hub-add`).
 // Contract: docs/hub-api.md.
 
-// Beans, phone pick, time zone, latest firmware version and a state version.
+// Beans, phone pick, time zone and a state version. X-Firmware-Version is stored on the hub.
 routerAdd("GET", "/hub/state", (e) => {
   const lib = require(`${__hooks}/lib/hub.js`);
   const hub = lib.authHub(e);
@@ -72,7 +72,7 @@ routerAdd("PATCH", "/hub/shots/{id}", (e) => {
 });
 
 // Server-sent events: `event: state` with the state version whenever beans,
-// the phone pick or the firmware change (checked every second), a comment
+// or the phone pick change (checked every second), a comment
 // ping every 15 s. The stream ends after 10 minutes; the hub reconnects.
 routerAdd("GET", "/hub/events", (e) => {
   const lib = require(`${__hooks}/lib/hub.js`);
@@ -101,46 +101,6 @@ routerAdd("GET", "/hub/events", (e) => {
       lastWrite = Date.now();
     }
     sleep(1000);
-  }
-});
-
-// Latest firmware: 200 with version, sha256, size and download path; 204 when none.
-routerAdd("GET", "/hub/firmware", (e) => {
-  const lib = require(`${__hooks}/lib/hub.js`);
-  lib.authHub(e);
-  const fw = lib.latestFirmware();
-  if (!fw) return e.noContent(204);
-  const fsys = $app.newFilesystem();
-  try {
-    const key = fw.baseFilesPath() + "/" + fw.getString("file");
-    return e.json(200, {
-      version: fw.getString("version"),
-      sha256: fw.getString("sha256"),
-      size: fsys.attributes(key).size,
-      notes: fw.getString("notes"),
-      download: `/hub/firmware/${fw.id}/download`,
-    });
-  } finally {
-    fsys.close();
-  }
-});
-
-// The image itself, for the hub's token only.
-routerAdd("GET", "/hub/firmware/{id}/download", (e) => {
-  const lib = require(`${__hooks}/lib/hub.js`);
-  lib.authHub(e);
-  let fw;
-  try {
-    fw = $app.findRecordById("firmware", e.request.pathValue("id"));
-  } catch (_) {
-    throw new NotFoundError("Unknown firmware.");
-  }
-  const fsys = $app.newFilesystem();
-  try {
-    const key = fw.baseFilesPath() + "/" + fw.getString("file");
-    fsys.serve(e.response, e.request, key, `pull-${fw.getString("version")}.bin`);
-  } finally {
-    fsys.close();
   }
 });
 

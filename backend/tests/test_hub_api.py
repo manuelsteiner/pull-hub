@@ -156,7 +156,7 @@ def shot(**kw):
 
 class Auth(unittest.TestCase):
     def test_routes_need_a_hub_token(self):
-        for method, path in (("GET", "/hub/state"), ("GET", "/hub/firmware"), ("POST", "/hub/shots"),
+        for method, path in (("GET", "/hub/state"), ("POST", "/hub/shots"),
                              ("PATCH", "/hub/shots/abcdefghij12345"), ("GET", "/hub/events")):
             self.assertEqual(S.req(method, path)[0], 401, path)
             self.assertEqual(S.req(method, path, token="nope")[0], 401, path)
@@ -356,33 +356,6 @@ class Events(unittest.TestCase):
         self.assertNotEqual(v1, v2)
         self.assertLess(time.time() - t0, 3)
         conn.close()
-
-
-class Firmware(unittest.TestCase):
-    def test_none_then_latest_with_download(self):
-        tok = S.hubs["kitchen"]["token"]
-        self.assertEqual(S.req("GET", "/hub/firmware", tok)[0], 204)
-        image = os.urandom(4096)
-        digest = hashlib.sha256(image).hexdigest()
-        boundary = "pullboundary"
-        parts = []
-        for name, value in (("version", "0.2.0"), ("sha256", digest), ("notes", "test build")):
-            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="pull.bin"\r\n'
-                     'Content-Type: application/octet-stream\r\n\r\n'.encode() + image + b"\r\n")
-        parts.append(f"--{boundary}--\r\n".encode())
-        status, rec = S.req("POST", "/api/collections/firmware/records", S.su, raw=b"".join(parts),
-                            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}, bearer=False)
-        self.assertEqual(status, 200, rec)
-        status, fw = S.req("GET", "/hub/firmware", tok)
-        self.assertEqual(status, 200)
-        self.assertEqual((fw["version"], fw["sha256"], fw["size"]), ("0.2.0", digest, 4096))
-        status, blob = S.req("GET", fw["download"], tok)
-        self.assertEqual(status, 200)
-        self.assertEqual(hashlib.sha256(blob).hexdigest(), digest)
-        self.assertEqual(S.req("GET", fw["download"])[0], 401)
-        # The state carries the latest version too.
-        self.assertEqual(S.req("GET", "/hub/state", tok)[1]["firmware"], "0.2.0")
 
 
 if __name__ == "__main__":

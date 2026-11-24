@@ -19,13 +19,9 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
      "added_at": 1795100000, "last_pulled_at": 1795150000,
      "image": "/hub/beans/…/image?v=gatomboya_cut_x1.png"}
   ],
-  "pick": {"bean_id": "…", "at": 1795158000},
-  "firmware": "0.2.0"
+  "pick": {"bean_id": "…", "at": 1795158000}
 }
 ```
-
-`firmware` (the latest release in the `firmware` collection) is no longer used
-by the hub: updates come from the update host (`docs/updates.md`).
 
 ```json
 ```
@@ -86,16 +82,5 @@ Server-sent events. `event: state` with `{"version": "…"}` when the state
 changes (checked every second), `: ping` comments every 15 s, `retry: 3000`.
 The stream ends after 10 minutes; reconnect. On a new version, GET /hub/state.
 
-## GET /hub/firmware (not used by the hub any more)
-
-The hub firmware gets its updates from the signed manifest on the update host
-(`docs/updates.md`). This route and the `firmware` collection are still there
-until the backend drops them. 204 when there is no release. Otherwise:
-
-```json
-{"version": "0.2.0", "sha256": "…", "size": 1001776, "notes": "…",
- "download": "/hub/firmware/<id>/download"}
-```
-
-`download` needs the same bearer token. Releases are records in the
-`firmware` collection (version, file, sha256, notes).
+Firmware updates do not go through this API: the hub gets them from the
+update host (`docs/updates.md`).

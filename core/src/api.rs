@@ -207,7 +207,7 @@ mod tests {
         let b = s.beans();
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));
-        // "firmware" (the backend's old update hint) is ignored.
+        // "firmware" (an older backend's update hint) is ignored.
         assert_eq!(s.images(), vec![("b1".to_owned(), "/hub/beans/b1/image?v=gatomboya_cut_x1.png".to_owned())]);
     }
 

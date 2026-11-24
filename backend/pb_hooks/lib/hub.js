@@ -58,7 +58,6 @@ function state(hubId) {
       image: b.getString("hub_image") ? `/hub/beans/${b.id}/image?v=${encodeURIComponent(b.getString("hub_image"))}` : null,
     })),
     pick: pickBean ? { bean_id: pickBean, at: unix(hub, "pick_at") } : null,
-    firmware: latestFirmwareVersion(),
   };
   body.version = $security.sha256(JSON.stringify(body)).slice(0, 16);
   return body;
@@ -66,16 +65,6 @@ function state(hubId) {
 
 /** Size of the bag image the hub gets (fits the ready screen's target slot). */
 const HUB_IMAGE_THUMB = "132x112f";
-
-function latestFirmware() {
-  const list = $app.findRecordsByFilter("firmware", "", "-created", 1, 0);
-  return list.length ? list[0] : null;
-}
-
-function latestFirmwareVersion() {
-  const fw = latestFirmware();
-  return fw ? fw.getString("version") : null;
-}
 
 /** Validate and apply a bean id; unknown beans are dropped (returns false). */
 function setBean(rec, beanId) {
@@ -126,4 +115,4 @@ function intField(b, name, { optional = false } = {}) {
   return v;
 }
 
-module.exports = { HUB_IMAGE_THUMB, ID_RE, authHub, state, latestFirmware, setBean, applyBeanDefaults, intField, isoOf };
+module.exports = { HUB_IMAGE_THUMB, ID_RE, authHub, state, setBean, applyBeanDefaults, intField, isoOf };

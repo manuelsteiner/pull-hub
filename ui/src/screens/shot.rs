@@ -176,7 +176,10 @@ impl ShotScreen {
         self.stop.reset();
         self.stop.set_label(&format!("Stopping at {target_g} g"));
         self.stop.node().set_hidden(mode != ShotMode::Remote);
-        self.label.set_opa(if mode == ShotMode::Remote { 0.0 } else { 1.0 });
+        // Not `if .. { 0.0 } else { 1.0 }`: the Xtensa LLVM cannot select that
+        // `[2 x float]` constant pool (see raster.rs); `black_box` keeps it
+        // from turning the conversion back into one.
+        self.label.set_opa(std::hint::black_box(u8::from(mode != ShotMode::Remote)) as f32);
         self.clock.set("0.0");
         self.set_label_color(now, color::MUTED, color::MUTED);
         self.update(now);

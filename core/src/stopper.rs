@@ -13,6 +13,7 @@
 //! | FF16   | u8         | Manual next shot: 1 = no latch, no stop at weight (read/write/notify) |
 //! | FF17   | 4 bytes    | Remote command `op, a, b, c` (write only), see [`RemoteCmd`] |
 //! | FF18   | 7 bytes    | Run state (read/notify), see [`RunState`] |
+//! | FF19   | 18 bytes   | Its own update over Wi-Fi (read/notify), see [`UpdateStatus`] |
 //!
 //! FF16 (fork commit 2655697) is read when a shot starts, RAM only, and goes
 //! back to 0 (notified) when a manual shot ends. Older firmware lacks it: then
@@ -22,6 +23,9 @@
 //! or a backflush. Only offered when FF18 is there. Every FF17 write bumps
 //! FF18's counter (byte 6), accepted or refused, so the hub sees the answer
 //! to each command even when nothing else changes.
+//!
+//! FF19 (fork branch `ota`): the ShotStopper updates itself; the hub only
+//! shows the state on the Info page.
 //!
 //! ArduinoBLE turns `"0xFFxx"` into the 128-bit UUID
 //! `00000000-0000-0000-0000-00000000ffxx`; match by the last 16 bits.
@@ -77,17 +81,19 @@ pub enum Char {
     Command,
     /// FF18.
     Run,
+    /// FF19.
+    Update,
 }
 
 impl Char {
-    pub const ALL: [Char; 8] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Command, Char::Run];
+    pub const ALL: [Char; 9] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Command, Char::Run, Char::Update];
     /// Read after every connect, in this order (status last, so a shot in
     /// progress is reported with the link state already known).
-    pub const READ_ON_CONNECT: [Char; 6] = [Char::Goal, Char::Link, Char::Manual, Char::Run, Char::Yield, Char::Status];
-    pub const NOTIFY: [Char; 6] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Run];
+    pub const READ_ON_CONNECT: [Char; 7] = [Char::Goal, Char::Link, Char::Manual, Char::Run, Char::Update, Char::Yield, Char::Status];
+    pub const NOTIFY: [Char; 7] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Run, Char::Update];
     /// Characteristics older firmware may not have (not an error when missing).
     pub fn optional(self) -> bool {
-        matches!(self, Char::Manual | Char::Command | Char::Run)
+        matches!(self, Char::Manual | Char::Command | Char::Run | Char::Update)
     }
 
     pub fn id(self) -> u16 {
@@ -100,6 +106,7 @@ impl Char {
             Char::Manual => 0xFF16,
             Char::Command => 0xFF17,
             Char::Run => 0xFF18,
+            Char::Update => 0xFF19,
         }
     }
 
@@ -240,6 +247,104 @@ pub enum Value {
     /// FF16: the next shot is manual.
     Manual(bool),
     Run(RunState),
+    Update(UpdateStatus),
+}
+
+/// FF19 byte 6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateState {
+    NotRun,
+    Checking,
+    Downloading,
+    /// A new build starts with the next power-on.
+    Staged,
+    UpToDate,
+    NoWifiSet,
+    WifiFailed,
+    ServerUnreachable,
+    BadManifest,
+    DownloadFailed,
+    /// The machine was used during the check.
+    Aborted,
+    LowMemory,
+    /// The last check crashed, so this power-on skipped it.
+    SkippedAfterCrash,
+}
+
+impl UpdateState {
+    fn from_raw(b: u8) -> Option<UpdateState> {
+        use UpdateState::*;
+        [NotRun, Checking, Downloading, Staged, UpToDate, NoWifiSet, WifiFailed, ServerUnreachable, BadManifest, DownloadFailed, Aborted, LowMemory, SkippedAfterCrash]
+            .get(usize::from(b))
+            .copied()
+    }
+
+    /// A failure worth an amber dot (not "no Wi-Fi set": that is a choice).
+    pub fn failed(self) -> bool {
+        use UpdateState::*;
+        matches!(self, WifiFailed | ServerUnreachable | BadManifest | DownloadFailed | SkippedAfterCrash)
+    }
+
+    pub fn text(self) -> &'static str {
+        use UpdateState::*;
+        match self {
+            NotRun => "not checked",
+            Checking => "checking",
+            Downloading => "downloading",
+            Staged => "at power-on",
+            UpToDate => "up to date",
+            NoWifiSet => "no Wi-Fi set",
+            WifiFailed => "Wi-Fi failed",
+            ServerUnreachable => "no server",
+            BadManifest => "bad manifest",
+            DownloadFailed => "download failed",
+            Aborted => "aborted, in use",
+            LowMemory => "low memory",
+            SkippedAfterCrash => "skipped, crashed",
+        }
+    }
+}
+
+/// FF19: the ShotStopper's own update over Wi-Fi (heap bytes 10-17 left out).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateStatus {
+    pub running: u16,
+    /// Starts with the next power-on; `None` if there is none.
+    pub staged: Option<u16>,
+    /// Rolled back once, never installed again.
+    pub blocked: Option<u16>,
+    pub state: UpdateState,
+    /// Download progress in percent.
+    pub progress: u8,
+}
+
+impl UpdateStatus {
+    /// Info page value (short, it shares the row with "Stopper"): "build 2",
+    /// "build 3 at power-on", "downloading 40%", "Wi-Fi failed".
+    pub fn text(&self) -> String {
+        use UpdateState::*;
+        match (self.state, self.staged) {
+            (Staged, Some(b)) => format!("build {b} at power-on"),
+            (Downloading, _) => format!("downloading {}%", self.progress),
+            (UpToDate | NotRun | NoWifiSet | Staged, _) => format!("build {}", self.running),
+            (s, _) => s.text().into(),
+        }
+    }
+}
+
+fn decode_update(d: &[u8]) -> Result<UpdateStatus, DecodeError> {
+    if d.len() != 18 {
+        return Err(DecodeError::Length { expected: 18, got: d.len() });
+    }
+    let word = |i: usize| u16::from_le_bytes([d[i], d[i + 1]]);
+    let some = |v: u16| (v != 0).then_some(v);
+    Ok(UpdateStatus {
+        running: word(0),
+        staged: some(word(2)),
+        blocked: some(word(4)),
+        state: UpdateState::from_raw(d[6]).ok_or(DecodeError::UnknownUpdateState(d[6]))?,
+        progress: d[7],
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,6 +353,7 @@ pub enum DecodeError {
     UnknownStatus(u8),
     /// FF18 byte `index` holds an unknown value.
     UnknownRun { index: usize, value: u8 },
+    UnknownUpdateState(u8),
 }
 
 fn decode_run(d: &[u8]) -> Result<RunState, DecodeError> {
@@ -314,6 +420,7 @@ pub fn decode(c: Char, data: &[u8]) -> Result<Value, DecodeError> {
         Char::Link => Value::Link(LinkBits::from_byte(byte(data)?)),
         Char::Manual => Value::Manual(byte(data)? == 1),
         Char::Run => Value::Run(decode_run(data)?),
+        Char::Update => Value::Update(decode_update(data)?),
         // Write only: never read or notified.
         Char::Command => return Err(DecodeError::Length { expected: 0, got: data.len() }),
     })
@@ -347,6 +454,8 @@ pub struct StopperClient {
     run: Option<RunState>,
     /// A command was written; its answer is the next FF18 counter change.
     pending_seq: Option<u8>,
+    /// FF19 as last read or notified on this connection.
+    update: Option<UpdateStatus>,
 }
 
 /// Inputs for the hub, plus the BLE operations to perform.
@@ -379,6 +488,7 @@ impl StopperClient {
         self.device_manual = None;
         self.run = None;
         self.pending_seq = None;
+        self.update = None;
         let mut ops: Vec<BleOp> = Char::NOTIFY.into_iter().map(BleOp::Subscribe).collect();
         ops.extend(Char::READ_ON_CONNECT.into_iter().map(BleOp::Read));
         Outcome { inputs: vec![self.link_input()], ops }
@@ -398,6 +508,9 @@ impl StopperClient {
         }
         if self.pending_seq.take().is_some() {
             inputs.push(Input::RemoteReply(RemoteReply::NotSent));
+        }
+        if self.update.take().is_some() {
+            inputs.push(Input::StopperUpdate(None));
         }
         Outcome { inputs, ops: vec![] }
     }
@@ -515,6 +628,11 @@ impl StopperClient {
                     out.inputs.push(Input::StopperRun(r));
                 }
             }
+            Value::Update(u) => {
+                if self.update.replace(u) != Some(u) {
+                    out.inputs.push(Input::StopperUpdate(Some(u)));
+                }
+            }
         }
         Ok(out)
     }
@@ -543,6 +661,37 @@ mod tests {
         assert_eq!(decode(Char::Status, &[9]), Err(DecodeError::UnknownStatus(9)));
         assert_eq!(decode(Char::Link, &[3]), Ok(Value::Link(LinkBits { scale: true, ready: true })));
         assert_eq!(decode(Char::Time, &[1]), Err(DecodeError::Length { expected: 2, got: 1 }));
+    }
+
+    #[test]
+    fn decodes_the_update_status() {
+        let mut d = [0u8; 18];
+        d[..10].copy_from_slice(&[2, 0, 3, 0, 0, 0, 3, 100, 1, 0]);
+        d[10..14].copy_from_slice(&120_000u32.to_le_bytes()); // heap: ignored
+        let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
+        assert_eq!(u, UpdateStatus { running: 2, staged: Some(3), blocked: None, state: UpdateState::Staged, progress: 100 });
+        assert_eq!(u.text(), "build 3 at power-on");
+        d[6] = 6;
+        let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
+        assert!(u.state.failed());
+        assert_eq!(u.text(), "Wi-Fi failed");
+        d[6] = 13;
+        assert_eq!(decode(Char::Update, &d), Err(DecodeError::UnknownUpdateState(13)));
+        assert_eq!(decode(Char::Update, &d[..17]), Err(DecodeError::Length { expected: 18, got: 17 }));
+    }
+
+    #[test]
+    fn update_status_is_reported_on_change_only() {
+        let mut c = StopperClient::new();
+        c.connected();
+        let mut d = [0u8; 18];
+        d[0] = 2;
+        d[6] = 4;
+        let o = c.value(&uuid128(0xFF19), &d).unwrap();
+        assert!(matches!(o.inputs[..], [Input::StopperUpdate(Some(UpdateStatus { running: 2, .. }))]));
+        d[12] = 9; // only the heap changed
+        assert!(c.value(&uuid128(0xFF19), &d).unwrap().inputs.is_empty());
+        assert!(c.disconnected().inputs.contains(&Input::StopperUpdate(None)));
     }
 
     #[test]

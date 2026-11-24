@@ -28,7 +28,7 @@ use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
-use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState};
+use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState, UpdateStatus};
 use crate::ui::{CleanProgram, Notice};
 /// How often Auto looks at the sun (a switch lands within this of sunrise/sunset).
 const THEME_CHECK_MS: Ms = 30_000;
@@ -196,6 +196,8 @@ pub enum Input {
     RemoteReply(RemoteReply),
     /// FF18 changed (who runs what, which phase).
     StopperRun(RunState),
+    /// FF19: the ShotStopper's own update (`None`: disconnected or not there).
+    StopperUpdate(Option<UpdateStatus>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -324,6 +326,7 @@ pub struct Hub {
     manual_armed: bool,
     /// The ShotStopper takes remote commands.
     remote_available: bool,
+    stopper_update: Option<UpdateStatus>,
     /// What the ready screen was last told about "hold to start".
     hold_shown: Option<bool>,
     /// SSID, password and phone state once the access point is up.
@@ -363,6 +366,7 @@ impl Hub {
             manual_available: false,
             manual_armed: false,
             remote_available: false,
+            stopper_update: None,
             hold_shown: None,
             hotspot: None,
             status: SystemStatus::default(),
@@ -450,6 +454,10 @@ impl Hub {
                 self.remote_available = available;
                 self.push_system_info(&mut out);
                 self.show_hold(&mut out);
+            }
+            Input::StopperUpdate(u) => {
+                self.stopper_update = u;
+                self.push_system_info(&mut out);
             }
             Input::RemoteReply(r) => self.remote_reply(now, r, &mut out),
             Input::StopperRun(r) => self.stopper_run(now, r, &mut out),
@@ -785,6 +793,12 @@ impl Hub {
             row("Server", v, Some(false))
         };
         let battery = self.battery.map_or_else(|| "unknown".into(), |p| format!("{p}%"));
+        // Its own update (FF19) when it reports one: "build 3 at power-on".
+        let stopper = match (self.links.stopper, &self.stopper_update) {
+            (false, _) => "not found".into(),
+            (true, Some(u)) => u.text(),
+            (true, None) => "telemetry on".into(),
+        };
         SystemInfo {
             battery_percent: self.battery,
             battery_low: self.low_battery().is_some(),
@@ -793,7 +807,7 @@ impl Hub {
                 row("Firmware", firmware, None),
                 row("Wi-Fi", wifi, None),
                 server,
-                row("Stopper", if self.links.stopper { "telemetry on".into() } else { "not found".into() }, Some(self.links.stopper)),
+                row("Stopper", stopper, Some(self.links.stopper)),
                 row("Scale", if self.links.scale { "connected".into() } else { "not found".into() }, Some(self.links.scale)),
                 row("Battery", battery, None),
                 row("Queued shots", st.queued_shots.to_string(), None),

@@ -14,7 +14,7 @@ use pull_core::bag::{self, BagImage};
 use pull_core::beans::{Bean, PhonePick};
 use pull_core::hub::{Action, HotspotEvent, Hub, HubConfig, Input, Links, StopperStatus, SystemStatus, WakeCause};
 use pull_core::reed::{ShotKind, ValveEvent};
-use pull_core::stopper::{Refusal, RemoteCmd, RemoteReply, RunKind, RunPhase, RunSource, RunState};
+use pull_core::stopper::{Refusal, RemoteCmd, RemoteReply, RunKind, RunPhase, RunSource, RunState, UpdateState, UpdateStatus};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Problems, SaveState, ShotMode, ShotPhase, UiCommand};
 use pull_ui::{lvx, platform, screens::logo::Renderer, theme, Ui};
 
@@ -438,6 +438,8 @@ fn main() {
             // Brightness: drag the knob from 100 % down, then tap near the right end.
             (4000, Step::Drag { a: (271, 279), b: (150, 281), ms: 500 }),
             (4600, Step::Tap((255, 280))),
+            // The ShotStopper staged its own update (FF19): the Stopper row says so.
+            (3000, Step::Hub(Input::StopperUpdate(Some(UpdateStatus { running: 12, staged: Some(13), blocked: None, state: UpdateState::Staged, progress: 100 })))),
             (5000, Step::Tap((233, 200))), // Info tile
             (7000, Step::Tap((184, 415))), // Back
             (8000, Step::Tap((135, 200))), // Setup tile

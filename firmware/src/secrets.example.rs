@@ -6,3 +6,6 @@ pub const WIFI_PASSWORD: &str = "";
 pub const SERVER_URL: &str = "";
 /// From `pocketbase hub-add <name>` (backend/README.md).
 pub const HUB_TOKEN: &str = "";
+/// Update host for firmware updates, e.g. "https://updates.example.com"
+/// (the hub fetches `<host>/hub/manifest.json`). Empty: no update checks.
+pub const UPDATES_URL: &str = "";

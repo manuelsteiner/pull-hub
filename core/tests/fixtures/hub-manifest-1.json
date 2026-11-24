@@ -1,0 +1,9 @@
+{
+  "product": "hub",
+  "version": "0.1.0",
+  "build": 1,
+  "file": "hub-1.bin",
+  "size": 2692080,
+  "sha256": "516030d4a74cc5ebdd47122d1f7dff2f90dd8fed62c83323383dc8b8a0603e09",
+  "sig": "3046022100e1902fe75597388ac8a3d41a51e263fc3d0f3c284b64bd7a22164a1fa4fa32b0022100b18adb92beccebba743ac24df7a8ff751f32ecad0d08475ea4d0101b2ffebd75"
+}

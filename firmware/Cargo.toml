@@ -6,6 +6,11 @@ resolver = "2"
 rust-version = "1.82"
 license = "MIT OR Apache-2.0"
 
+# Every release for updates over Wi-Fi raises `build` by at least 1 (the hub
+# installs only a higher build); `version` is for display. tools/ota-release.sh.
+[package.metadata.ota]
+build = 1
+
 [[bin]]
 name = "pull-firmware"
 harness = false # no cargo test harness on the device

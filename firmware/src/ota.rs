@@ -1,7 +1,9 @@
 //! Over-the-air updates (milestone 8) with automatic rollback.
 //!
-//! - Download in the background while idle (`net`), into the other OTA slot,
-//!   verify size and SHA-256, `esp_ota_end` without changing the boot slot.
+//! - Download in the background while idle (`net`): the signed manifest from
+//!   the update host (`pull_core::update`), then the image into the other OTA
+//!   slot; verify size and SHA-256, `esp_ota_end` without changing the boot slot.
+//! - Only a higher build is installed, never one that was rolled back once.
 //! - Install when going to sleep (or on "Install now"): set the boot slot and
 //!   restart. The new image boots in PENDING_VERIFY and runs a self-test:
 //!   display, Wi-Fi and BLE must come up within 90 s, then it marks itself
@@ -17,6 +19,12 @@ use sha2::{Digest, Sha256};
 use crate::settings::Settings;
 
 pub const READY_VERSION: &str = "ota_ready";
+/// Build of the downloaded image (with `READY_VERSION`).
+pub const READY_BUILD: &str = "ota_ready_b";
+/// Build being installed; still set at the next boot only if it was rolled back.
+const TRYING: &str = "ota_trying";
+/// A build that was rolled back once: never installed again.
+pub const BLOCKED: &str = "ota_blocked";
 pub const AFTER_INSTALL: &str = "ota_after";
 pub const UPDATED_TO: &str = "updated_to";
 pub const SELF_TEST_MS: u64 = 90_000;
@@ -26,8 +34,31 @@ pub static DISPLAY_OK: AtomicBool = AtomicBool::new(false);
 pub static WIFI_OK: AtomicBool = AtomicBool::new(false);
 pub static BLE_OK: AtomicBool = AtomicBool::new(false);
 
+/// The release signing key's public half (`keys/hub-ota.pub.pem`).
+pub const PUBLIC_KEY: &str = include_str!("../../keys/hub-ota.pub.pem");
+
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+/// `[package.metadata.ota] build` in Cargo.toml: goes up with every release.
+pub fn build() -> u32 {
+    env!("PULL_BUILD").parse().expect("PULL_BUILD")
+}
+
+/// At boot: a build we tried to install that is not running was rolled back
+/// (self-test failed, or it crashed before marking itself valid). Block it.
+pub fn note_rollback(settings: &mut Settings) {
+    let Some(tried) = settings.get_u32(TRYING) else { return };
+    if tried != build() {
+        warn!("OTA: build {tried} was rolled back, blocked");
+        settings.set_u32(BLOCKED, tried);
+        settings.remove(TRYING);
+    }
+}
+
+pub fn blocked(settings: &Settings) -> Option<u32> {
+    settings.get_u32(BLOCKED)
 }
 
 /// The running image has not been confirmed yet (first boot after an update).
@@ -45,7 +76,8 @@ pub fn self_test_passed() -> bool {
     DISPLAY_OK.load(Ordering::SeqCst) && WIFI_OK.load(Ordering::SeqCst) && BLE_OK.load(Ordering::SeqCst)
 }
 
-pub fn mark_valid() {
+pub fn mark_valid(settings: &mut Settings) {
+    settings.remove(TRYING);
     match EspOta::new().and_then(|mut o| o.mark_running_slot_valid()) {
         Ok(()) => info!("OTA: image {} marked valid", version()),
         Err(e) => warn!("OTA: mark valid failed: {e}"),
@@ -102,7 +134,11 @@ pub fn install(settings: &mut Settings, after: &str) -> Result<(), EspError> {
         sys::esp!(sys::esp_ota_set_boot_partition(next))?;
     }
     settings.set_str(AFTER_INSTALL, after);
+    if let Some(b) = settings.get_u32(READY_BUILD) {
+        settings.set_u32(TRYING, b);
+    }
     settings.remove(READY_VERSION);
+    settings.remove(READY_BUILD);
     info!("OTA: installing, restart ({after} afterwards)");
     // SAFETY: plain ESP-IDF call.
     unsafe { sys::esp_restart() }

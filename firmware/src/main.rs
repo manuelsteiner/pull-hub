@@ -70,12 +70,13 @@ fn main() {
 
     let wake = power::wake_cause();
     let pending = ota::pending_verify();
-    info!("PULL hub {} (wake: {wake:?}{})", ota::version(), if pending { ", new image: self-test" } else { "" });
+    info!("PULL hub {} build {} (wake: {wake:?}{})", ota::version(), ota::build(), if pending { ", new image: self-test" } else { "" });
 
     let peripherals = Peripherals::take().expect("peripherals");
     let sysloop = EspSystemEventLoop::take().expect("event loop");
     let nvs = EspDefaultNvsPartition::take().expect("nvs partition");
-    let settings = Settings::open(nvs.clone()).expect("nvs namespace");
+    let mut settings = Settings::open(nvs.clone()).expect("nvs namespace");
+    ota::note_rollback(&mut settings);
 
     let board = match Board::init() {
         Ok(b) => b,
@@ -378,7 +379,7 @@ impl App {
     fn check_self_test(&mut self) {
         let Some((deadline, after)) = self.self_test.clone() else { return };
         if ota::self_test_passed() {
-            ota::mark_valid();
+            ota::mark_valid(&mut self.settings);
             self.settings.set_str(ota::UPDATED_TO, ota::version());
             self.settings.remove(ota::AFTER_INSTALL);
             self.self_test = None;
@@ -506,7 +507,8 @@ impl App {
             },
             ["ota"] => {
                 let pending = ota::pending_verify();
-                println!("running {} (pending verify: {pending}), update ready: {:?}", ota::version(), self.status.update_ready);
+                let blocked = ota::blocked(&self.settings);
+                println!("running {} build {} (pending verify: {pending}), update ready: {:?}, blocked build: {blocked:?}", ota::version(), ota::build(), self.status.update_ready);
             }
             _ => println!("unknown command '{line}' (try help)"),
         }

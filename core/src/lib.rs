@@ -12,4 +12,5 @@ pub mod regs;
 pub mod setup;
 pub mod stopper;
 pub mod sun;
+pub mod update;
 pub mod ui;

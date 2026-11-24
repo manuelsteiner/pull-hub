@@ -9,6 +9,8 @@ pub struct SetupForm {
     pub password: Option<String>,
     pub server: Option<String>,
     pub token: Option<String>,
+    /// Update host for firmware updates.
+    pub updates: Option<String>,
     /// Degrees north and east, for the Auto appearance.
     pub location: Option<(f64, f64)>,
 }
@@ -41,12 +43,13 @@ pub enum PageStatus {
     Invalid,
 }
 
-/// What the setup page shows. `ssid` and `server` are prefilled; secrets
+/// What the setup page shows. `ssid`, `server` and `updates` are prefilled; secrets
 /// never are, only whether one is stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageState<'a> {
     pub ssid: &'a str,
     pub server: &'a str,
+    pub updates: &'a str,
     pub has_password: bool,
     pub has_token: bool,
     /// Current location as "lat,lon" (empty: not set, Vienna is used).
@@ -78,6 +81,7 @@ pub fn page(st: &PageState) -> String {
         .replace("{{LOCATION}}", &location_label(st.location))
         .replace("{{SSID}}", &escape(st.ssid))
         .replace("{{SERVER}}", &escape(st.server))
+        .replace("{{UPDATES}}", &escape(st.updates))
 }
 
 /// A Wi-Fi network seen by the hub's scan.
@@ -158,6 +162,7 @@ pub fn parse_form(body: &str) -> Option<SetupForm> {
             "password" => f.password = v,
             "server" => f.server = v.map(|s| s.trim_end_matches('/').to_owned()),
             "token" => f.token = v,
+            "updates" => f.updates = v.map(|s| s.trim_end_matches('/').to_owned()),
             // The city picker's value, or "other" with the typed coordinates.
             "location" => picked = v,
             "location_custom" => custom = v,
@@ -225,6 +230,8 @@ mod tests {
         assert_eq!(f.password.as_deref(), Some("p@ss&w0rd"));
         assert_eq!(f.server.as_deref(), Some("http://pull.local:8090"));
         assert_eq!(f.token, None);
+        let f = parse_form("updates=https%3A%2F%2Fupdates.example.com%2F").unwrap();
+        assert_eq!(f.updates.as_deref(), Some("https://updates.example.com"));
         assert_eq!(f.location, None);
         assert_eq!(parse_form("ssid=%zz"), None);
         assert_eq!(parse_form("location=48.2082%2C+16.3738").unwrap().location, Some((48.2082, 16.3738)));
@@ -240,7 +247,7 @@ mod tests {
 
     #[test]
     fn page_escapes_values_and_fills_every_placeholder() {
-        let st = PageState { ssid: "<b>x", server: "http://x\"", has_password: true, has_token: false, location: "", status: PageStatus::Saved };
+        let st = PageState { ssid: "<b>x", server: "http://x\"", updates: "https://u.example", has_password: true, has_token: false, location: "", status: PageStatus::Saved };
         let p = page(&st);
         assert!(p.contains("&lt;b&gt;x") && p.contains("http://x&quot;") && p.contains("<body class=\"saved\">"));
         assert!(!p.contains("<b>x") && !p.contains("{{"));

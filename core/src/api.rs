@@ -1,6 +1,6 @@
 //! The hub API (docs/hub-api.md) as pure functions: JSON in and out, the
-//! status-code mapping for the offline queue, the SSE line parser and the
-//! version comparison for OTA. The firmware only moves bytes over HTTP.
+//! status-code mapping for the offline queue and the SSE line parser. The
+//! firmware only moves bytes over HTTP. Updates: `update`.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,8 +41,6 @@ pub struct HubState {
     pub beans: Vec<StateBean>,
     #[serde(default)]
     pub pick: Option<StatePick>,
-    #[serde(default)]
-    pub firmware: Option<String>,
 }
 
 impl HubState {
@@ -71,23 +69,6 @@ impl HubState {
 
     pub fn pick(&self) -> Option<PhonePick> {
         self.pick.as_ref().map(|p| PhonePick { bean_id: p.bean_id.clone(), at: p.at.unwrap_or(0) })
-    }
-}
-
-/// `GET /hub/firmware` (200).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Firmware {
-    pub version: String,
-    pub sha256: String,
-    pub size: u64,
-    #[serde(default)]
-    pub notes: String,
-    pub download: String,
-}
-
-impl Firmware {
-    pub fn parse(json: &[u8]) -> Result<Firmware, serde_json::Error> {
-        serde_json::from_slice(json)
     }
 }
 
@@ -203,19 +184,6 @@ impl Sse {
     }
 }
 
-/// "0.3.10" > "0.3.9"; non-numeric parts compare as 0.
-pub fn is_newer(candidate: &str, current: &str) -> bool {
-    let parse = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split(['.', '-', '+']).map(|p| p.parse().unwrap_or(0)).collect() };
-    let (a, b) = (parse(candidate), parse(current));
-    for i in 0..a.len().max(b.len()) {
-        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
-        if x != y {
-            return x > y;
-        }
-    }
-    false
-}
-
 /// Host part of a server URL ("http://pull.local:8090" -> "pull.local").
 pub fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
@@ -239,14 +207,14 @@ mod tests {
         let b = s.beans();
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));
-        assert_eq!(s.firmware.as_deref(), Some("0.2.0"));
+        // "firmware" (the backend's old update hint) is ignored.
         assert_eq!(s.images(), vec![("b1".to_owned(), "/hub/beans/b1/image?v=gatomboya_cut_x1.png".to_owned())]);
     }
 
     #[test]
     fn tolerates_missing_optional_fields() {
         let s = HubState::parse(br#"{"version":"x","server_time":1,"beans":[],"pick":null}"#).unwrap();
-        assert!(s.beans.is_empty() && s.pick.is_none() && s.firmware.is_none());
+        assert!(s.beans.is_empty() && s.pick.is_none());
     }
 
     #[test]
@@ -294,12 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn versions() {
-        assert!(is_newer("0.3.10", "0.3.9"));
-        assert!(is_newer("1.0.0", "0.9.9"));
-        assert!(!is_newer("0.3.1", "0.3.1"));
-        assert!(!is_newer("0.3.0", "0.3.1"));
-        assert!(is_newer("v0.4", "0.3.9"));
+    fn hosts() {
         assert_eq!(host_of("http://pull.local:8090/x"), "pull.local");
         assert_eq!(host_of("https://10.0.0.2"), "10.0.0.2");
     }

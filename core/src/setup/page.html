@@ -130,6 +130,13 @@ code{font:inherit;color:var(--muted)}
 </section>
 
 <section class="card">
+<h2 class="caps">Updates</h2>
+<label for="updates">Update host</label>
+<input id="updates" name="updates" type="url" inputmode="url" value="{{UPDATES}}" placeholder="https://updates.example.com" pattern="https?://.+" title="Starts with http:// or https://" autocapitalize="none" autocorrect="off" spellcheck="false">
+<p class="hint">Firmware updates are signed, so any mirror works.</p>
+</section>
+
+<section class="card">
 <h2 class="caps">Location</h2>
 <label for="location">City</label>
 <div class="select"><select id="location" name="location">

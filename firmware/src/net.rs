@@ -8,8 +8,9 @@
 //!   retry or "token wrong" as in docs/hub-api.md.
 //! - The state and the beans' bag images are kept on LittleFS for the next
 //!   boot (see `bags`).
-//! - OTA: when idle, `GET /hub/firmware`; a newer image is downloaded and
-//!   verified in the background (see `ota`).
+//! - OTA: when idle, the signed manifest from the update host (a setting,
+//!   `<host>/hub/manifest.json`, HTTPS then HTTP); a higher build is
+//!   downloaded and verified in the background (see `ota`, `pull_core::update`).
 //! - Setup: access point "PULL-setup" (WPA2, random password shown as QR),
 //!   captive DNS and the form; saving stores the new settings in NVS.
 
@@ -35,6 +36,7 @@ use log::{info, warn};
 use pull_core::api::{self, HubState, Outcome};
 use pull_core::hub::{HotspotEvent, Input};
 use pull_core::setup;
+use pull_core::update::{self, Manifest};
 
 use crate::bags;
 use crate::ota;
@@ -46,6 +48,7 @@ pub const KEY_SSID: &str = "wifi_ssid";
 pub const KEY_PASS: &str = "wifi_pass";
 pub const KEY_SERVER: &str = "server";
 pub const KEY_TOKEN: &str = "token";
+pub const KEY_UPDATES: &str = "updates";
 
 const HOTSPOT_SSID: &str = "PULL-setup";
 const STATE_EVERY_MS: u64 = 5 * 60_000;
@@ -76,6 +79,8 @@ struct Creds {
     pass: String,
     server: String,
     token: String,
+    /// Update host ("https://updates.example.com"); empty: no update checks.
+    updates: String,
 }
 
 impl Creds {
@@ -85,14 +90,19 @@ impl Creds {
             pass: s.get_str(KEY_PASS).unwrap_or_default(),
             server: s.get_str(KEY_SERVER).unwrap_or_default(),
             token: s.get_str(KEY_TOKEN).unwrap_or_default(),
+            updates: s.get_str(KEY_UPDATES).unwrap_or_default(),
         }
     }
 }
 
-/// On the first boot, copy `secrets.rs` into NVS.
+/// On the first boot, copy `secrets.rs` into NVS. The update host is copied
+/// on its own when none is stored (hubs set up before it existed).
 pub fn seed_from_secrets(s: &mut Settings) {
     mod secrets {
         include!(concat!(env!("OUT_DIR"), "/secrets.rs"));
+    }
+    if s.get_str(KEY_UPDATES).is_none() && !secrets::UPDATES_URL.is_empty() {
+        s.set_str(KEY_UPDATES, secrets::UPDATES_URL);
     }
     if s.get_str(KEY_SSID).is_some() || secrets::WIFI_SSID.is_empty() {
         return;
@@ -264,6 +274,9 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         if connected && !net.creds.server.is_empty() {
             net.sync();
         }
+        if connected {
+            net.poll_updates();
+        }
         thread::sleep(Duration::from_millis(200));
     }
 }
@@ -341,7 +354,12 @@ impl Net {
         if !self.unauthorized {
             self.upload();
         }
-        if t >= self.next_firmware && !self.shared.busy.load(Ordering::SeqCst) && self.update_ready.is_none() {
+    }
+
+    /// Every 6 h while idle, until an update is downloaded.
+    fn poll_updates(&mut self) {
+        let t = now_ms();
+        if t >= self.next_firmware && !self.shared.busy.load(Ordering::SeqCst) && self.update_ready.is_none() && !self.creds.updates.is_empty() {
             self.next_firmware = t + FIRMWARE_EVERY_MS;
             self.check_firmware();
         }
@@ -365,11 +383,6 @@ impl Net {
                         self.saved_version = Some(st.version.clone());
                     }
                     bags::sync(&st.images(), |path| fetch_image(&self.creds, path), |i| self.send(NetEvent::Input(i)));
-                    if let Some(v) = &st.firmware {
-                        if api::is_newer(v, ota::version()) && self.update_ready.as_deref() != Some(v) {
-                            self.next_firmware = 0; // check now
-                        }
-                    }
                 }
                 Err(e) => self.server_status(Some(format!("bad state: {e}"))),
             },
@@ -430,24 +443,22 @@ impl Net {
     }
 
     fn check_firmware(&mut self) {
-        let fw = match call(&self.creds, Method::Get, "/hub/firmware", None) {
-            Ok((200, body)) => match api::Firmware::parse(&body) {
-                Ok(f) => f,
-                Err(e) => return warn!("firmware info: {e}"),
-            },
-            Ok((204, _)) => return,
-            Ok((s, _)) => return warn!("firmware check: HTTP {s}"),
-            Err(e) => return warn!("firmware check: {e}"),
+        let (m, scheme) = match self.fetch_manifest() {
+            Ok(x) => x,
+            Err(e) => return warn!("update check: {e}"),
         };
-        if !api::is_newer(&fw.version, ota::version()) {
+        let blocked = ota::blocked(&self.settings);
+        info!("OTA: host has build {} ({}), running {}{}", m.build, m.version, ota::build(), blocked.map_or(String::new(), |b| format!(", {b} blocked")));
+        if !update::wanted(&m, ota::build(), blocked) {
             return;
         }
-        info!("OTA: {} available ({} bytes), downloading", fw.version, fw.size);
-        match self.download(&fw) {
+        info!("OTA: downloading build {} ({} bytes)", m.build, m.size);
+        match self.download(&m, scheme) {
             Ok(()) => {
-                self.settings.set_str(ota::READY_VERSION, &fw.version);
-                self.update_ready = Some(fw.version.clone());
-                self.send(NetEvent::UpdateReady(fw.version));
+                self.settings.set_str(ota::READY_VERSION, &m.version);
+                self.settings.set_u32(ota::READY_BUILD, m.build);
+                self.update_ready = Some(m.version.clone());
+                self.send(NetEvent::UpdateReady(m.version));
             }
             Err(e) => {
                 warn!("OTA download: {e}");
@@ -456,23 +467,52 @@ impl Net {
         }
     }
 
-    fn download(&self, fw: &api::Firmware) -> Result<(), String> {
-        let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(30))).map_err(|e| e.to_string())?;
-        let mut client = Client::wrap(conn);
-        let url = format!("{}{}", self.creds.server, fw.download);
-        let auth = format!("Bearer {}", self.creds.token);
-        let headers = [("Authorization", auth.as_str())];
-        let req = client.request(Method::Get, &url, &headers).map_err(|e| e.to_string())?;
-        let mut resp = req.submit().map_err(|e| e.to_string())?;
-        if resp.status() != 200 {
-            return Err(format!("HTTP {}", resp.status()));
-        }
-        if let Some(len) = resp.content_len() {
-            if len != fw.size {
-                return Err(format!("size {len}, expected {}", fw.size));
+    /// The verified manifest and the scheme that worked ("https" or "http").
+    /// Falls back to HTTP when HTTPS fails to connect: the signature, not
+    /// the connection, makes an image trusted.
+    fn fetch_manifest(&self) -> Result<(Manifest, &'static str), String> {
+        let mut last = "no update host".to_string();
+        for url in update::urls(&self.creds.updates, "manifest.json") {
+            let scheme = if url.starts_with("https:") { "https" } else { "http" };
+            match get(&url, Duration::from_secs(15), |resp| {
+                let mut body = Vec::new();
+                let mut buf = [0u8; 512];
+                loop {
+                    let n = resp.read(&mut buf).map_err(|e| format!("{e:?}"))?;
+                    if n == 0 {
+                        return Ok(body);
+                    }
+                    if body.len() + n > 4096 {
+                        return Err("manifest too big".into());
+                    }
+                    body.extend_from_slice(&buf[..n]);
+                }
+            }) {
+                Ok(body) => return Manifest::verified(&body, ota::PUBLIC_KEY).map(|m| (m, scheme)).map_err(|e| e.to_string()),
+                Err(Fetch::Status(s)) => return Err(format!("{url}: HTTP {s}")),
+                Err(Fetch::Failed(e)) => last = format!("{url}: {e}"),
             }
         }
-        ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), fw.size, &fw.sha256, &self.shared.busy)
+        Err(last)
+    }
+
+    fn download(&self, m: &Manifest, scheme: &str) -> Result<(), String> {
+        let url = update::urls(&self.creds.updates, &m.file)
+            .into_iter()
+            .find(|u| u.starts_with(scheme))
+            .ok_or("no image URL")?;
+        let r = get(&url, Duration::from_secs(30), |resp| {
+            match resp.content_len() {
+                Some(len) if len != m.size => return Err(format!("size {len}, expected {}", m.size)),
+                None => return Err("no Content-Length".into()),
+                _ => {}
+            }
+            ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), m.size, &m.sha256, &self.shared.busy)
+        });
+        r.map_err(|e| match e {
+            Fetch::Status(s) => format!("{url}: HTTP {s}"),
+            Fetch::Failed(e) => format!("{url}: {e}"),
+        })
     }
 
     // ---- setup hotspot ----
@@ -541,7 +581,7 @@ impl Net {
             None => None,
         };
         let Some(f) = form else { return };
-        for (key, val) in [(KEY_SSID, &f.ssid), (KEY_PASS, &f.password), (KEY_SERVER, &f.server), (KEY_TOKEN, &f.token)] {
+        for (key, val) in [(KEY_SSID, &f.ssid), (KEY_PASS, &f.password), (KEY_SERVER, &f.server), (KEY_TOKEN, &f.token), (KEY_UPDATES, &f.updates)] {
             if let Some(v) = val {
                 self.settings.set_str(key, v);
             }
@@ -553,6 +593,7 @@ impl Net {
         }
         self.creds = Creds::load(&self.settings);
         self.unauthorized = false;
+        self.next_firmware = 0; // check the (maybe new) update host
         self.sse_started = false; // restart with the new settings
         info!("setup saved: Wi-Fi '{}', server '{}'", self.creds.ssid, self.creds.server);
         self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Saved)));
@@ -601,6 +642,25 @@ impl Net {
             warn!("back to station mode: {e}");
         }
         info!("hotspot stopped");
+    }
+}
+
+enum Fetch {
+    /// The server answered, but not with 200.
+    Status(u16),
+    /// No answer (connect, TLS, timeout), or `read` failed.
+    Failed(String),
+}
+
+/// GET `url` without credentials (the update host); `read` gets a 200 response.
+fn get<T>(url: &str, timeout: Duration, read: impl FnOnce(&mut embedded_svc::http::client::Response<&mut EspHttpConnection>) -> Result<T, String>) -> Result<T, Fetch> {
+    let conn = EspHttpConnection::new(&http_cfg(timeout)).map_err(|e| Fetch::Failed(e.to_string()))?;
+    let mut client = Client::wrap(conn);
+    let req = client.request(Method::Get, url, &[]).map_err(|e| Fetch::Failed(e.to_string()))?;
+    let mut resp = req.submit().map_err(|e| Fetch::Failed(e.to_string()))?;
+    match resp.status() {
+        200 => read(&mut resp).map_err(Fetch::Failed),
+        s => Err(Fetch::Status(s)),
     }
 }
 
@@ -668,6 +728,7 @@ fn dns(ip: [u8; 4], running: &AtomicBool) {
 struct Shown {
     ssid: String,
     server: String,
+    updates: String,
     has_password: bool,
     has_token: bool,
     location: String,
@@ -678,6 +739,7 @@ impl Shown {
         setup::page(&setup::PageState {
             ssid: &self.ssid,
             server: &self.server,
+            updates: &self.updates,
             has_password: self.has_password,
             has_token: self.has_token,
             location: &self.location,
@@ -692,6 +754,7 @@ fn portal(creds: Creds, location: String, saved: Sender<setup::SetupForm>, scan:
     let shown = Arc::new(Mutex::new(Shown {
         ssid: creds.ssid.clone(),
         server: creds.server.clone(),
+        updates: creds.updates.clone(),
         has_password: !creds.pass.is_empty(),
         has_token: !creds.token.is_empty(),
         location,
@@ -739,6 +802,9 @@ fn portal(creds: Creds, location: String, saved: Sender<setup::SetupForm>, scan:
             }
             if let Some(v) = &f.server {
                 g.server = v.clone();
+            }
+            if let Some(v) = &f.updates {
+                g.updates = v.clone();
             }
             if let Some((lat, lon)) = f.location {
                 g.location = format!("{lat},{lon}");

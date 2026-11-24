@@ -314,11 +314,40 @@ separate "Install now" pill with one pill, download icon + "Install update
 0.3.2". It says what a tap does and saves a line (about 30 px), which is what
 lets option A fit.
 
-## Idea for later: start shots, flushes and backflushes from the hub (not decided)
+## Start shots, flushes and backflushes from the hub (decided, built on branch `remote-runs`)
 
 Looked at on 2026-11-23 against the fork's sketch
-(`AcaiaArduinoBLE/examples/shotStopper/shotStopper.ino`, `FORK.md`). Needs a
-ShotStopper reflash and a hub update; nothing is built.
+(`AcaiaArduinoBLE/examples/shotStopper/shotStopper.ino`, `FORK.md`). The
+ShotStopper side is on the fork's branch `remote-start` (reviewed
+2026-11-24, not flashed yet); the hub side is built: `core` (protocol,
+hub logic, tests in `core/tests/remote.rs`), the simulator, the screens and
+the firmware glue. Differences from the plan below, decided while building:
+
+- FF18 has 7 bytes: byte 6 is a command counter (+1 per FF17 write,
+  accepted or refused). FF18 notifies on change only, and the write
+  response goes out before the ShotStopper handles the command, so without
+  it a repeated refusal would be invisible. The hub takes the next counter
+  change as the answer to its command.
+- A paddle run reports kind 0 until it latches, then 1 (a paddle flush is
+  never a "shot" in FF18).
+- The shot screen of a remote shot appears once the ShotStopper accepts (or
+  the valve opens), about 0.1 s after the pill fills, so a refusal never
+  flashes it. Its clock starts at the hold.
+- A refusal, no answer within 3 s, or no valve within 4 s of an accepted
+  shot (the machine is off or in standby) brings the ready screen back with
+  a short amber line in the bottom slot for 4 s: "Move the paddle back
+  first", "No scale: start with the paddle", "The Stopper is busy, try
+  again", "No answer from the Stopper", "No water: is the machine on?". A
+  timeout also sends a stop, in case the start arrived after all.
+- Holding the clock of a remote shot dims it over 0.7 s, then sends the
+  stop. Such a shot is logged as stopped by the paddle (by the person).
+- While the ShotStopper is out of reach during a backflush, the hub follows
+  the program on its own clock and shows the done screen at its end. If the
+  hub restarts during a hub cleaning run, the run state read on connect
+  shows the cleaning screen again.
+- The Clean tile only shows with FF18; three narrower tiles, Clean first.
+- Valve openings during a cleaning run never start a shot or the flush
+  screen.
 
 Why it should work: the ShotStopper's `OUT` is wired across the paddle switch.
 Today it latches `OUT` high about 3 s into a shot and the paddle goes back,
@@ -455,11 +484,11 @@ Hub:
 
 To check before building:
 
-- The V3 board: does `IN` read the paddle independently of `OUT`, or does `OUT`
-  closing the switch also pull `IN`? If it does, the ShotStopper cannot tell
-  whether the paddle is on at a remote start (it must refuse then) or whether
-  it is still on when a remote run ends. Schematic or a bench test with serial
-  logging.
+- The V3 board: does `IN` read the paddle independently of `OUT`? Very
+  likely yes: `IN` is an optocoupler output, and in the serial log of 7
+  weight-stopped shots on the Micra no phantom press followed `OUT` going
+  low (with `IN` following `OUT` the debounce buffer would have started one
+  every time). The fork's bench test 2 confirms it.
 - That the Micra starts on an `OUT` closure with the paddle off (it already
   keeps brewing on one after the latch, so this is expected).
 - Access: the fork's BLE has no pairing, and up to two clients can connect.

@@ -82,6 +82,22 @@ board. Work through it in order; each step names the console command
    target does nothing.
 6. Then the real ShotStopper (it accepts two clients: the hub and the app),
    including one manual shot on the Micra.
+7. Remote runs, first against the simulator (FF17/FF18 on by default):
+   the ready screen shows "Move paddle or hold to start"; hold it 0.7 s:
+   simulator logs `write command <- 01 00 00 00`, the shot screen shows
+   "Stopping at 36 g" with no paddle swing; hold the clock: `02 00 00 00`,
+   saved as stopped by the paddle. Simulator `paddle 1`, hold again: the
+   ready screen says "Move the paddle back first" in amber for 4 s.
+   System center: a Clean tile first; Flush, both backflushes (prep page,
+   hold to start), the cycle drops and phases follow the simulator's FF18;
+   none of it is logged as a shot. `--no-remote`: no pill, no Clean tile.
+   The console's `remote <shot|stop|flush|backflush|detergent>` does the same
+   without touching the screen.
+8. The real ShotStopper on the `remote-start` firmware (its own bench plan in
+   the fork's `local/remote-start-summary.md` first; flashing it needs a yes):
+   a hub shot with the cup on the scale, a flush, a water backflush in the
+   blind basket, and one with the hub switched off mid-run (the ShotStopper
+   finishes it; the hub shows it again when it wakes during the run).
 
 ## 6. UI decision gate (milestone 6)
 

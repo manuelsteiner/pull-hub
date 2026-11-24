@@ -11,6 +11,10 @@ The step-by-step plan with console commands and expected results is
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] BLE against the simulator, then the real ShotStopper.
+- [ ] Remote runs (hold to start, Clean): simulator first, then the
+      ShotStopper on the `remote-start` firmware (a reflash: ask first).
+- [ ] Hold pill and cleaning screen frame rate (the pill redraws its canvas
+      every frame while held).
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
 - [ ] OTA install, self-test and rollback.
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).

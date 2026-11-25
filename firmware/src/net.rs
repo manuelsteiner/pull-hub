@@ -31,7 +31,9 @@ use esp_idf_svc::http::server::{Configuration as ServerCfg, EspHttpServer};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
 use esp_idf_svc::sys;
-use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiEvent};
+use esp_idf_svc::ipv4;
+use esp_idf_svc::netif::{EspNetif, NetifConfiguration, NetifStack};
+use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiDriver, WifiEvent};
 use log::{info, warn};
 use pull_core::api::{self, HubState, Outcome};
 use pull_core::hub::{HotspotEvent, Input};
@@ -239,7 +241,21 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
     let mut settings = Settings::open(nvs.clone())?;
     seed_from_secrets(&mut settings);
     let creds = Creds::load(&settings);
-    let wifi = BlockingWifi::wrap(EspWifi::new(modem, sysloop.clone(), Some(nvs))?, sysloop.clone())?;
+    // The setup hotspot hands out the hub itself as DNS server (the default is
+    // 8.8.8.8, unreachable there): phones' connectivity checks then reach the
+    // captive DNS and the setup page opens by itself.
+    let router = ipv4::RouterConfiguration::default();
+    let ap_netif = EspNetif::new_with_conf(&NetifConfiguration {
+        ip_configuration: Some(ipv4::Configuration::Router(ipv4::RouterConfiguration {
+            dns: Some(router.subnet.gateway),
+            secondary_dns: None,
+            ..router
+        })),
+        ..NetifConfiguration::wifi_default_router()
+    })?;
+    let driver = WifiDriver::new(modem, sysloop.clone(), Some(nvs))?;
+    let wifi = EspWifi::wrap_all(driver, EspNetif::new(NetifStack::Sta)?, ap_netif)?;
+    let wifi = BlockingWifi::wrap(wifi, sysloop.clone())?;
     let update_ready = settings.get_str(ota::READY_VERSION);
     if let Some(v) = &update_ready {
         let _ = events.send(NetEvent::UpdateReady(v.clone()));

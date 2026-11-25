@@ -178,6 +178,8 @@ pub enum Input {
     /// Measured latch time loaded from NVS at boot.
     LatchMs(u32),
     Battery(u8),
+    /// Debug: the ready screen never sleeps on its own (console `awake`).
+    StayAwake(bool),
     /// Firmware facts for the Info page (send when they change).
     Status(SystemStatus),
     Hotspot(HotspotEvent),
@@ -309,6 +311,8 @@ pub struct Hub {
     grace_until: Ms,
     /// The problems the view shows.
     shown: Problems,
+    /// Debug: no idle sleep on the ready screen.
+    stay_awake: bool,
     beans: Vec<Bean>,
     pick: Option<PhonePick>,
     /// Bag images by bean id.
@@ -360,6 +364,7 @@ impl Hub {
             reported: Links::default(),
             grace_until: 0,
             shown: Links::default().problems(),
+            stay_awake: false,
             beans: Vec::new(),
             pick: None,
             bags: BTreeMap::new(),
@@ -483,6 +488,10 @@ impl Hub {
             Input::Location { lat, lon } => {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
+            }
+            Input::StayAwake(on) => {
+                self.stay_awake = on;
+                self.last_activity = now;
             }
             Input::Battery(p) => {
                 if self.battery != Some(p) {
@@ -1007,7 +1016,7 @@ impl Hub {
                         self.stop_hotspot(out);
                     }
                 }
-                let idle = now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
+                let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() {
                     self.state = State::Sleeping { after: AfterSleep::DeepSleep };
                     let line = self.low_battery().map(|p| BottomLine::LowBattery { percent: p });

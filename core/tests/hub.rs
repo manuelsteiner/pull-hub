@@ -143,6 +143,18 @@ fn links_that_have_not_reported_yet_are_not_problems_during_the_grace_period() {
 }
 
 #[test]
+fn stay_awake_keeps_the_ready_screen_up() {
+    let mut s = Sim::ready();
+    s.send(Input::StayAwake(true));
+    s.clear();
+    s.run(130_000, false);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })));
+    s.send(Input::StayAwake(false));
+    s.run(200_000, false);
+    assert!(s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })));
+}
+
+#[test]
 fn a_link_reporting_a_failure_shows_at_once() {
     let mut s = Sim::new();
     s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });

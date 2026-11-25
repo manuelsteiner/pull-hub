@@ -58,5 +58,7 @@ pub const BRIGHTNESS: &str = "brightness";
 pub const THEME: &str = "theme";
 /// Location for Auto, "lat,lon" in degrees.
 pub const LOCATION: &str = "location";
+/// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
+pub const STAY_AWAKE: &str = "stay_awake";
 /// Local time offset from the server (seconds, stored as the bits of an i32).
 pub const TZ_OFFSET: &str = "tz_offset";

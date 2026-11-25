@@ -226,6 +226,10 @@ impl App {
         if updated_to.is_some() {
             self.settings.remove(ota::UPDATED_TO);
         }
+        if self.settings.get_u32(settings::STAY_AWAKE) == Some(1) {
+            info!("stay awake: on (console: awake off)");
+            self.input(Input::StayAwake(true));
+        }
         self.input(Input::Boot { cause: self.wake.cause(), battery_percent: self.battery, updated_to });
     }
 
@@ -496,6 +500,12 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["awake", v @ ("on" | "off")] => {
+                let on = *v == "on";
+                self.settings.set_u32(settings::STAY_AWAKE, u32::from(on));
+                self.input(Input::StayAwake(on));
+                println!("stay awake {v} (stored)");
+            }
             ["inval", n] => pull_ui::platform::LOG_INVALIDATED.store(n.parse().unwrap_or(20), std::sync::atomic::Ordering::Relaxed),
             ["drag", x, y1, y2, steps] => match (x.parse(), y1.parse(), y2.parse(), steps.parse()) {
                 (Ok(x), Ok(y1), Ok(y2), Ok(n)) => display::drag(x, y1, y2, n),

@@ -12,9 +12,10 @@ host is separate from the API server: it only serves files.
 
 There is no channel folder: `manifest.json` always points to the one current image.
 
-A test board gets its own folder through the update host setting alone: with the host
-`https://updates.example.com/dev` it fetches `<host>/dev/hub/manifest.json`. Test builds go
-into `dev/hub/` first. To promote one, copy the same two files into `hub/` (`.bin` first): the
+A test board gets its own folder through the update setting: a bare host means `<host>/hub/`,
+a URL with a path is the folder itself. Set the test board to
+`https://updates.example.com/hub/dev` and it fetches `/hub/dev/manifest.json`. Test builds go
+into `hub/dev/` first. To promote one, copy the same two files into `hub/` (`.bin` first): the
 signature covers the file name, not the folder, so it stays valid.
 
 ## Manifest
@@ -50,7 +51,8 @@ is a setting, not a constant: any host or mirror serving signed files works.
 
 ## The update host setting
 
-- Setup page (system center, Setup): "Update host", e.g. `https://updates.example.com`.
+- Setup page (system center, Setup): "Update host", e.g. `https://updates.example.com`
+  (`/hub/` is added), or a folder URL such as `https://updates.example.com/hub/dev`.
 - First boot: `UPDATES_URL` in `firmware/src/secrets.rs`. It is also copied on a later boot when
   no update host is stored yet (hubs set up before the setting existed).
 - Empty: no update checks.

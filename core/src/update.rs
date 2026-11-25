@@ -4,6 +4,7 @@
 //! ```text
 //! <host>/hub/manifest.json      signed, points to the one current image
 //! <host>/hub/hub-<build>.bin
+//! <host>/hub/dev/...           a test board (setting with a path)
 //! ```
 //!
 //! The manifest is trusted only if its ECDSA P-256 / SHA-256 signature over
@@ -102,17 +103,26 @@ pub fn wanted(m: &Manifest, running: u32, blocked: Option<u32>) -> bool {
     m.build > running && Some(m.build) != blocked
 }
 
-/// URLs to try for `file` in this product's folder of `host` (the setting,
-/// e.g. "https://updates.example.com"): HTTPS first, then plain HTTP. A host
-/// given as `http://` is only tried that way.
-pub fn urls(host: &str, file: &str) -> Vec<String> {
-    let host = host.trim().trim_end_matches('/');
-    let rest = host.split_once("://").map(|(_, r)| r);
-    match (host.starts_with("http://"), rest) {
-        (true, Some(r)) => vec![format!("http://{r}/{PRODUCT}/{file}")],
-        (false, Some(r)) => vec![format!("https://{r}/{PRODUCT}/{file}"), format!("http://{r}/{PRODUCT}/{file}")],
-        (_, None) if host.is_empty() => vec![],
-        (_, None) => vec![format!("https://{host}/{PRODUCT}/{file}"), format!("http://{host}/{PRODUCT}/{file}")],
+/// URLs to try for `file` from the update setting: a bare host
+/// ("https://updates.example.com") means this product's folder on it
+/// (`/hub/`), a URL with a path is the folder itself
+/// ("https://updates.example.com/hub/dev" for a test board). HTTPS first,
+/// then plain HTTP; a setting given as `http://` is only tried that way.
+pub fn urls(setting: &str, file: &str) -> Vec<String> {
+    let s = setting.trim();
+    let (plain_only, rest) = match s.split_once("://") {
+        Some((scheme, r)) => (scheme == "http", r),
+        None => (false, s),
+    };
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() {
+        return vec![];
+    }
+    let dir = if rest.contains('/') { rest.to_string() } else { format!("{rest}/{PRODUCT}") };
+    if plain_only {
+        vec![format!("http://{dir}/{file}")]
+    } else {
+        vec![format!("https://{dir}/{file}"), format!("http://{dir}/{file}")]
     }
 }
 
@@ -187,5 +197,14 @@ vIWNNMMe9l2wohmbT5RjB4OcBGjpl6UlBNGCAgf988npCyB3f47MXckPOQ==
         assert_eq!(urls("u.example", "manifest.json"), both);
         assert_eq!(urls("http://10.0.0.2:8080", "hub-7.bin"), vec!["http://10.0.0.2:8080/hub/hub-7.bin".to_string()]);
         assert!(urls(" ", "manifest.json").is_empty());
+        assert!(urls("https://", "manifest.json").is_empty());
+    }
+
+    #[test]
+    fn a_path_is_the_folder_itself() {
+        let dev = vec!["https://u.example/hub/dev/manifest.json".to_string(), "http://u.example/hub/dev/manifest.json".to_string()];
+        assert_eq!(urls("https://u.example/hub/dev/", "manifest.json"), dev);
+        assert_eq!(urls("u.example/hub/dev", "manifest.json"), dev);
+        assert_eq!(urls("http://10.0.0.2:8080/hub/dev", "hub-7.bin"), vec!["http://10.0.0.2:8080/hub/dev/hub-7.bin".to_string()]);
     }
 }

@@ -50,6 +50,8 @@ board. Work through it in order; each step names the console command
 
 1. `sleep`: display off, log `deep sleep, wake on GPIO [17, 21, 0]`.
 2. Wake with BOOT, then with a touch: log `wake: Boot` / `wake: Touch`.
+   Passed 2026-11-25 (build 7): BOOT is the top button on the right side;
+   touch wakes reliably (short taps too).
 3. Sleep current with the USB meter (battery charging off: measure on battery
    if possible). If it is high, try `imu-off` first and check `exio` before
    sleeping (a stuck expander interrupt shows as a 0 bit).

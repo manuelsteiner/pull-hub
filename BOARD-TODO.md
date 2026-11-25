@@ -8,6 +8,7 @@ The step-by-step plan with console commands and expected results is
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.
+- [x] Wake from deep sleep by touch and by BOOT (top button, right side): works (2026-11-25).
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] BLE against the simulator, then the real ShotStopper.

@@ -20,6 +20,13 @@ incus exec pull-pb -- sudo -u pb pocketbase hub-add kitchen 3600 --dir /srv/pull
     --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
 ```
 
+Time zone with summer time (Central Europe here):
+
+```sh
+incus exec pull-pb -- sudo -u pb pocketbase hub-tz kitchen "CET-1CEST,M3.5.0,M10.5.0/3" --dir /srv/pull/pb_data \
+    --migrationsDir /srv/pull/app/pb_migrations --hooksDir /srv/pull/app/pb_hooks
+```
+
 The second command prints the hub token once; it goes into the firmware's
 git-ignored `secrets.rs` (milestone 7). Admin UI: `http://<pull-pb IP>:8090/_/`.
 

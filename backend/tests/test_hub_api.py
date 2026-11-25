@@ -47,9 +47,10 @@ class Server:
         self.pb("migrate", "up")
         self.pb("superuser", "upsert", SU_EMAIL, SU_PASS)
         self.hubs = {}
-        for name, tz in (("kitchen", "3600"), ("office", "0")):
-            m = re.search(r"hub (\w+) .* token: (\S+)", self.pb("hub-add", name, tz))
+        for name, args in (("kitchen", ("3600", "CET-1CEST,M3.5.0,M10.5.0/3")), ("office", ("0",))):
+            m = re.search(r"hub (\w+) .* token: (\S+)", self.pb("hub-add", name, *args))
             self.hubs[name] = {"id": m.group(1), "token": m.group(2)}
+        self.pb("hub-tz", "office", "EST5EDT,M3.2.0,M11.1.0")
         cmd = [PB, "serve", "--http", f"127.0.0.1:{self.port}", "--dir", f"{self.dir}/data",
                "--migrationsDir", str(APP / "pb_migrations"), "--hooksDir", str(APP / "pb_hooks")]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -190,6 +191,8 @@ class State(unittest.TestCase):
         S.su_update("hubs", S.hubs["kitchen"]["id"], {"pick_bean": self.gatomboya["id"], "pick_at": "2026-11-20 07:00:00.000Z"})
         st = self.state(headers={"X-Firmware-Version": "0.1.0"})
         self.assertEqual(st["tz_offset_s"], 3600)
+        self.assertEqual(st["tz"], "CET-1CEST,M3.5.0,M10.5.0/3")
+        self.assertEqual(self.state("office")["tz"], "EST5EDT,M3.2.0,M11.1.0")
         by_name = {b["name"]: b for b in st["beans"]}
         self.assertNotIn("Old bag", by_name)  # archived
         self.assertEqual(by_name["Santa Bárbara"]["last_pulled_at"], 1790003600)

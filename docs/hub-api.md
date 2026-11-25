@@ -14,6 +14,7 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
   "version": "9f11211cba361089",
   "server_time": 1795192232,
   "tz_offset_s": 3600,
+  "tz": "CET-1CEST,M3.5.0,M10.5.0/3",
   "beans": [
     {"id": "…", "name": "Gatomboya", "origin": "Kenya, washed", "target_g": 36,
      "added_at": 1795100000, "last_pulled_at": 1795150000,
@@ -25,6 +26,11 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
 
 ```json
 ```
+
+`tz` is the hub's time zone as a POSIX TZ rule (summer time included; `core/src/tz.rs`
+has the supported form). The hub works the local offset out from it, also when summer
+time starts or ends while the server is away. Empty: the hub uses `tz_offset_s`, a fixed
+offset. Set it with `pocketbase hub-tz <name> "<rule>"` (or `hub-add <name> <offset> <rule>`).
 
 `beans` are the non-archived bags; `last_pulled_at` is the latest shot with
 that bean on any hub (`null` if never pulled). `pick` is the phone's pick for

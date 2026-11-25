@@ -47,6 +47,7 @@ function state(hubId) {
   const pickBean = hub.getString("pick_bean");
   const body = {
     tz_offset_s: hub.getInt("tz_offset_s"),
+    tz: hub.getString("tz"),
     beans: beans.map((b) => ({
       id: b.id,
       name: b.getString("name"),

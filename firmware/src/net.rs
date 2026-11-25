@@ -71,6 +71,8 @@ pub enum NetEvent {
     Wifi { ssid: Option<String>, rssi: i8, ip: Option<String> },
     Server { host: String, error: Option<String> },
     UpdateReady(String),
+    /// The hub's time zone rule from the server (POSIX TZ, "" = none).
+    TimeZone(String),
     /// SNTP set the system clock (the server may still be unreachable).
     SntpSynced,
 }
@@ -400,6 +402,8 @@ impl Net {
                 Ok(st) => {
                     self.unauthorized = false;
                     self.server_status(None);
+                    // The rule first: main works the offset out from it.
+                    self.send(NetEvent::TimeZone(st.tz.clone()));
                     self.send(NetEvent::Input(Input::WallClock { unix: st.server_time, tz_offset_s: st.tz_offset_s }));
                     self.send(NetEvent::Input(Input::Beans { beans: st.beans(), pick: st.pick() }));
                     if self.saved_version.as_deref() != Some(st.version.as_str()) {

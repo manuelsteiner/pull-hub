@@ -38,6 +38,10 @@ pub struct HubState {
     pub server_time: Unix,
     #[serde(default)]
     pub tz_offset_s: i64,
+    /// POSIX TZ rule (`crate::tz`), e.g. "CET-1CEST,M3.5.0,M10.5.0/3"; empty:
+    /// use `tz_offset_s` (fixed, no summer time).
+    #[serde(default)]
+    pub tz: String,
     pub beans: Vec<StateBean>,
     #[serde(default)]
     pub pick: Option<StatePick>,
@@ -197,13 +201,14 @@ mod tests {
 
     #[test]
     fn parses_the_documented_state() {
-        let json = br#"{"version":"9f11","server_time":1795192232,"tz_offset_s":3600,
+        let json = br#"{"version":"9f11","server_time":1795192232,"tz_offset_s":3600,"tz":"CET-1CEST,M3.5.0,M10.5.0/3",
             "beans":[{"id":"b1","name":"Gatomboya","origin":"Kenya, washed","target_g":36,"added_at":1795100000,"last_pulled_at":null,
                       "image":"/hub/beans/b1/image?v=gatomboya_cut_x1.png"},
                      {"id":"b2","name":"Kigeyo","origin":"","target_g":38,"added_at":1795100000,"last_pulled_at":null,"image":null}],
             "pick":{"bean_id":"b1","at":1795158000},"firmware":"0.2.0"}"#;
         let s = HubState::parse(json).unwrap();
         assert_eq!(s.tz_offset_s, 3600);
+        assert_eq!(s.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
         let b = s.beans();
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));

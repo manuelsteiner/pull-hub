@@ -11,6 +11,7 @@ pub mod queue;
 pub mod reed;
 pub mod regs;
 pub mod setup;
+pub mod tz;
 pub mod stopper;
 pub mod sun;
 pub mod update;

@@ -29,6 +29,7 @@ use esp_idf_svc::sys;
 use log::{info, warn};
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
 use pull_core::no_reed::NoReed;
+use pull_core::tz::TzRule;
 use pull_core::reed::{ReedConfig, ShotKind, ValveEvent};
 use pull_core::ui::{ThemeMode, UiCommand, UiEvent};
 
@@ -64,6 +65,8 @@ struct App {
     wake: Wake,
     /// The RTC was set from the network since boot.
     rtc_synced: bool,
+    /// The offset last given to the hub (to notice summer time switching).
+    tz_sent: Option<i64>,
     /// When the last ShotStopper write was handed to the BLE thread.
     ble_write_at: u64,
 }
@@ -144,6 +147,7 @@ fn main() {
         self_test,
         wake,
         rtc_synced: false,
+        tz_sent: None,
         ble_write_at: 0,
     };
     if app.self_test.is_none() {
@@ -188,6 +192,33 @@ impl App {
         }
     }
 
+    /// Local offset at `unix`: from the stored time zone rule (summer time
+    /// included), else the server's fixed offset.
+    fn tz_offset(&self, unix: i64) -> i64 {
+        let rule = self.settings.get_str(settings::TZ_RULE).and_then(|r| TzRule::parse(&r));
+        match rule {
+            Some(r) => r.offset_at(unix),
+            None => self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32)),
+        }
+    }
+
+    /// Tell the hub the wall clock with the offset that applies now.
+    fn send_wall_clock(&mut self, unix: i64) {
+        let tz = self.tz_offset(unix);
+        self.tz_sent = Some(tz);
+        self.input(Input::WallClock { unix, tz_offset_s: tz });
+    }
+
+    /// Once a minute: summer time starts or ends without the server.
+    fn check_tz(&mut self) {
+        let Some((ms, unix)) = self.wall else { return };
+        let now = unix + ((now_ms() - ms) / 1000) as i64;
+        if self.tz_sent.is_some_and(|t| t != self.tz_offset(now)) {
+            info!("time zone: offset now {} s", self.tz_offset(now));
+            self.send_wall_clock(now);
+        }
+    }
+
     /// The server or SNTP told the time: keep the system clock and the RTC on it.
     fn clock_from_network(&mut self, unix: i64, tz_offset_s: i64) {
         self.settings.set_u32(settings::TZ_OFFSET, tz_offset_s as i32 as u32);
@@ -207,8 +238,7 @@ impl App {
 
     fn boot(&mut self) {
         if let Some(unix) = self.clock_at_boot() {
-            let tz = self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32));
-            self.input(Input::WallClock { unix, tz_offset_s: tz });
+            self.send_wall_clock(unix);
         }
         if let Some(ms) = self.settings.get_u32(settings::LATCH_MS) {
             self.input(Input::LatchMs(ms));
@@ -330,6 +360,9 @@ impl App {
             NetEvent::Input(i) => {
                 if let Input::WallClock { unix, tz_offset_s } = i {
                     self.clock_from_network(unix, tz_offset_s);
+                    // The rule, if the server sent one, beats its fixed offset.
+                    self.send_wall_clock(unix);
+                    return;
                 }
                 let synced = matches!(i, Input::Synced(_));
                 self.input(i);
@@ -352,8 +385,17 @@ impl App {
                 let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
                 let tz = self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32));
                 self.clock_from_network(unix, tz);
-                self.input(Input::WallClock { unix, tz_offset_s: tz });
+                self.send_wall_clock(unix);
                 return;
+            }
+            NetEvent::TimeZone(rule) => {
+                if self.settings.get_str(settings::TZ_RULE).unwrap_or_default() != rule {
+                    if !rule.is_empty() && TzRule::parse(&rule).is_none() {
+                        warn!("time zone rule from the server not understood: {rule:?}");
+                    }
+                    info!("time zone rule: {rule:?}");
+                    self.settings.set_str(settings::TZ_RULE, &rule);
+                }
             }
             NetEvent::UpdateReady(v) => {
                 info!("OTA: {v} ready (installs at the next sleep)");
@@ -414,6 +456,7 @@ impl App {
     fn run(&mut self, valve_rx: Receiver<ValveEvent>, ui_events: Receiver<UiEvent>, console_rx: Receiver<String>, inputs: Receiver<Input>, net: Receiver<NetEvent>) {
         let mut next_tick = now_ms();
         let mut next_pmu = now_ms() + PMU_POLL_MS;
+        let mut next_tz = now_ms() + 60_000;
         loop {
             self.check_self_test();
             while let Ok(e) = valve_rx.try_recv() {
@@ -452,6 +495,10 @@ impl App {
             if t >= next_pmu {
                 next_pmu = t + PMU_POLL_MS;
                 self.poll_pmu();
+            }
+            if t >= next_tz {
+                next_tz = t + 60_000;
+                self.check_tz();
             }
             thread::sleep(Duration::from_millis(10));
         }

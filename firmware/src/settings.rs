@@ -63,5 +63,8 @@ pub const LOCATION: &str = "location";
 pub const NO_REED: &str = "no_reed";
 /// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
 pub const STAY_AWAKE: &str = "stay_awake";
+/// The hub's time zone as a POSIX TZ rule from the server (summer time
+/// included); preferred to TZ_OFFSET.
+pub const TZ_RULE: &str = "tz_rule";
 /// Local time offset from the server (seconds, stored as the bits of an i32).
 pub const TZ_OFFSET: &str = "tz_offset";

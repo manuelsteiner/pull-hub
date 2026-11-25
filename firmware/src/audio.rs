@@ -102,6 +102,8 @@ pub fn for_event(e: &UiEvent) -> Option<Sound> {
 
 pub struct Audio {
     tx: Option<Sender<Sound>>,
+    /// How the start-up went (console `audio`).
+    pub status: String,
 }
 
 impl Audio {
@@ -112,7 +114,7 @@ impl Audio {
         let rc = unsafe { sys::board::pull_audio_init(bus.cast(), i32::from(volume)) };
         if rc != sys::ESP_OK {
             warn!("audio init failed: {rc}; no sound");
-            return Audio { tx: None };
+            return Audio { tx: None, status: format!("init failed: {rc}") };
         }
         let (tx, rx) = channel::<Sound>();
         let spawned = std::thread::Builder::new().name("audio".into()).stack_size(4096).spawn(move || {
@@ -129,10 +131,10 @@ impl Audio {
         });
         if let Err(e) = spawned {
             warn!("audio thread: {e}");
-            return Audio { tx: None };
+            return Audio { tx: None, status: format!("thread: {e}") };
         }
         info!("audio: taptic+drop, volume {volume}");
-        Audio { tx: Some(tx) }
+        Audio { tx: Some(tx), status: format!("ready, volume {volume}") }
     }
 
     pub fn play(&self, s: Sound) {

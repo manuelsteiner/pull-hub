@@ -226,6 +226,9 @@ struct Menu {
     mute_icons: [Icon; 2],
     mute_rect: Rect,
     muted: bool,
+    /// Halfway between the brightness and the volume row: the rows' touch
+    /// areas overlap (they are larger than drawn), this line divides them.
+    rows_split: i32,
     battery_icon: Icon,
     battery: Text,
     /// "Install update 0.3.2": download icon and text in one pill.
@@ -439,6 +442,7 @@ impl SystemCenter {
             mute_icons,
             mute_rect,
             muted: false,
+            rows_split: (slider_top + volume_top + slider_h) / 2,
             battery_icon,
             battery,
             install,
@@ -628,9 +632,10 @@ impl SystemCenter {
         if !self.open || self.page != Page::Menu {
             return None;
         }
-        if self.menu.slider.rect.contains(x, y) {
+        let upper = y < self.menu.rows_split;
+        if upper && self.menu.slider.rect.contains(x, y) {
             Some(SliderKind::Brightness)
-        } else if self.menu.volume.rect.contains(x, y) {
+        } else if !upper && self.menu.volume.rect.contains(x, y) {
             Some(SliderKind::Volume)
         } else {
             None
@@ -730,23 +735,24 @@ impl SystemCenter {
     /// A tap at (x, y) while open. Returns the event for the logic, if any.
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
         self.last_touch = now;
+        let upper = y < self.menu.rows_split;
         match self.page {
-            Page::Menu if self.menu.appearance_rect.contains(x, y) => {
+            Page::Menu if upper && self.menu.appearance_rect.contains(x, y) => {
                 let m = self.menu.theme_mode.next();
                 self.set_theme_mode(m);
                 Some(UiEvent::ThemeModeSet(m))
             }
-            Page::Menu if self.menu.mute_rect.contains(x, y) => {
+            Page::Menu if !upper && self.menu.mute_rect.contains(x, y) => {
                 let muted = !self.menu.muted;
                 let level = self.menu.volume.percent;
                 self.set_volume(level, muted);
                 Some(UiEvent::MuteSet(muted))
             }
-            Page::Menu if self.menu.slider.rect.contains(x, y) => {
+            Page::Menu if upper && self.menu.slider.rect.contains(x, y) => {
                 self.slide(now, SliderKind::Brightness, x);
                 Some(UiEvent::BrightnessSet(self.menu.slider.percent))
             }
-            Page::Menu if self.menu.volume.rect.contains(x, y) => {
+            Page::Menu if !upper && self.menu.volume.rect.contains(x, y) => {
                 self.slide(now, SliderKind::Volume, x);
                 Some(UiEvent::VolumeSet(self.menu.volume.percent))
             }

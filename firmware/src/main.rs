@@ -538,6 +538,7 @@ impl App {
             UiEvent::MuteSet(m) => (app_volume(&self.settings), m),
             _ => return,
         };
+        info!("sound: volume {level}{}", if muted { ", muted" } else { "" });
         self.settings.set_u32(settings::VOLUME, u32::from(level));
         self.settings.set_u32(settings::MUTED, u32::from(muted));
         if matches!(e, UiEvent::VolumeSet(_)) {
@@ -635,6 +636,7 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["audio"] => println!("audio: {}", self.audio.status),
             ["sound", name] => match audio::Sound::from_name(name) {
                 Some(s) => self.audio.play(s),
                 None => println!("sounds: {}", audio::Sound::ALL.map(audio::Sound::name).join(" ")),

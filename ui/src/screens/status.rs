@@ -1,5 +1,7 @@
 //! Status row (spec "Problems"): amber icons for a missing Stopper, scale or
 //! server, each announced with its word, plus the "N shots synced" toast.
+//! When the words do not all fit on the screen, the icons stand alone and one
+//! shared word follows them ("Connection issues").
 
 use pull_core::ui::Problems;
 
@@ -14,6 +16,10 @@ const WORD_MS: u32 = 3000;
 const FADE_MS: u32 = 500;
 /// Blink: opacity 1 -> .35 -> 1, 1.5 s, twice.
 const BLINK_MS: u32 = 1500;
+/// The shared word when the single words would not fit.
+const SUMMARY: &str = "Connection issues";
+/// Keep the row this far from the screen edges (spec: 20 px real).
+const EDGE: i32 = 20;
 
 struct Chip {
     kind: IconKind,
@@ -73,13 +79,27 @@ impl Chip {
         }
     }
 
-    /// Width at `now` (0 when gone).
-    fn width(&self, now: u32) -> f32 {
+    /// Width at `now` (0 when gone). `quiet`: the icon only (the shared word speaks).
+    fn width(&self, now: u32, quiet: bool) -> f32 {
         if !self.present && self.opa.at(now) <= 0.0 {
             return 0.0;
         }
-        let f = self.fold(now);
+        let f = if quiet { 0.0 } else { self.fold(now) };
         self.icon.w as f32 + f * (pxf(6.0) + self.word.width() as f32)
+    }
+
+    /// Width with the word fully open (for deciding whether the words fit).
+    fn full_width(&self) -> i32 {
+        self.icon.w + px(6.0) + self.word.width()
+    }
+
+    /// The word's opacity at `now`: in while announced, out after 3 s.
+    fn word_opa_at(&self, now: u32) -> f32 {
+        if now >= self.announced + WORD_MS {
+            Tween::new(self.announced + WORD_MS, 300, 1.0, 0.0, Ease::Ease).at(now)
+        } else {
+            self.word_opa.at(now)
+        }
     }
 
     fn fold(&self, now: u32) -> f32 {
@@ -91,8 +111,8 @@ impl Chip {
         }
     }
 
-    fn update(&mut self, now: u32, x: f32) {
-        let w = self.width(now);
+    fn update(&mut self, now: u32, x: f32, quiet: bool) {
+        let w = self.width(now, quiet);
         if w <= 0.0 {
             self.node.set_hidden(true);
             return;
@@ -114,15 +134,11 @@ impl Chip {
             1.0
         };
         self.icon.node().set_opa(blink);
-        let f = self.fold(now);
+        let f = if quiet { 0.0 } else { self.fold(now) };
         let word_x = self.icon.w + px(6.0);
         self.word_box.set_pos(word_x, 0);
         self.word_box.set_size((f * self.word.width() as f32).round() as i32, h);
-        let word_opa = if now >= self.announced + WORD_MS {
-            Tween::new(self.announced + WORD_MS, 300, 1.0, 0.0, Ease::Ease).at(now)
-        } else {
-            self.word_opa.at(now)
-        };
+        let word_opa = if quiet { 0.0 } else { self.word_opa_at(now) };
         self.word.node().set_opa(word_opa);
     }
 }
@@ -139,6 +155,9 @@ const TOAST_MS: u32 = 2600;
 pub struct StatusRow {
     row: Node,
     chips: Vec<Chip>,
+    /// The shared word after the icons, clipped while it unfolds.
+    summary_box: Node,
+    summary: Text,
     toast: Toast,
 }
 
@@ -151,12 +170,18 @@ impl StatusRow {
             Chip::new(&mut row, fonts, IconKind::ProblemScale, "Scale not found"),
             Chip::new(&mut row, fonts, IconKind::ProblemServer, "Server offline"),
         ];
+        let h = px(16.0);
+        let mut summary_box = Node::container(&mut row, 0, 0, 0, h);
+        let mut summary = Text::new(&mut summary_box, fonts.small, color::AMBER);
+        summary.set_text(SUMMARY);
+        let lh = summary.font.line_height;
+        summary.node().set_pos(0, (h - lh) / 2);
         let mut pill = Node::container(parent, 0, px(16.0), 1, 1);
         pill.set_radius(px(20.0));
         pill.set_border(1, color::TOAST_LINE);
         let text = Text::new(&mut pill, fonts.small, color::GREEN);
         pill.set_opa(0.0);
-        StatusRow { row, chips, toast: Toast { pill, text, shown_at: None } }
+        StatusRow { row, chips, summary_box, summary, toast: Toast { pill, text, shown_at: None } }
     }
 
     pub fn set(&mut self, now: u32, p: Problems) {
@@ -189,18 +214,40 @@ impl StatusRow {
         self.toast.shown_at = Some(now);
     }
 
+    /// The single words do not all fit (all of them open at once, as on a wake).
+    fn crowded(&self) -> bool {
+        let present: Vec<&Chip> = self.chips.iter().filter(|c| c.present).collect();
+        let words: i32 = present.iter().map(|c| c.full_width()).sum();
+        let gaps = px(12.0) * present.len().saturating_sub(1) as i32;
+        words + gaps > W - 2 * EDGE
+    }
+
     pub fn update(&mut self, now: u32) {
-        let total_w: f32 = self.chips.iter().map(|c| c.width(now)).sum::<f32>();
-        let n = self.chips.iter().filter(|c| c.width(now) > 0.0).count();
+        let quiet = self.crowded();
         let gap = pxf(12.0);
+        // The shared word opens and folds with the latest announcement.
+        let lead = self.chips.iter().filter(|c| c.present).max_by_key(|c| c.announced);
+        let (sf, so) = match (quiet, lead) {
+            (true, Some(c)) => (c.fold(now), c.word_opa_at(now)),
+            _ => (0.0, 0.0),
+        };
+        let summary_w = if sf > 0.0 { sf * (pxf(6.0) + self.summary.width() as f32) } else { 0.0 };
+        let widths: Vec<f32> = self.chips.iter().map(|c| c.width(now, quiet)).collect();
+        let n = widths.iter().filter(|w| **w > 0.0).count();
+        let total_w: f32 = widths.iter().sum::<f32>() + summary_w;
         let mut x = (W as f32 - total_w - gap * n.saturating_sub(1) as f32) / 2.0;
-        for c in &mut self.chips {
-            let w = c.width(now);
-            c.update(now, x);
+        for (c, w) in self.chips.iter_mut().zip(widths) {
+            c.update(now, x, quiet);
             if w > 0.0 {
                 x += w + gap;
             }
         }
+        // After the last icon (x has one gap too many).
+        let h = px(16.0);
+        self.summary_box.set_hidden(summary_w <= 0.0);
+        self.summary_box.set_pos((x - gap + pxf(6.0)).round() as i32, 0);
+        self.summary_box.set_size((sf * self.summary.width() as f32).round() as i32, h);
+        self.summary.node().set_opa(so);
         // Toast: the row fades out (.4s), the pill drops in (.4s opacity, .5s move), and back after 2.6 s.
         let (row_opa, pill_opa, pill_dy) = match self.toast.shown_at {
             Some(t) if now < t + TOAST_MS + 500 => {

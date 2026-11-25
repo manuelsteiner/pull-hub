@@ -130,6 +130,9 @@ pub struct Shared {
     pub queue: SharedQueue,
     /// A shot is running: no OTA download, no hotspot changes.
     pub busy: AtomicBool,
+    /// When the screen was last touched (ms since boot, wrapping): an update
+    /// download pauses meanwhile, because flash writes stall the UI.
+    pub touched_at: std::sync::atomic::AtomicU32,
 }
 
 pub fn start(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPartition, shared: Arc<Shared>, events: Sender<NetEvent>) -> Sender<NetCmd> {
@@ -535,7 +538,7 @@ impl Net {
                 None => return Err("no Content-Length".into()),
                 _ => {}
             }
-            ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), m.size, &m.sha256, &self.shared.busy)
+            ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), m.size, &m.sha256, &self.shared.busy, &self.shared.touched_at)
         });
         r.map_err(|e| match e {
             Fetch::Status(s) => format!("{url}: HTTP {s}"),

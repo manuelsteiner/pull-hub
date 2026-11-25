@@ -122,7 +122,7 @@ fn main() {
     let (input_tx, input_rx) = channel();
     let ble = ble::start(input_tx);
     log_ram("BLE");
-    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false) });
+    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), touched_at: Default::default() });
     let (net_tx, net_rx) = channel();
     let net = net::start(peripherals.modem, sysloop, nvs, shared.clone(), net_tx);
     log_ram("net");
@@ -494,6 +494,10 @@ impl App {
                             self.audio.play(s);
                         }
                         self.sound_setting(&e);
+                        // A touch: a running update download pauses (net).
+                        if matches!(e, UiEvent::Touched) {
+                            self.shared.touched_at.store(now_ms() as u32, Ordering::Relaxed);
+                        }
                         self.input(Input::Ui(e));
                     }
                     Err(TryRecvError::Empty) => break,

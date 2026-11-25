@@ -28,7 +28,8 @@ use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use log::{info, warn};
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
-use pull_core::reed::{ShotKind, ValveEvent};
+use pull_core::no_reed::NoReed;
+use pull_core::reed::{ReedConfig, ShotKind, ValveEvent};
 use pull_core::ui::{ThemeMode, UiCommand, UiEvent};
 
 use board::Board;
@@ -44,6 +45,9 @@ const MOTION_WIRE: bool = false;
 
 struct App {
     hub: Hub,
+    /// TEMPORARY: no reed switch fitted (setting `no_reed`): the ShotStopper's
+    /// status stands in for the valve. See core `no_reed`.
+    no_reed: Option<NoReed>,
     board: Board,
     settings: Settings,
     ui: Sender<UiCommand>,
@@ -120,8 +124,13 @@ fn main() {
     let hub = Hub::new(HubConfig::default(), seed);
     let status = SystemStatus { firmware: ota::version().into(), ..Default::default() };
     let self_test = pending.then(|| (now_ms() + ota::SELF_TEST_MS, settings.get_str(ota::AFTER_INSTALL).unwrap_or_else(|| "wake".into())));
+    let no_reed = (settings.get_u32(settings::NO_REED) == Some(1)).then(|| {
+        warn!("no reed switch: the ShotStopper's status stands in for the valve (console: reed on)");
+        NoReed::new(ReedConfig::default().flush_below_ms)
+    });
     let mut app = App {
         hub,
+        no_reed,
         board,
         settings,
         ui,
@@ -419,7 +428,7 @@ impl App {
                 }
             }
             while let Ok(i) = inputs.try_recv() {
-                self.input(i);
+                self.ble_input(i);
             }
             while let Ok(e) = net.try_recv() {
                 self.net_event(e);
@@ -437,6 +446,31 @@ impl App {
                 self.poll_pmu();
             }
             thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// BLE inputs, through the no-reed stand-in when it is on: a valve opening
+    /// goes in before the "brewing" that caused it, a closing after the status
+    /// (so the shot counts as stopped by the ShotStopper).
+    fn ble_input(&mut self, i: Input) {
+        let now = now_ms();
+        let ev = match (&mut self.no_reed, &i) {
+            (Some(n), Input::Stopper(s)) => n.status(now, *s),
+            (Some(n), Input::StopperLink { connected: false, .. }) => n.lost(now),
+            _ => None,
+        };
+        match ev {
+            Some(e @ ValveEvent::Opened { .. }) => {
+                info!("valve (no reed): {e:?}");
+                self.input(Input::Valve(e));
+                self.input(i);
+            }
+            Some(e) => {
+                self.input(i);
+                info!("valve (no reed): {e:?}");
+                self.input(Input::Valve(e));
+            }
+            None => self.input(i),
         }
     }
 
@@ -500,6 +534,12 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["reed", v @ ("on" | "off")] => {
+                let fitted = *v == "on";
+                self.settings.set_u32(settings::NO_REED, u32::from(!fitted));
+                self.no_reed = (!fitted).then(|| NoReed::new(ReedConfig::default().flush_below_ms));
+                println!("reed switch {} (stored)", if fitted { "fitted" } else { "not fitted: the ShotStopper's status stands in" });
+            }
             ["awake", v @ ("on" | "off")] => {
                 let on = *v == "on";
                 self.settings.set_u32(settings::STAY_AWAKE, u32::from(on));

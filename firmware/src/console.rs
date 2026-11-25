@@ -26,6 +26,8 @@ commands:
   queue                offline queue
   ble                  ShotStopper link
   clock                system time, RTC, hub wall clock
+  reed <on|off>        TEMPORARY: off = no reed switch fitted, the ShotStopper's
+                       status stands in for the valve (stored)
   awake <on|off>       debug: the ready screen never sleeps on its own (stored)
   inval <n>            log the next n areas LVGL redraws (what changes when nothing should)
   drag <x> <y1> <y2> <steps>  a scripted finger drag, one sample per UI frame

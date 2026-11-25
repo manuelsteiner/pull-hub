@@ -6,6 +6,7 @@ pub mod bag;
 pub mod beans;
 pub mod board;
 pub mod hub;
+pub mod no_reed;
 pub mod queue;
 pub mod reed;
 pub mod regs;

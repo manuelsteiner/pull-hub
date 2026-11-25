@@ -58,6 +58,9 @@ pub const BRIGHTNESS: &str = "brightness";
 pub const THEME: &str = "theme";
 /// Location for Auto, "lat,lon" in degrees.
 pub const LOCATION: &str = "location";
+/// TEMPORARY: 1 = no reed switch fitted, the ShotStopper's status stands in
+/// for the valve (console `reed off`). Remove with the fallback (BOARD-TODO).
+pub const NO_REED: &str = "no_reed";
 /// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
 pub const STAY_AWAKE: &str = "stay_awake";
 /// Local time offset from the server (seconds, stored as the bits of an i32).

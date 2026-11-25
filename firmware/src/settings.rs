@@ -61,8 +61,10 @@ pub const LOCATION: &str = "location";
 /// TEMPORARY: 1 = no reed switch fitted, the ShotStopper's status stands in
 /// for the valve (console `reed off`). Remove with the fallback (BOARD-TODO).
 pub const NO_REED: &str = "no_reed";
-/// EXPERIMENT: sound volume 0..100 (console `vol`).
+/// EXPERIMENT: sound volume 0..100 (system center, console `vol`).
 pub const VOLUME: &str = "volume";
+/// EXPERIMENT: 1 = sound muted (the level is kept).
+pub const MUTED: &str = "muted";
 /// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
 pub const STAY_AWAKE: &str = "stay_awake";
 /// The hub's time zone as a POSIX TZ rule from the server (summer time

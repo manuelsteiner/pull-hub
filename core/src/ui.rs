@@ -215,6 +215,9 @@ pub enum UiCommand {
     SyncToast { count: u32 },
     /// Screen brightness in percent (`0` = dark, for the post-update self-test).
     Brightness(u8),
+    /// EXPERIMENT (sound): the stored volume and mute, for the system
+    /// center's volume row. Sent by the firmware, not the logic.
+    Volume { level: u8, muted: bool },
     /// Colour theme to show now (the logic resolves Auto).
     Theme(Theme),
     /// The appearance setting, for the system center's button.
@@ -263,6 +266,10 @@ pub enum UiEvent {
     SleepFinished,
     /// The brightness slider was let go at this percentage.
     BrightnessSet(u8),
+    /// EXPERIMENT (sound): the volume slider was released at this level.
+    VolumeSet(u8),
+    /// EXPERIMENT (sound): the mute button was tapped (true: now muted).
+    MuteSet(bool),
     /// The appearance button in the system center was tapped: the new setting.
     ThemeModeSet(ThemeMode),
     /// The target weight on the ready screen was tapped (manual next shot on/off).

@@ -138,7 +138,9 @@ fn main() {
         NoReed::new(ReedConfig::default().flush_below_ms)
     });
     let volume = app_volume(&settings);
-    let audio = audio::Audio::start(board.bus.raw(), volume);
+    let muted = settings.get_u32(settings::MUTED) == Some(1);
+    let audio = audio::Audio::start(board.bus.raw(), if muted { 0 } else { volume });
+    let _ = ui.send(UiCommand::Volume { level: volume, muted });
     let mut app = App {
         hub,
         no_reed,
@@ -491,6 +493,7 @@ impl App {
                         if let Some(s) = audio::for_event(&e) {
                             self.audio.play(s);
                         }
+                        self.sound_setting(&e);
                         self.input(Input::Ui(e));
                     }
                     Err(TryRecvError::Empty) => break,
@@ -524,6 +527,26 @@ impl App {
                 self.check_tz();
             }
             thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// EXPERIMENT: the system center's volume slider and mute button. The
+    /// slider's release plays the done sound as a preview (so does unmuting).
+    fn sound_setting(&mut self, e: &UiEvent) {
+        let (level, muted) = match *e {
+            UiEvent::VolumeSet(v) => (v, false),
+            UiEvent::MuteSet(m) => (app_volume(&self.settings), m),
+            _ => return,
+        };
+        self.settings.set_u32(settings::VOLUME, u32::from(level));
+        self.settings.set_u32(settings::MUTED, u32::from(muted));
+        if matches!(e, UiEvent::VolumeSet(_)) {
+            // Moving the slider unmutes, as on a phone.
+            let _ = self.ui.send(UiCommand::Volume { level, muted: false });
+        }
+        self.audio.set_volume(if muted { 0 } else { level });
+        if !muted {
+            self.audio.play(audio::Sound::Success);
         }
     }
 
@@ -618,9 +641,7 @@ impl App {
             },
             ["vol", n] => match n.parse::<u8>() {
                 Ok(v) if v <= 100 => {
-                    self.settings.set_u32(settings::VOLUME, u32::from(v));
-                    self.audio.set_volume(v);
-                    self.audio.play(audio::Sound::Success);
+                    self.sound_setting(&UiEvent::VolumeSet(v));
                     println!("volume {v} (stored)");
                 }
                 _ => println!("vol <0-100>"),

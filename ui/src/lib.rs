@@ -33,7 +33,7 @@ use screens::{
     logo::Renderer,
     ready::ReadyScreen,
     shot::ShotScreen,
-    system::{Page, SystemCenter, PULL_ZONE_PX},
+    system::{Page, SliderKind, SystemCenter, PULL_ZONE_PX},
     wake::WakeScreen,
 };
 
@@ -64,9 +64,9 @@ enum TouchMode {
     Sheet { was_open: bool },
     /// Dragging the bean carousel (ready) or the bean name (done).
     Carousel,
-    /// On the brightness slider, pressed at display x. A first move that is
-    /// mostly vertical hands the touch to the sheet (push up to close).
-    Slider { x0: i32, engaged: bool },
+    /// On a slider (brightness or volume), pressed at display x. A first move
+    /// that is mostly vertical hands the touch to the sheet (push up to close).
+    Slider { which: SliderKind, x0: i32, engaged: bool },
     /// Holding a hold pill.
     Hold(HoldTarget),
 }
@@ -281,6 +281,7 @@ impl Ui {
             }
             UiCommand::Theme(t) => self.set_theme(now, t),
             UiCommand::ThemeMode(m) => self.system.set_theme_mode(m),
+            UiCommand::Volume { level, muted } => self.system.set_volume(level, muted),
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
             UiCommand::Notice(n) => self.ready.notice(now, n),
@@ -311,8 +312,8 @@ impl Ui {
         let h = theme::H as f32;
         match t {
             Touch::Down { x, y } => {
-                self.touch_mode = if self.system.slider_hit(x, y) {
-                    Some(TouchMode::Slider { x0: x, engaged: false })
+                self.touch_mode = if let Some(which) = self.system.slider_hit(x, y) {
+                    Some(TouchMode::Slider { which, x0: x, engaged: false })
                 } else if self.system.prep_pill_hit(x, y) {
                     Some(TouchMode::Hold(HoldTarget::Prep))
                 } else if self.system.is_open() {
@@ -350,11 +351,13 @@ impl Ui {
                     self.touch_mode = Some(TouchMode::Sheet { was_open: true });
                     self.system.drag(now, 1.0 + dy.min(0) as f32 / h);
                 }
-                Some(TouchMode::Slider { x0, .. }) => {
-                    self.touch_mode = Some(TouchMode::Slider { x0, engaged: true });
-                    if let Some(p) = self.system.slide(now, x0 + dx) {
-                        self.brightness = p;
-                        self.backlight = Some(pull_core::ui::panel_level(p));
+                Some(TouchMode::Slider { which, x0, .. }) => {
+                    self.touch_mode = Some(TouchMode::Slider { which, x0, engaged: true });
+                    if let Some(p) = self.system.slide(now, which, x0 + dx) {
+                        if which == SliderKind::Brightness {
+                            self.brightness = p;
+                            self.backlight = Some(pull_core::ui::panel_level(p));
+                        }
                     }
                 }
                 Some(TouchMode::Carousel) if self.current == Screen::Ready => self.ready.drag(dx),
@@ -381,7 +384,8 @@ impl Ui {
                             self.events.push(e);
                         }
                     }
-                    Some(TouchMode::Slider { .. }) => self.events.push(UiEvent::BrightnessSet(self.system.brightness())),
+                    Some(TouchMode::Slider { which: SliderKind::Brightness, .. }) => self.events.push(UiEvent::BrightnessSet(self.system.brightness())),
+                    Some(TouchMode::Slider { which: SliderKind::Volume, .. }) => self.events.push(UiEvent::VolumeSet(self.system.volume())),
                     Some(TouchMode::Carousel) => {
                         // A swipe that would change the bean, but the list ends here.
                         let far = dx.abs() as f32 / theme::SCALE > screens::common::SWIPE_MIN;

@@ -36,6 +36,11 @@ pub enum IconKind {
     ProblemStopper,
     ProblemScale,
     ProblemServer,
+    /// Volume slider: small speaker with one wave, muted.
+    SpeakerLow,
+    /// Mute button, 16 x 16: speaker with two waves (sound on) or crossed out (muted).
+    Speaker,
+    SpeakerMuted,
 }
 
 struct Shape {
@@ -53,6 +58,9 @@ const fn fill(d: &'static str, c: u32) -> Shape {
 
 /// Mini paddle wedge (prototype `MINI`), 24 x 24 viewBox, pivot (12, 5).
 const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
+
+/// Speaker body (box and cone), 24 x 24 viewBox.
+const SPEAKER: &str = "M3.5 9.5 H7 L12 5.2 V18.8 L7 14.5 H3.5 Z";
 
 fn sun() -> Vec<Shape> {
     use color::MUTED;
@@ -106,6 +114,18 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             fill("M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z", TEXT),
         ]),
         IconKind::SunLow => ((24.0, 24.0), (11.0, 11.0), sun()),
+        IconKind::SpeakerLow => ((24.0, 24.0), (11.0, 11.0), vec![
+            stroke(SPEAKER, MUTED, 2.0),
+            stroke("M16 9 A4.2 4.2 0 0 1 16 15", MUTED, 2.0),
+        ]),
+        IconKind::Speaker => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke(SPEAKER, TEXT, 1.7),
+            stroke("M15.5 9.2 A4 4 0 0 1 15.5 14.8 M18.3 6.6 A7.6 7.6 0 0 1 18.3 17.4", TEXT, 1.7),
+        ]),
+        IconKind::SpeakerMuted => ((24.0, 24.0), (16.0, 16.0), vec![
+            stroke(SPEAKER, TEXT, 1.7),
+            stroke("M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5", TEXT, 1.7),
+        ]),
         IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![
             stroke("M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z", AMBER, 2.2),
         ]),

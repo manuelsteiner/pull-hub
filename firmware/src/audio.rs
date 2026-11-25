@@ -79,7 +79,8 @@ pub fn for_command(c: &UiCommand, problems: &mut Problems) -> Option<Sound> {
             *problems = *p;
             if now > before {
                 Some(Sound::Problem)
-            } else if now == 0 && before > 0 {
+            } else if now < before {
+                // A connection came back (others may still be missing).
                 Some(Sound::Resolved)
             } else {
                 None
@@ -89,11 +90,12 @@ pub fn for_command(c: &UiCommand, problems: &mut Problems) -> Option<Sound> {
     }
 }
 
-/// The sound a touch on the screen stands for, if any.
+/// The sound a touch on the screen stands for, if any. Like a watch: buttons
+/// are silent; only list movement (a bean settling is `ShowBean`, the end of
+/// the list here) and events sound.
 pub fn for_event(e: &UiEvent) -> Option<Sound> {
     match e {
         UiEvent::ListEnd => Some(Sound::Bump),
-        UiEvent::TileTapped(_) | UiEvent::InstallUpdateTapped | UiEvent::StopHotspotTapped | UiEvent::ThemeModeSet(_) => Some(Sound::Tap),
         _ => None,
     }
 }

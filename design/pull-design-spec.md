@@ -315,6 +315,15 @@ dark then light; `system-center-sound-button-states.png`: B's three states):
 Default: quiet (a kitchen, often early). Stored and kept through sleep, like
 the appearance.
 
+**Experiment on the board (2026-11-25, `firmware/src/audio.rs`):** the
+`taptic+drop` set, option A built (volume row, mute button, one update pill).
+Decided while trying it, like a watch: buttons are silent (tiles, Back,
+appearance, install), and so is the system center. Sounds are for events
+(done, latch, a problem appearing anywhere, a connection coming back even if
+others are still missing, synced), for list movement (a bean settling, the
+double bump at the end of the list) and for toggles (manual on/off; the volume
+slider and unmuting preview the done sound).
+
 Update line, wanted either way: replace "Update 0.3.2 ready" plus the
 separate "Install now" pill with one pill, download icon + "Install update
 0.3.2". It says what a tap does and saves a line (about 30 px), which is what

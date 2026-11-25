@@ -10,6 +10,10 @@
 //! the final value with `BrightnessSet` when the finger lifts. Next to it a
 //! round button cycles the appearance: Dark (moon), Light (sun), Auto (half
 //! circle: light from sunrise to sunset).
+//!
+//! EXPERIMENT (sound, spec option A): a volume slider under it (small
+//! speaker), with a round mute button under the appearance button; mute keeps
+//! the level. The update is one pill, "Install update 0.3.2".
 
 use pull_core::ui::{CleanProgram, HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
 
@@ -24,6 +28,14 @@ use crate::lvx::{Node, Text, VCanvas};
 use crate::motion::{Ease, Tween};
 use crate::path::Pt;
 use crate::theme::{color, px, H, W};
+
+/// The two slider rows of the menu page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliderKind {
+    Brightness,
+    /// EXPERIMENT (sound).
+    Volume,
+}
 
 /// Pull distance that opens or closes the sheet (prototype: 70 px).
 pub const SNAP_PX: i32 = 107; // 70 * 1.53
@@ -140,7 +152,7 @@ fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
     t
 }
 
-/// Brightness slider (menu page).
+/// A slider row on the menu page: brightness (from `BRIGHTNESS_MIN`) or volume (from 0).
 struct Slider {
     _low: Icon,
     _track: Node,
@@ -153,11 +165,12 @@ struct Slider {
     /// Touch area (the whole row, generous vertically).
     rect: Rect,
     percent: u8,
+    min: u8,
 }
 
 impl Slider {
-    fn new(parent: &mut Node, x: i32, y: i32, w: i32) -> Slider {
-        let mut low = Icon::new(parent, IconKind::SunLow);
+    fn new(parent: &mut Node, x: i32, y: i32, w: i32, low: IconKind, min: u8, initial: u8) -> Slider {
+        let mut low = Icon::new(parent, low);
         let row_h = px(15.0);
         let cy = y + row_h / 2;
         low.place(x, cy - low.h / 2);
@@ -170,14 +183,14 @@ impl Slider {
         let knob = Node::rect(parent, x0, cy - k / 2, k, k, k, color::TEXT);
         let pad = px(12.0);
         let rect = Rect { x: x - pad, y: y - pad, w: w + 2 * pad, h: row_h + 2 * pad };
-        let mut s = Slider { _low: low, _track: track, fill, knob, x0, x1, cy, rect, percent: 0 };
-        s.set(BRIGHTNESS_DEFAULT);
+        let mut s = Slider { _low: low, _track: track, fill, knob, x0, x1, cy, rect, percent: 0, min };
+        s.set(initial);
         s
     }
 
     fn set(&mut self, percent: u8) {
-        self.percent = percent.clamp(BRIGHTNESS_MIN, 100);
-        let f = f32::from(self.percent - BRIGHTNESS_MIN) / f32::from(100 - BRIGHTNESS_MIN);
+        self.percent = percent.clamp(self.min, 100);
+        let f = f32::from(self.percent - self.min) / f32::from(100 - self.min);
         let x = self.x0 + ((self.x1 - self.x0) as f32 * f).round() as i32;
         let th = px(3.0);
         self.fill.set_size((x - self.x0).max(1), th);
@@ -188,8 +201,8 @@ impl Slider {
     /// Percentage for a finger at display x (whole steps of 5 %).
     fn percent_at(&self, x: i32) -> u8 {
         let f = ((x - self.x0) as f32 / (self.x1 - self.x0) as f32).clamp(0.0, 1.0);
-        let p = f32::from(BRIGHTNESS_MIN) + f * f32::from(100 - BRIGHTNESS_MIN);
-        ((p / 5.0).round() * 5.0).clamp(f32::from(BRIGHTNESS_MIN), 100.0) as u8
+        let p = f32::from(self.min) + f * f32::from(100 - self.min);
+        ((p / 5.0).round() * 5.0).clamp(f32::from(self.min), 100.0) as u8
     }
 }
 
@@ -207,11 +220,18 @@ struct Menu {
     appearance_icons: [Icon; 3],
     appearance_rect: Rect,
     theme_mode: ThemeMode,
+    volume: Slider,
+    _mute: Node,
+    /// Sound on (two waves) and muted (crossed out); only one shows.
+    mute_icons: [Icon; 2],
+    mute_rect: Rect,
+    muted: bool,
     battery_icon: Icon,
     battery: Text,
-    update_icon: Icon,
-    update: Text,
-    install: Pill,
+    /// "Install update 0.3.2": download icon and text in one pill.
+    install: Node,
+    install_icon: Icon,
+    install_text: Text,
     update_rect: Rect,
     lines_top: i32,
 }
@@ -348,11 +368,12 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 20, slider, 20, two system lines (6 apart),
-        // 10, the "Install now" pill (space kept when there is no update), centred.
+        // Column: "PULL", 16, tiles, 20, brightness, 14, volume, 20, the battery
+        // line, 10, the update pill (space kept when there is no update), centred.
         let slider_h = px(15.0);
         let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
-        let col = lh_small + px(16.0) + tiles + px(20.0) + slider_h + px(20.0) + 2 * lh_small + px(6.0) + px(10.0) + pill_h;
+        let row_gap = px(14.0);
+        let col = lh_small + px(16.0) + tiles + px(20.0) + 2 * slider_h + row_gap + px(20.0) + lh_small + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -366,11 +387,25 @@ impl SystemCenter {
         let row_w = 2 * tiles + gap;
         let (bd, bgap) = (px(30.0), px(14.0));
         let slider_top = tiles_top + tiles + px(20.0);
-        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap);
+        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap, IconKind::SunLow, BRIGHTNESS_MIN, BRIGHTNESS_DEFAULT);
         let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
         let mut button = Node::container(&mut page, bx, by, bd, bd);
         button.set_radius(bd);
         button.set_border(1, color::HAIRLINE);
+        // Volume row: the same slider (from 0) and a round mute button under the appearance one.
+        let volume_top = slider_top + slider_h + row_gap;
+        let volume = Slider::new(&mut page, x0, volume_top, row_w - bd - bgap, IconKind::SpeakerLow, 0, 50);
+        let my = volume_top + slider_h / 2 - bd / 2;
+        let mut mute = Node::container(&mut page, bx, my, bd, bd);
+        mute.set_radius(bd);
+        mute.set_border(1, color::HAIRLINE);
+        let mute_icons = [IconKind::Speaker, IconKind::SpeakerMuted].map(|k| {
+            let mut i = Icon::new(&mut mute, k);
+            let (w, h) = (i.w, i.h);
+            i.place((bd - w) / 2, (bd - h) / 2);
+            i
+        });
+        let mute_rect = Rect { x: bx, y: my, w: bd, h: bd }.hit();
         let appearance_icons = [IconKind::ThemeDark, IconKind::ThemeLight, IconKind::ThemeAuto].map(|k| {
             let mut i = Icon::new(&mut button, k);
             let (w, h) = (i.w, i.h);
@@ -378,12 +413,14 @@ impl SystemCenter {
             i
         });
         let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
-        let lines_top = tiles_top + tiles + px(20.0) + slider_h + px(20.0);
+        let lines_top = volume_top + slider_h + px(20.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
-        let update_icon = Icon::new(&mut page, IconKind::Download);
-        let update = Text::new(&mut page, fonts.small, color::MUTED);
-        let install = Pill::new(&mut page, fonts, "Install now");
+        let mut install = Node::container(&mut page, 0, 0, 1, 1);
+        install.set_radius(px(20.0));
+        install.set_border(1, color::HAIRLINE);
+        let install_icon = Icon::new(&mut install, IconKind::Download);
+        let install_text = Text::new(&mut install, fonts.body, color::MUTED);
         let grab = Node::rect(&mut sheet, (W - px(26.0)) / 2, H - px(14.0) - px(3.0), px(26.0), px(3.0), px(2.0), color::HAIRLINE);
         let menu = Menu {
             page,
@@ -397,11 +434,16 @@ impl SystemCenter {
             appearance_icons,
             appearance_rect,
             theme_mode: ThemeMode::Dark,
+            volume,
+            _mute: mute,
+            mute_icons,
+            mute_rect,
+            muted: false,
             battery_icon,
             battery,
-            update_icon,
-            update,
             install,
+            install_icon,
+            install_text,
             update_rect: Rect { x: 0, y: 0, w: 0, h: 0 },
             lines_top,
         };
@@ -581,21 +623,47 @@ impl SystemCenter {
         }
     }
 
-    /// Whether a touch at (x, y) grabs the brightness slider.
-    pub fn slider_hit(&self, x: i32, y: i32) -> bool {
-        self.open && self.page == Page::Menu && self.menu.slider.rect.contains(x, y)
+    /// The slider a touch at (x, y) grabs, if any.
+    pub fn slider_hit(&self, x: i32, y: i32) -> Option<SliderKind> {
+        if !self.open || self.page != Page::Menu {
+            return None;
+        }
+        if self.menu.slider.rect.contains(x, y) {
+            Some(SliderKind::Brightness)
+        } else if self.menu.volume.rect.contains(x, y) {
+            Some(SliderKind::Volume)
+        } else {
+            None
+        }
     }
 
-    /// The finger is on the slider at display x. Returns the new percentage
-    /// when it changed (the caller applies it to the panel).
-    pub fn slide(&mut self, now: u32, x: i32) -> Option<u8> {
+    /// The finger is on a slider at display x. Returns the new percentage
+    /// when it changed (the caller applies brightness to the panel).
+    pub fn slide(&mut self, now: u32, which: SliderKind, x: i32) -> Option<u8> {
         self.last_touch = now;
-        let p = self.menu.slider.percent_at(x);
-        (p != self.menu.slider.percent).then(|| {
-            self.menu.slider.set(p);
+        let s = match which {
+            SliderKind::Brightness => &mut self.menu.slider,
+            SliderKind::Volume => &mut self.menu.volume,
+        };
+        let p = s.percent_at(x);
+        (p != s.percent).then(|| {
+            s.set(p);
             p
         })
     }
+
+    pub fn volume(&self) -> u8 {
+        self.menu.volume.percent
+    }
+
+    /// EXPERIMENT: the stored volume and mute.
+    pub fn set_volume(&mut self, level: u8, muted: bool) {
+        self.menu.volume.set(level);
+        self.menu.muted = muted;
+        self.menu.mute_icons[0].node().set_hidden(muted);
+        self.menu.mute_icons[1].node().set_hidden(!muted);
+    }
+
 
     pub fn brightness(&self) -> u8 {
         self.menu.slider.percent
@@ -668,9 +736,19 @@ impl SystemCenter {
                 self.set_theme_mode(m);
                 Some(UiEvent::ThemeModeSet(m))
             }
+            Page::Menu if self.menu.mute_rect.contains(x, y) => {
+                let muted = !self.menu.muted;
+                let level = self.menu.volume.percent;
+                self.set_volume(level, muted);
+                Some(UiEvent::MuteSet(muted))
+            }
             Page::Menu if self.menu.slider.rect.contains(x, y) => {
-                self.slide(now, x);
+                self.slide(now, SliderKind::Brightness, x);
                 Some(UiEvent::BrightnessSet(self.menu.slider.percent))
+            }
+            Page::Menu if self.menu.volume.rect.contains(x, y) => {
+                self.slide(now, SliderKind::Volume, x);
+                Some(UiEvent::VolumeSet(self.menu.volume.percent))
             }
             Page::Menu if self.menu.clean_shown == Some(true) && self.menu.clean.rect.contains(x, y) => {
                 self.show_page(now, Page::Clean, false);
@@ -734,23 +812,23 @@ impl SystemCenter {
         let bh = m.battery_icon.h;
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);
-        // Update line: download icon + "Update 0.3.2 ready", the "Install now"
-        // pill under it; in the battery line's place when there is none.
-        let y = if has_battery { m.lines_top + lh + px(6.0) } else { m.lines_top };
+        // The update: one pill, download icon + "Install update 0.3.2", under
+        // the battery line (in its place when there is no battery).
+        let y = if has_battery { m.lines_top + lh + px(10.0) } else { m.lines_top };
         let shown = info.update_ready.is_some();
-        m.update_icon.node().set_hidden(!shown);
-        m.update.node().set_hidden(!shown);
-        m.install.node.set_hidden(!shown);
+        m.install.set_hidden(!shown);
         match &info.update_ready {
             Some(v) => {
-                m.update.set_text(&format!("Update {v} ready"));
-                let (iw, ih, gap) = (m.update_icon.w, m.update_icon.h, px(6.0));
-                let x = (W - iw - gap - m.update.width()) / 2;
-                m.update_icon.place(x, y + (lh - ih) / 2);
-                m.update.node().set_pos(x + iw + gap, y);
-                let (pw, ph) = m.install.size();
-                let (px0, py0) = ((W - pw) / 2, y + lh + px(10.0));
-                m.install.node.set_pos(px0, py0);
+                m.install_text.set_text(&format!("Install update {v}"));
+                let (padx, pady, gap) = (px(10.0), px(4.0), px(6.0));
+                let blh = m.install_text.font.line_height;
+                let (iw, ih) = (m.install_icon.w, m.install_icon.h);
+                let (pw, ph) = (padx + iw + gap + m.install_text.width() + padx + 2, blh + 2 * pady + 2);
+                m.install_icon.place(padx, (ph - ih) / 2);
+                m.install_text.node().set_pos(padx + iw + gap, pady);
+                let (px0, py0) = ((W - pw) / 2, y);
+                m.install.set_pos(px0, py0);
+                m.install.set_size(pw, ph);
                 m.update_rect = Rect { x: px0, y: py0, w: pw, h: ph }.hit();
             }
             None => m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 },

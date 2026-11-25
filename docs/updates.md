@@ -53,11 +53,15 @@ is a setting, not a constant: any host or mirror serving signed files works.
 ## On the hub
 
 1. Every 6 h while idle (no shot), and right after the setup page saved, `net` fetches the
-   manifest, verifies it and compares builds.
-2. A wanted build is downloaded into the other OTA slot (a shot aborts it), and its size and
-   SHA-256 are checked. Nothing restarts yet: the system center shows "Update x.y.z ready" and
-   "Install now".
-3. It installs when the hub goes to sleep, or on "Install now": boot slot switched, restart.
+   manifest, verifies it and compares builds. Only the manifest: nothing is written to flash
+   while the hub is in use (flash writes stall both cores, and the UI with them). The system
+   center shows "Install update x.y.z".
+2. When the hub goes to sleep (idle, BOOT) or on "Install update", the sleep animation starts
+   with "Installing x.y.z" and holds on its full drop while the image downloads into the other
+   OTA slot and its size and SHA-256 are checked. A touch, BOOT or a shot cancels it and
+   brings the ready screen back; a failed download goes to sleep without installing. The next
+   sleep tries again.
+3. The animation plays on, the boot slot is switched, restart.
 4. The new build boots in PENDING_VERIFY and runs the self-test (display, Wi-Fi and BLE within
    90 s), then marks itself valid. Otherwise it marks itself invalid and the bootloader goes back
    to the previous build.

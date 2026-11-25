@@ -57,6 +57,9 @@ pub struct HubConfig {
     /// After a boot, a link that has not reported yet is not shown as a
     /// problem for this long (Wi-Fi, the first request, a full BLE scan).
     pub link_grace_ms: Ms,
+    /// An update download behind the sleep animation that has not ended by
+    /// then is given up.
+    pub download_max_ms: Ms,
 }
 
 impl Default for HubConfig {
@@ -71,6 +74,7 @@ impl Default for HubConfig {
             remote_answer_ms: 3_000,
             remote_valve_ms: 4_000,
             link_grace_ms: 15_000,
+            download_max_ms: 300_000,
         }
     }
 }
@@ -182,6 +186,9 @@ pub enum Input {
     StayAwake(bool),
     /// The BOOT button was pressed (awake): sleep now, from the ready screen.
     SleepButton,
+    /// The update download asked for with `Action::DownloadUpdate` ended
+    /// (true: written and verified).
+    UpdateDownloaded(bool),
     /// Firmware facts for the Info page (send when they change).
     Status(SystemStatus),
     Hotspot(HotspotEvent),
@@ -231,8 +238,14 @@ pub enum Action {
     Remote(RemoteCmd),
     StartHotspot,
     StopHotspot,
-    /// Install the downloaded update (after the sleep animation).
-    InstallUpdate,
+    /// Download the available update now (the sleep animation waits on its
+    /// full drop); answered with `Input::UpdateDownloaded`.
+    DownloadUpdate,
+    /// Stop a running download (the hub is in use again).
+    CancelDownload,
+    /// Restart into the downloaded update; `wake`: come up afterwards
+    /// ("Install now"), else go back to sleep.
+    InstallUpdate { wake: bool },
     DeepSleep,
     PowerOff,
 }
@@ -289,6 +302,9 @@ enum State {
     Clean(CleanRun),
     /// The backflush done screen (back to ready when its countdown runs out).
     CleanDone { program: CleanProgram, stopped: bool },
+    /// Going to sleep with an update: the sleep animation holds on its full
+    /// drop while the update downloads; `wake`: "Install now" (come up after).
+    Downloading { wake: bool, since: Ms },
     /// Sleep animation running; then deep sleep, power off or update.
     Sleeping { after: AfterSleep },
     /// Deep sleep requested; nothing happens until the next boot.
@@ -300,7 +316,7 @@ enum State {
 enum AfterSleep {
     DeepSleep,
     PowerOff,
-    InstallUpdate,
+    InstallUpdate { wake: bool },
 }
 
 pub struct Hub {
@@ -410,6 +426,7 @@ impl Hub {
             State::Done { .. } => "done",
             State::Clean(_) => "clean",
             State::CleanDone { .. } => "clean done",
+            State::Downloading { .. } => "downloading",
             State::Sleeping { .. } => "sleeping",
             State::Asleep => "asleep",
             State::Off => "off",
@@ -491,13 +508,20 @@ impl Hub {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
             }
-            Input::SleepButton => {
-                if self.state == State::Ready {
+            Input::SleepButton => match self.state {
+                State::Ready => {
                     self.system_center_open = false;
                     self.stop_hotspot(&mut out);
-                    self.go_to_sleep(&mut out);
+                    self.go_to_sleep(now, &mut out);
                 }
-            }
+                // BOOT while the update downloads: the hub is wanted, stop it.
+                State::Downloading { .. } => {
+                    out.push(Action::CancelDownload);
+                    self.enter_ready(now, &mut out);
+                }
+                _ => {}
+            },
+            Input::UpdateDownloaded(ok) => self.handle_download_end(now, ok, &mut out),
             Input::StayAwake(on) => {
                 self.stay_awake = on;
                 self.last_activity = now;
@@ -895,6 +919,9 @@ impl Hub {
     }
 
     fn valve_opened(&mut self, now: Ms, at: Ms, out: &mut Vec<Action>) {
+        if matches!(self.state, State::Downloading { .. }) {
+            out.push(Action::CancelDownload); // the machine wins
+        }
         match &mut self.state {
             State::Shot(Shot { remote: Some(rs), .. }) => {
                 let first = !rs.valve_seen && !rs.accepted;
@@ -995,6 +1022,13 @@ impl Hub {
     fn tick(&mut self, now: Ms, out: &mut Vec<Action>) {
         // The grace period may just have ended: unknown links become problems.
         self.update_shown(now, out);
+        // A download that never answers: give up, sleep anyway.
+        if let State::Downloading { since, .. } = self.state {
+            if now.saturating_sub(since) >= self.cfg.download_max_ms {
+                out.push(Action::CancelDownload);
+                self.handle_download_end(now, false, out);
+            }
+        }
         match &mut self.state {
             State::Shot(shot) => {
                 let tenths = (now.saturating_sub(shot.start) / 100) as u32;
@@ -1029,7 +1063,7 @@ impl Hub {
                 }
                 let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() {
-                    self.go_to_sleep(out);
+                    self.go_to_sleep(now, out);
                 }
             }
             _ => {}
@@ -1061,7 +1095,7 @@ impl Hub {
                     AfterSleep::DeepSleep => (Action::DeepSleep, State::Asleep),
                     AfterSleep::PowerOff => (Action::PowerOff, State::Off),
                     // The firmware reboots into the new image.
-                    AfterSleep::InstallUpdate => (Action::InstallUpdate, State::Asleep),
+                    AfterSleep::InstallUpdate { wake } => (Action::InstallUpdate { wake }, State::Asleep),
                 };
                 out.push(action);
                 self.state = state;
@@ -1111,9 +1145,12 @@ impl Hub {
             (State::Ready, UiEvent::InstallUpdateTapped) if self.status.update_ready.is_some() => {
                 self.system_center_open = false;
                 self.stop_hotspot(out);
-                self.state = State::Sleeping { after: AfterSleep::InstallUpdate };
-                let line = self.status.update_ready.clone().map(|version| BottomLine::Installing { version });
-                out.push(Action::Ui(UiCommand::Sleep { line }));
+                self.start_download(now, true, out);
+            }
+            // In use again while the update downloads: stop it, back to ready.
+            (State::Downloading { .. }, UiEvent::Touched) => {
+                out.push(Action::CancelDownload);
+                self.enter_ready(now, out);
             }
             (_, UiEvent::SystemCenterClosed) => self.system_center_open = false,
             (State::Ready, UiEvent::TileTapped(crate::ui::Tile::Setup)) => {
@@ -1261,10 +1298,36 @@ impl Hub {
     }
 
     /// The sleep animation, then deep sleep (installing a ready update).
-    fn go_to_sleep(&mut self, out: &mut Vec<Action>) {
+    /// The sleep animation, then deep sleep. With an update available it
+    /// downloads first, behind the held sleep animation (no UI to stall).
+    fn go_to_sleep(&mut self, now: Ms, out: &mut Vec<Action>) {
+        if self.status.update_ready.is_some() && self.low_battery().is_none() {
+            return self.start_download(now, false, out);
+        }
         self.state = State::Sleeping { after: AfterSleep::DeepSleep };
         let line = self.sleep_line();
         out.push(Action::Ui(UiCommand::Sleep { line }));
+    }
+
+    /// Sleep animation with "Installing x", held on the full drop while the
+    /// firmware downloads the update.
+    fn start_download(&mut self, now: Ms, wake: bool, out: &mut Vec<Action>) {
+        self.state = State::Downloading { wake, since: now };
+        let line = self.status.update_ready.clone().map(|version| BottomLine::Installing { version });
+        out.push(Action::Ui(UiCommand::Sleep { line }));
+        out.push(Action::Ui(UiCommand::SleepWait(true)));
+        out.push(Action::DownloadUpdate);
+    }
+
+    /// The download ended: play the sleep animation on, then install; failed,
+    /// sleep without ("Install now": back to the ready screen).
+    fn handle_download_end(&mut self, now: Ms, ok: bool, out: &mut Vec<Action>) {
+        let State::Downloading { wake, .. } = self.state else { return };
+        if !ok && wake {
+            return self.enter_ready(now, out);
+        }
+        self.state = State::Sleeping { after: if ok { AfterSleep::InstallUpdate { wake } } else { AfterSleep::DeepSleep } };
+        out.push(Action::Ui(UiCommand::SleepWait(false)));
     }
 
     /// The sleep animation's line: low battery first, else the update that

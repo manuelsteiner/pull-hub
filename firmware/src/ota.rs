@@ -9,7 +9,7 @@
 //!   display, Wi-Fi and BLE must come up within 90 s, then it marks itself
 //!   valid. Otherwise it marks itself invalid and the bootloader rolls back.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use esp_idf_svc::ota::EspOta;
 use esp_idf_svc::sys::{self, EspError};
@@ -28,10 +28,6 @@ pub const BLOCKED: &str = "ota_blocked";
 pub const AFTER_INSTALL: &str = "ota_after";
 pub const UPDATED_TO: &str = "updated_to";
 pub const SELF_TEST_MS: u64 = 90_000;
-/// A download waits while the screen was touched this recently...
-const TOUCH_QUIET_MS: u32 = 3_000;
-/// ...but never longer than this at a time (the server keeps the connection).
-const PAUSE_MAX_MS: u32 = 20_000;
 
 /// Set by the subsystems the self-test waits for.
 pub static DISPLAY_OK: AtomicBool = AtomicBool::new(false);
@@ -103,7 +99,7 @@ pub fn download(
     size: u64,
     sha256_hex: &str,
     busy: &AtomicBool,
-    touched_at: &AtomicU32,
+    cancel: &AtomicBool,
 ) -> Result<(), String> {
     let mut ota = EspOta::new().map_err(|e| e.to_string())?;
     // Erase sector by sector while writing: erasing the whole 7 MB slot up
@@ -113,16 +109,8 @@ pub fn download(
     let mut buf = vec![0u8; 4096];
     let mut total = 0u64;
     loop {
-        if busy.load(Ordering::SeqCst) {
-            return Err("aborted: hub busy".into()); // dropping `update` aborts it
-        }
-        // Erasing and writing flash stalls both cores (and so the UI): wait
-        // while the screen is in use, at most 20 s at a time so the server
-        // does not drop the connection.
-        let mut waited = 0;
-        while waited < PAUSE_MAX_MS && (crate::reed::now_ms() as u32).wrapping_sub(touched_at.load(Ordering::Relaxed)) < TOUCH_QUIET_MS {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            waited += 100;
+        if busy.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst) {
+            return Err("aborted: hub in use".into()); // dropping `update` aborts it
         }
         let n = body(&mut buf)?;
         if n == 0 {

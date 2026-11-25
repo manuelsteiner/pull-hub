@@ -207,6 +207,9 @@ pub enum UiCommand {
     ShotYield { yield_dg: u16 },
     /// Sleep animation (logo undraws), optional bottom line.
     Sleep { line: Option<BottomLine> },
+    /// Hold the sleep animation on its first frame (the drop still full)
+    /// while an update downloads (true), or let it play on (false).
+    SleepWait(bool),
     /// System center content (sent when it opens and when it changes).
     SystemInfo(SystemInfo),
     /// Hotspot state for the Setup page; `None` when it stopped.

@@ -27,6 +27,8 @@ pub struct WakeScreen {
     mode: Mode,
     started: u32,
     finished: bool,
+    /// Held on the first frame (the sleep animation waits for an update download).
+    held: bool,
 }
 
 impl WakeScreen {
@@ -44,7 +46,7 @@ impl WakeScreen {
         let word_x = (W - word.width()) / 2 + ls / 2;
         let word_y = px(top + 72.0 + 14.0);
         let line = BottomLine::new(&mut root, fonts.body);
-        WakeScreen { root, logo, word, word_x, word_y, line, has_line: false, mode: Mode::Wake, started: 0, finished: false }
+        WakeScreen { root, logo, word, word_x, word_y, line, has_line: false, mode: Mode::Wake, started: 0, finished: false, held: false }
     }
 
     fn set_line(&mut self, line: Option<Line>) {
@@ -64,6 +66,7 @@ impl WakeScreen {
         self.mode = Mode::Wake;
         self.started = now;
         self.finished = false;
+        self.held = false;
         self.update(now);
     }
 
@@ -72,7 +75,15 @@ impl WakeScreen {
         self.mode = Mode::Sleep;
         self.started = now;
         self.finished = false;
+        self.held = false;
         self.update(now);
+    }
+
+    /// Hold the animation on its first frame (true), or let it play on from
+    /// there (false).
+    pub fn hold(&mut self, now: u32, held: bool) {
+        self.held = held;
+        self.started = now;
     }
 
     /// Which animation ran: the sleep animation reuses this screen.
@@ -85,6 +96,9 @@ impl WakeScreen {
     pub fn update(&mut self, now: u32) -> bool {
         if self.finished {
             return false;
+        }
+        if self.held {
+            self.started = now; // stays on the first frame
         }
         let t0 = self.started;
         self.word.node().set_pos(self.word_x, self.word_y);

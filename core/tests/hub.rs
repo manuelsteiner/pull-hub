@@ -578,26 +578,94 @@ mod system_center {
         assert_eq!(i.rows.iter().find(|r| r.label == "Server").unwrap().value, "pull.local");
     }
 
+    fn installing() -> Option<BottomLine> {
+        Some(BottomLine::Installing { version: "0.3.2".into() })
+    }
+
+    /// Idle with an update available: the sleep animation holds on its full
+    /// drop ("Installing 0.3.2") while the update downloads, then plays on;
+    /// the update installs after it and the hub sleeps again.
     #[test]
-    fn the_idle_sleep_that_installs_an_update_says_so() {
+    fn the_idle_sleep_downloads_behind_the_held_animation_then_installs() {
         let mut s = Sim::ready();
         s.send(Input::Status(status()));
         s.clear();
         let t = s.t;
         s.run(t + 61_000, false);
-        assert!(s.ui().contains(&UiCommand::Sleep { line: Some(BottomLine::Installing { version: "0.3.2".into() }) }));
+        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: installing() }, UiCommand::SleepWait(true)]);
+        assert_eq!(s.actions(), vec![Action::DownloadUpdate]);
+        s.clear();
+        s.send(Input::UpdateDownloaded(true));
+        assert_eq!(s.ui(), vec![UiCommand::SleepWait(false)]);
+        s.send(Input::Ui(UiEvent::SleepFinished));
+        assert_eq!(s.actions(), vec![Action::InstallUpdate { wake: false }]);
     }
 
     #[test]
-    fn install_now_plays_the_sleep_animation_then_installs() {
+    fn a_failed_download_still_sleeps() {
+        let mut s = Sim::ready();
+        s.send(Input::Status(status()));
+        let t = s.t;
+        s.run(t + 61_000, false);
+        s.clear();
+        s.send(Input::UpdateDownloaded(false));
+        assert_eq!(s.ui(), vec![UiCommand::SleepWait(false)]);
+        s.send(Input::Ui(UiEvent::SleepFinished));
+        assert_eq!(s.actions(), vec![Action::DeepSleep]);
+    }
+
+    #[test]
+    fn a_touch_or_boot_during_the_download_stops_it_and_wakes() {
+        for wake in [Input::Ui(UiEvent::Touched), Input::SleepButton] {
+            let mut s = Sim::ready();
+            s.send(Input::Status(status()));
+            let t = s.t;
+            s.run(t + 61_000, false);
+            s.clear();
+            s.send(wake);
+            assert_eq!(s.actions().first(), Some(&Action::CancelDownload));
+            assert!(matches!(s.screen_ui().last(), Some(UiCommand::Ready { .. })));
+            // A late answer changes nothing.
+            s.clear();
+            s.send(Input::UpdateDownloaded(true));
+            assert!(s.actions().is_empty() && s.ui().is_empty());
+            assert_eq!(s.hub.state_name(), "ready");
+        }
+    }
+
+    #[test]
+    fn a_shot_during_the_download_stops_it() {
+        let mut s = Sim::ready();
+        s.send(Input::Status(status()));
+        let t = s.t;
+        s.run(t + 61_000, false);
+        s.clear();
+        let t = s.t;
+        s.run(t + 500, true);
+        assert!(s.actions().contains(&Action::CancelDownload));
+        assert_eq!(s.hub.state_name(), "shot");
+    }
+
+    #[test]
+    fn install_now_downloads_then_installs_and_wakes() {
         let mut s = Sim::ready();
         s.send(Input::Status(status()));
         s.send(Input::Ui(UiEvent::SystemCenterOpened));
         s.clear();
         s.send(Input::Ui(UiEvent::InstallUpdateTapped));
-        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: Some(BottomLine::Installing { version: "0.3.2".into() }) }]);
+        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: installing() }, UiCommand::SleepWait(true)]);
+        s.send(Input::UpdateDownloaded(true));
         s.send(Input::Ui(UiEvent::SleepFinished));
-        assert_eq!(s.actions(), vec![Action::InstallUpdate]);
+        assert_eq!(s.actions(), vec![Action::DownloadUpdate, Action::InstallUpdate { wake: true }]);
+
+        // Failed: back to the ready screen, nothing installed.
+        let mut s = Sim::ready();
+        s.send(Input::Status(status()));
+        s.send(Input::Ui(UiEvent::InstallUpdateTapped));
+        s.clear();
+        s.send(Input::UpdateDownloaded(false));
+        assert!(matches!(s.screen_ui().last(), Some(UiCommand::Ready { .. })));
+        assert!(!s.actions().iter().any(|a| matches!(a, Action::InstallUpdate { .. })));
     }
 
     #[test]

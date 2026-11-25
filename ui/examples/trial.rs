@@ -188,6 +188,11 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
                 Action::Ui(c) => ui.handle(base + t, c),
                 // Stand-in firmware: the hotspot comes up 300 ms later.
                 Action::StartHotspot => pending.push((t + 300, Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }))),
+                // Stand-in firmware: the update downloads in 3 s.
+                Action::DownloadUpdate => {
+                    println!("{name} {t:5} ms: firmware action DownloadUpdate");
+                    pending.push((t + 3000, Input::UpdateDownloaded(true)));
+                }
                 Action::Remote(cmd) => {
                     println!("{name} {t:5} ms: remote {cmd:?}");
                     pending.extend(fake_stopper(cmd, t, &mut open));
@@ -503,7 +508,7 @@ fn main() {
     if run("idle-sleep") {
         // The ready screen's idle timeout, the sleep animation, then deep
         // sleep (the hub must get SleepFinished from the view).
-        play_hub(&fb, &mut ui, "idle-sleep", 67_000, hub_boot(ALL_UP));
+        play_hub(&fb, &mut ui, "idle-sleep", 70_000, hub_boot(ALL_UP));
     }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);

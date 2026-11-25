@@ -122,7 +122,7 @@ fn main() {
     let (input_tx, input_rx) = channel();
     let ble = ble::start(input_tx);
     log_ram("BLE");
-    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), touched_at: Default::default() });
+    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), cancel: AtomicBool::new(false) });
     let (net_tx, net_rx) = channel();
     let net = net::start(peripherals.modem, sysloop, nvs, shared.clone(), net_tx);
     log_ram("net");
@@ -322,7 +322,14 @@ impl App {
             Action::StopHotspot => {
                 let _ = self.net.send(NetCmd::StopHotspot);
             }
-            Action::InstallUpdate => self.install("wake"),
+            Action::DownloadUpdate => {
+                let _ = self.net.send(NetCmd::DownloadUpdate);
+            }
+            Action::CancelDownload => {
+                info!("OTA: download cancelled, the hub is in use");
+                self.shared.cancel.store(true, Ordering::SeqCst);
+            }
+            Action::InstallUpdate { wake } => self.install(if wake { "wake" } else { "sleep" }),
             Action::DeepSleep => self.sleep(),
             Action::PowerOff => {
                 info!("power off");
@@ -348,15 +355,13 @@ impl App {
         }
     }
 
-    /// Going to sleep installs a downloaded update first (spec: "install when going to sleep").
+    /// Deep sleep. (An update installs before: the hub downloads it behind
+    /// the sleep animation and asks for `InstallUpdate`.)
     fn sleep(&mut self) {
         // Give a BLE write sent just now (disarming a manual shot) time to go out.
         let since = now_ms().saturating_sub(self.ble_write_at);
         if since < 500 {
             thread::sleep(Duration::from_millis(500 - since));
-        }
-        if self.status.update_ready.is_some() {
-            self.install("sleep");
         }
         self.board.prepare_sleep(MOTION_WIRE);
         thread::sleep(Duration::from_millis(50)); // let the log drain
@@ -413,8 +418,12 @@ impl App {
                     self.settings.set_str(settings::TZ_RULE, &rule);
                 }
             }
-            NetEvent::UpdateReady(v) => {
-                info!("OTA: {v} ready (installs at the next sleep)");
+            NetEvent::UpdateDownloaded(ok) => {
+                self.input(Input::UpdateDownloaded(ok));
+                return;
+            }
+            NetEvent::UpdateAvailable(v) => {
+                info!("OTA: {v} available (downloads and installs at the next sleep)");
                 self.status.update_ready = Some(v);
             }
         }
@@ -494,10 +503,6 @@ impl App {
                             self.audio.play(s);
                         }
                         self.sound_setting(&e);
-                        // A touch: a running update download pauses (net).
-                        if matches!(e, UiEvent::Touched) {
-                            self.shared.touched_at.store(now_ms() as u32, Ordering::Relaxed);
-                        }
                         self.input(Input::Ui(e));
                     }
                     Err(TryRecvError::Empty) => break,

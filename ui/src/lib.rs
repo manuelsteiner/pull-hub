@@ -218,6 +218,7 @@ impl Ui {
                 self.wake.sleep(now, line);
                 self.switch(now, Screen::Wake, false);
             }
+            UiCommand::SleepWait(held) => self.wake.hold(now, held),
             UiCommand::Ready { bean, pos, problems } => {
                 let fresh_wake = self.current == Screen::Wake;
                 self.last_ready = Some((bean.clone(), pos, problems));

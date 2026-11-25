@@ -62,6 +62,9 @@ const RECONNECT_MS: u64 = 10_000;
 pub enum NetCmd {
     StartHotspot,
     StopHotspot,
+    /// Download the available update into the other slot (the hub is going
+    /// to sleep); answered with `NetEvent::UpdateDownloaded`.
+    DownloadUpdate,
 }
 
 /// To the main loop: hub inputs and facts for the Info page.
@@ -70,7 +73,10 @@ pub enum NetEvent {
     Input(Input),
     Wifi { ssid: Option<String>, rssi: i8, ip: Option<String> },
     Server { host: String, error: Option<String> },
-    UpdateReady(String),
+    /// A newer signed build is on the update host (not downloaded yet).
+    UpdateAvailable(String),
+    /// The download asked for with `NetCmd::DownloadUpdate` ended.
+    UpdateDownloaded(bool),
     /// The hub's time zone rule from the server (POSIX TZ, "" = none).
     TimeZone(String),
     /// SNTP set the system clock (the server may still be unreachable).
@@ -130,9 +136,8 @@ pub struct Shared {
     pub queue: SharedQueue,
     /// A shot is running: no OTA download, no hotspot changes.
     pub busy: AtomicBool,
-    /// When the screen was last touched (ms since boot, wrapping): an update
-    /// download pauses meanwhile, because flash writes stall the UI.
-    pub touched_at: std::sync::atomic::AtomicU32,
+    /// The hub is in use again: stop a running update download.
+    pub cancel: AtomicBool,
 }
 
 pub fn start(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPartition, shared: Arc<Shared>, events: Sender<NetEvent>) -> Sender<NetCmd> {
@@ -219,7 +224,11 @@ struct Net {
     next_firmware: u64,
     synced_run: u32,
     unauthorized: bool,
-    update_ready: Option<String>,
+    /// A wanted build on the update host (verified manifest, the scheme that worked).
+    available: Option<(Manifest, &'static str)>,
+    /// The version already written to the other slot (from an earlier
+    /// download): installs without downloading again.
+    downloaded: Option<String>,
     hotspot: Option<Hotspot>,
 }
 
@@ -261,9 +270,9 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
     let driver = WifiDriver::new(modem, sysloop.clone(), Some(nvs))?;
     let wifi = EspWifi::wrap_all(driver, EspNetif::new(NetifStack::Sta)?, ap_netif)?;
     let wifi = BlockingWifi::wrap(wifi, sysloop.clone())?;
-    let update_ready = settings.get_str(ota::READY_VERSION);
-    if let Some(v) = &update_ready {
-        let _ = events.send(NetEvent::UpdateReady(v.clone()));
+    let downloaded = settings.get_str(ota::READY_VERSION);
+    if let Some(v) = &downloaded {
+        let _ = events.send(NetEvent::UpdateAvailable(v.clone()));
     }
     let mut net = Net {
         wifi,
@@ -280,7 +289,8 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         next_firmware: 0,
         synced_run: 0,
         unauthorized: false,
-        update_ready,
+        available: None,
+        downloaded,
         hotspot: None,
     };
     net.configure_station()?;
@@ -290,6 +300,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
             match c {
                 NetCmd::StartHotspot => net.start_hotspot(&sysloop),
                 NetCmd::StopHotspot => net.stop_hotspot(),
+                NetCmd::DownloadUpdate => net.download_update(),
             }
         }
         net.poll_hotspot();
@@ -388,7 +399,8 @@ impl Net {
     /// Every 6 h while idle, until an update is downloaded.
     fn poll_updates(&mut self) {
         let t = now_ms();
-        if t >= self.next_firmware && !self.shared.busy.load(Ordering::SeqCst) && self.update_ready.is_none() && !self.creds.updates.is_empty() {
+        let known = self.available.is_some() || self.downloaded.is_some();
+        if t >= self.next_firmware && !self.shared.busy.load(Ordering::SeqCst) && !known && !self.creds.updates.is_empty() {
             self.next_firmware = t + FIRMWARE_EVERY_MS;
             self.check_firmware();
         }
@@ -483,19 +495,38 @@ impl Net {
         if !update::wanted(&m, ota::build(), blocked) {
             return;
         }
+        // Only the manifest now: the image downloads when the hub goes to
+        // sleep (flash writes stall the UI; then nobody is looking).
+        info!("OTA: build {} ({}) available, downloads at the next sleep", m.build, m.version);
+        self.send(NetEvent::UpdateAvailable(m.version.clone()));
+        self.available = Some((m, scheme));
+    }
+
+    /// `NetCmd::DownloadUpdate`: write the available build into the other
+    /// slot and verify it. A shot or a touch cancels it (`Shared`).
+    fn download_update(&mut self) {
+        self.shared.cancel.store(false, Ordering::SeqCst);
+        if self.downloaded.is_some() {
+            return self.send(NetEvent::UpdateDownloaded(true));
+        }
+        let Some((m, scheme)) = self.available.clone() else {
+            warn!("OTA: nothing to download");
+            return self.send(NetEvent::UpdateDownloaded(false));
+        };
         info!("OTA: downloading build {} ({} bytes)", m.build, m.size);
-        match self.download(&m, scheme) {
+        let ok = match self.download(&m, scheme) {
             Ok(()) => {
                 self.settings.set_str(ota::READY_VERSION, &m.version);
                 self.settings.set_u32(ota::READY_BUILD, m.build);
-                self.update_ready = Some(m.version.clone());
-                self.send(NetEvent::UpdateReady(m.version));
+                self.downloaded = Some(m.version);
+                true
             }
             Err(e) => {
                 warn!("OTA download: {e}");
-                self.next_firmware = now_ms() + 10 * 60_000;
+                false
             }
-        }
+        };
+        self.send(NetEvent::UpdateDownloaded(ok));
     }
 
     /// The verified manifest and the scheme that worked ("https" or "http").
@@ -538,7 +569,7 @@ impl Net {
                 None => return Err("no Content-Length".into()),
                 _ => {}
             }
-            ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), m.size, &m.sha256, &self.shared.busy, &self.shared.touched_at)
+            ota::download(|buf| resp.read(buf).map_err(|e| format!("{e:?}")), m.size, &m.sha256, &self.shared.busy, &self.shared.cancel)
         });
         r.map_err(|e| match e {
             Fetch::Status(s) => format!("{url}: HTTP {s}"),

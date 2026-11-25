@@ -197,7 +197,7 @@ morph on the board is still to be measured.
 ## Behaviour rules
 
 - The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.
-- A sleep that installs a downloaded update (idle or "Install now") shows "Installing 0.3.2" with the download icon under the sleep animation. A touch during the dark self-test that follows brings the hub up once the test passes, instead of back to sleep.
+- A sleep that installs an update (idle, BOOT or "Install update") shows "Installing 0.3.2" with the download icon under the sleep animation, which holds on its full drop while the update downloads (only then: flash writes stall the UI), then plays on. A touch, BOOT or a shot during the download cancels it and the ready screen comes back. A touch during the dark self-test that follows brings the hub up once the test passes, instead of back to sleep.
 - Idle sleep: the ready screen sleeps after 60 s without activity. Activity is any touch (also one that does nothing), any UI action and any change of the connections (ShotStopper, scale, server): the screen changed, so the 60 s start again.
 - Status row = only problems that affect the next shot (Stopper, scale, server), as icons. Everything about the hub itself (battery, updates, network details) lives in the system center, plus low battery on wake and sleep.
 - Warnings inform, they never block a shot.

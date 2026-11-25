@@ -70,6 +70,7 @@ Every motion means something. No decorative animation. Nothing loops on screen e
 - Icons, amber, line style matching the UI, in this fixed order left to right: Stopper (the paddle wedge, 12 × 14), scale (rounded rectangle with a dash, 16 × 12), server (cloud with a slash, 16 × 12).
 - Calm rule: an icon only moves when something changes. A new problem fades in with its word ("Stopper not found", "Scale not found", "Server offline"), the icon blinks twice, and after 3 s the word folds away. Then the icon stays as a steady amber mark with no animation. When a problem clears, its icon fades out (500 ms).
 - On every wake, existing problems show their words once more (same announce animation).
+- After a wake, a link that has not reported yet is unknown, not missing: it only shows once it reports a failure, or after 15 s without an answer (Wi-Fi, the first request and a full BLE scan fit in that). Otherwise every wake would flash "Server offline" while Wi-Fi connects.
 - When the words would not all fit (20 px from each edge, measured with every word open), the icons stand alone and one shared word follows them: "Connection issues", with the same unfold, blink and fold. In practice two or three problems at once. (Added on the board: three words ran off the right edge.)
 - Stopper or scale missing means no brew-by-weight: the target weight turns muted, and the bottom hint changes to "No auto-stop: stop with the paddle". The bean stays visible and swipeable.
 - Server offline changes nothing else: shots save on the hub and sync later.

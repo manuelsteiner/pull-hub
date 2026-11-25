@@ -54,6 +54,9 @@ pub struct HubConfig {
     /// A remote shot whose valve has not opened this long: the machine is
     /// off or in standby; stop it.
     pub remote_valve_ms: Ms,
+    /// After a boot, a link that has not reported yet is not shown as a
+    /// problem for this long (Wi-Fi, the first request, a full BLE scan).
+    pub link_grace_ms: Ms,
 }
 
 impl Default for HubConfig {
@@ -67,6 +70,7 @@ impl Default for HubConfig {
             default_target_g: 36,
             remote_answer_ms: 3_000,
             remote_valve_ms: 4_000,
+            link_grace_ms: 15_000,
         }
     }
 }
@@ -299,6 +303,12 @@ pub struct Hub {
     cfg: HubConfig,
     state: State,
     links: Links,
+    /// Which links have reported since the boot (the others are unknown).
+    reported: Links,
+    /// Unknown links count as problems from then on.
+    grace_until: Ms,
+    /// The problems the view shows.
+    shown: Problems,
     beans: Vec<Bean>,
     pick: Option<PhonePick>,
     /// Bag images by bean id.
@@ -347,6 +357,9 @@ impl Hub {
             cfg,
             state: State::Booting,
             links: Links::default(),
+            reported: Links::default(),
+            grace_until: 0,
+            shown: Links::default().problems(),
             beans: Vec::new(),
             pick: None,
             bags: BTreeMap::new(),
@@ -415,14 +428,20 @@ impl Hub {
             }
             Input::Stopper(s) => self.stopper(now, s, &mut out),
             Input::StopperYield(y) => self.stopper_yield(y, &mut out),
-            Input::Links(l) => self.set_links(l, &mut out),
+            Input::Links(l) => {
+                self.reported = Links { stopper: true, scale: true, server: true };
+                self.set_links(now, l, &mut out);
+            }
             Input::StopperLink { connected, scale } => {
+                self.reported.stopper = true;
+                self.reported.scale = true;
                 let l = Links { stopper: connected, scale: connected && scale, ..self.links };
-                self.set_links(l, &mut out);
+                self.set_links(now, l, &mut out);
             }
             Input::Server(up) => {
+                self.reported.server = true;
                 let l = Links { server: up, ..self.links };
-                self.set_links(l, &mut out);
+                self.set_links(now, l, &mut out);
             }
             Input::Beans { beans, pick } => {
                 self.beans = beans;
@@ -711,6 +730,8 @@ impl Hub {
     fn boot(&mut self, now: Ms, cause: WakeCause, battery: Option<u8>, updated_to: Option<String>, out: &mut Vec<Action>) {
         self.battery = battery;
         self.last_activity = now;
+        self.grace_until = now + self.cfg.link_grace_ms;
+        self.shown = self.problems_at(now);
         if cause == WakeCause::Reed {
             // Woke on the paddle: the shot is already running.
             self.start_shot(now, now, true, false, out);
@@ -725,15 +746,36 @@ impl Hub {
         out.push(Action::Ui(UiCommand::Wake { line }));
     }
 
-    fn set_links(&mut self, l: Links, out: &mut Vec<Action>) {
+    fn set_links(&mut self, now: Ms, l: Links, out: &mut Vec<Action>) {
         if l != self.links {
-            let old = self.links.problems();
             self.links = l;
-            if l.problems() != old {
-                out.push(Action::Ui(UiCommand::Problems(l.problems())));
-            }
+            self.update_shown(now, out);
             self.push_system_info(out);
             self.show_hold(out);
+        } else {
+            // A first report of an unchanged link can still end its grace.
+            self.update_shown(now, out);
+        }
+    }
+
+    /// The problems to show: a link that has not reported since the boot is
+    /// unknown, not missing, until the grace period ends (no "Server
+    /// offline" flash at every wake while Wi-Fi connects).
+    fn problems_at(&self, now: Ms) -> Problems {
+        let mut p = self.links.problems();
+        if now < self.grace_until {
+            p.stopper_missing &= self.reported.stopper;
+            p.scale_missing &= self.reported.scale;
+            p.server_offline &= self.reported.server;
+        }
+        p
+    }
+
+    fn update_shown(&mut self, now: Ms, out: &mut Vec<Action>) {
+        let p = self.problems_at(now);
+        if p != self.shown {
+            self.shown = p;
+            out.push(Action::Ui(UiCommand::Problems(p)));
         }
     }
 
@@ -931,6 +973,8 @@ impl Hub {
     }
 
     fn tick(&mut self, now: Ms, out: &mut Vec<Action>) {
+        // The grace period may just have ended: unknown links become problems.
+        self.update_shown(now, out);
         match &mut self.state {
             State::Shot(shot) => {
                 let tenths = (now.saturating_sub(shot.start) / 100) as u32;
@@ -1105,7 +1149,7 @@ impl Hub {
         if let Some(g) = self.selected().map(|b| b.target_g) {
             out.push(Action::SetStopperGoal(g.min(255) as u8));
         }
-        out.push(Action::Ui(UiCommand::Ready { bean, pos, problems: self.links.problems() }));
+        out.push(Action::Ui(UiCommand::Ready { bean, pos, problems: self.shown }));
         if self.manual_armed {
             out.push(Action::Ui(UiCommand::Manual(true)));
         }
@@ -1134,7 +1178,7 @@ impl Hub {
         let after = self.card();
         if after != before {
             self.last_activity = now;
-            out.push(Action::Ui(UiCommand::Ready { bean: after.0, pos: after.1, problems: self.links.problems() }));
+            out.push(Action::Ui(UiCommand::Ready { bean: after.0, pos: after.1, problems: self.shown }));
             if self.manual_armed {
                 out.push(Action::Ui(UiCommand::Manual(true)));
             }

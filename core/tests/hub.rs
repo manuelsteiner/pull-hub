@@ -119,6 +119,39 @@ fn wake_shows_ready_with_the_phone_pick_and_sets_the_goal() {
 }
 
 #[test]
+fn links_that_have_not_reported_yet_are_not_problems_during_the_grace_period() {
+    // A wake with nothing known: Wi-Fi and the first request take seconds.
+    let mut s = Sim::new();
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });
+    s.run(2_800, false);
+    s.send(Input::Ui(UiEvent::WakeFinished));
+    match s.screen_ui().last().unwrap() {
+        UiCommand::Ready { problems, .. } => assert_eq!(*problems, Default::default(), "nothing known yet: no problems"),
+        other => panic!("{other:?}"),
+    }
+    s.run(8_000, false);
+    s.send(Input::Server(true));
+    s.clear();
+    // The ShotStopper never answered: missing once the grace period is over.
+    s.run(14_900, false);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Problems(_))));
+    s.run(15_100, false);
+    match s.screen_ui().last() {
+        Some(UiCommand::Problems(p)) => assert!(p.stopper_missing && p.scale_missing && !p.server_offline, "{p:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_link_reporting_a_failure_shows_at_once() {
+    let mut s = Sim::new();
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });
+    s.run(1_000, false);
+    s.send(Input::Server(false));
+    assert!(matches!(s.screen_ui().last(), Some(UiCommand::Problems(p)) if p.server_offline && !p.stopper_missing));
+}
+
+#[test]
 fn warm_shot_latches_saves_and_sleeps_after_the_countdown() {
     let mut s = Sim::ready();
     s.clear();

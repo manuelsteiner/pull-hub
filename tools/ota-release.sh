@@ -27,7 +27,10 @@ image)
   [ -n "$VERSION" ] && [ -n "$BUILD" ] || { echo "cannot read version / build from firmware/Cargo.toml" >&2; exit 1; }
   cd "$FW"
   . ~/.cargo/export-esp.sh
-  cargo build --release
+  # Published images must not carry secrets.rs (Wi-Fi, hub token): build with
+  # the empty defaults. This rebuilds the firmware crate; the next plain build
+  # (for a cable flash) puts the secrets back.
+  PULL_NO_SECRETS=1 cargo build --release
   mkdir -p "$STAGE"
   # The app image only (no bootloader or partition table): that is what esp_ota writes.
   espflash save-image --chip esp32s3 target/xtensa-esp32s3-espidf/release/pull-firmware "$STAGE/hub.bin"
@@ -43,6 +46,17 @@ sign)
   read -r BUILD VERSION < "$STAGE/hub.release"
   [ "$BUILD" = "$(build)" ] && [ "$VERSION" = "$(version)" ] \
     || { echo "the image is build $BUILD ($VERSION), Cargo.toml says $(build) ($(version)): rebuild" >&2; exit 1; }
+  # No credentials in a published image: every non-empty value in secrets.rs
+  # (Wi-Fi, server, token) must be absent from it.
+  SECRETS="$FW/src/secrets.rs"
+  if [ -r "$SECRETS" ]; then
+    while IFS= read -r v; do
+      [ -n "$v" ] || continue
+      if grep -qaF -- "$v" "$BIN"; then
+        echo "the image contains a value from secrets.rs: rebuild with tools/ota-release.sh image" >&2; exit 1
+      fi
+    done < <(sed -n 's/^pub const [A-Z_]*: &str = "\(.*\)";$/\1/p' "$SECRETS" | sed 's/\\\(.\)/\1/g')
+  fi
   # The key must be the one the firmware trusts.
   cmp -s <(openssl ec -in "$KEY" -pubout 2>/dev/null) "$PUB" \
     || { echo "$KEY does not match keys/hub-ota.pub.pem" >&2; exit 1; }

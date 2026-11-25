@@ -104,6 +104,14 @@ pub fn seed_from_secrets(s: &mut Settings) {
     if s.get_str(KEY_UPDATES).is_none() && !secrets::UPDATES_URL.is_empty() {
         s.set_str(KEY_UPDATES, secrets::UPDATES_URL);
     }
+    // Same for the server: a hub set up without one gets it from a later
+    // cable flash (images on the update host carry no secrets).
+    let no_server = s.get_str(KEY_SERVER).is_none_or(|v| v.is_empty());
+    if no_server && s.get_str(KEY_SSID).is_some() && !secrets::SERVER_URL.is_empty() {
+        info!("server settings from secrets.rs");
+        s.set_str(KEY_SERVER, secrets::SERVER_URL);
+        s.set_str(KEY_TOKEN, secrets::HUB_TOKEN);
+    }
     if s.get_str(KEY_SSID).is_some() || secrets::WIFI_SSID.is_empty() {
         return;
     }

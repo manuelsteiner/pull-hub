@@ -5,8 +5,12 @@ fn main() {
 
     // Credentials: src/secrets.rs (git-ignored) if present, else empty defaults
     // from src/secrets.example.rs. They are copied into NVS on first boot.
+    // PULL_NO_SECRETS=1 (tools/ota-release.sh): always the empty defaults, so
+    // images published on the update host carry no credentials.
     let out = std::env::var("OUT_DIR").unwrap();
-    let src = if Path::new("src/secrets.rs").exists() { "src/secrets.rs" } else { "src/secrets.example.rs" };
+    let no_secrets = std::env::var("PULL_NO_SECRETS").is_ok_and(|v| v == "1");
+    let src = if !no_secrets && Path::new("src/secrets.rs").exists() { "src/secrets.rs" } else { "src/secrets.example.rs" };
+    println!("cargo:rerun-if-env-changed=PULL_NO_SECRETS");
     println!("cargo:rerun-if-changed=src/secrets.rs");
     println!("cargo:rerun-if-changed=src/secrets.example.rs");
     std::fs::copy(src, Path::new(&out).join("secrets.rs")).expect("copy secrets");

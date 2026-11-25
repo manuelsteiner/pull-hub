@@ -93,3 +93,9 @@ openssl ec -in ~/.config/pull-ota/hub-ota.key.pem -pubout -out keys/hub-ota.pub.
 The ShotStopper updates itself at power-on, without the hub. The hub reads its status (FF19)
 and shows it in the Info page's Stopper row: its build, "build 13 at power-on" once a new build
 is staged, "downloading 40%", or what went wrong ("Wi-Fi failed", "no server", ...).
+
+## Later
+
+- Name the image files after the version (`hub-0.1.18.bin`) instead of the build number, for
+  the hub and the ShotStopper alike. The manifest's `file` already carries the name, so the
+  devices need no change; only `tools/ota-release.sh` (both repos) and the docs.

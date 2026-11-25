@@ -197,6 +197,7 @@ morph on the board is still to be measured.
 ## Behaviour rules
 
 - The reed switch beats everything: from any state (including sleep and the system center) a paddle pull goes straight to the shot clock. Only "off" (after PWR) ignores it.
+- Idle sleep: the ready screen sleeps after 60 s without activity. Activity is any touch (also one that does nothing), any UI action and any change of the connections (ShotStopper, scale, server): the screen changed, so the 60 s start again.
 - Status row = only problems that affect the next shot (Stopper, scale, server), as icons. Everything about the hub itself (battery, updates, network details) lives in the system center, plus low battery on wake and sleep.
 - Warnings inform, they never block a shot.
 - Shots save immediately with the bean on screen; picking a bean afterwards is a correction, never a question.

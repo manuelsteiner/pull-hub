@@ -248,6 +248,9 @@ pub enum UiEvent {
     /// The "Install now" button in the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
+    /// A finger landed on or left the screen, whatever it did: activity
+    /// (the ready screen's idle timeout starts again).
+    Touched,
     /// The done-screen countdown ran out (the logic goes back to ready).
     CountdownFinished,
     /// The wake animation finished (the logic decides what comes next).

@@ -155,6 +155,21 @@ fn stay_awake_keeps_the_ready_screen_up() {
 }
 
 #[test]
+fn touches_and_link_changes_restart_the_idle_timeout() {
+    let mut s = Sim::ready();
+    let t0 = s.t;
+    s.run(t0 + 50_000, false);
+    s.send(Input::Ui(UiEvent::Touched));
+    s.run(t0 + 100_000, false);
+    s.send(Input::StopperLink { connected: false, scale: false });
+    s.clear();
+    s.run(t0 + 155_000, false);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })), "60 s after the last change");
+    s.run(t0 + 161_000, false);
+    assert!(s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })));
+}
+
+#[test]
 fn a_link_reporting_a_failure_shows_at_once() {
     let mut s = Sim::new();
     s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });

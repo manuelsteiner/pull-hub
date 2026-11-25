@@ -757,6 +757,8 @@ impl Hub {
 
     fn set_links(&mut self, now: Ms, l: Links, out: &mut Vec<Action>) {
         if l != self.links {
+            // The screen changes (status row, hold pill): activity.
+            self.last_activity = now;
             self.links = l;
             self.update_shown(now, out);
             self.push_system_info(out);

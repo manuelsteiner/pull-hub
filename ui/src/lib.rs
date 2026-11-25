@@ -305,6 +305,9 @@ impl Ui {
     /// One touch sample: `Some((x, y))` while a finger is down, `None` after.
     pub fn touch(&mut self, now: u32, sample: Option<(i32, i32)>) {
         let Some(t) = self.gestures.sample(sample) else { return };
+        if matches!(t, Touch::Down { .. } | Touch::Release { .. } | Touch::Tap { .. }) {
+            self.events.push(UiEvent::Touched);
+        }
         let h = theme::H as f32;
         match t {
             Touch::Down { x, y } => {

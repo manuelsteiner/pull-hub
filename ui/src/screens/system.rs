@@ -371,12 +371,13 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 20, brightness, 14, volume, 20, the battery
+        // Column: "PULL", 16, tiles, 16, brightness, 24, volume, 16, the battery
         // line, 10, the update pill (space kept when there is no update), centred.
         let slider_h = px(15.0);
         let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
-        let row_gap = px(14.0);
-        let col = lh_small + px(16.0) + tiles + px(20.0) + 2 * slider_h + row_gap + px(20.0) + lh_small + px(10.0) + pill_h;
+        // The round buttons (30) must not touch: rows 39 apart, 9 between the buttons.
+        let row_gap = px(24.0);
+        let col = lh_small + px(16.0) + tiles + px(16.0) + 2 * slider_h + row_gap + px(16.0) + lh_small + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -389,7 +390,7 @@ impl SystemCenter {
         // (moon Dark, sun Light, half circle Auto; a tap cycles).
         let row_w = 2 * tiles + gap;
         let (bd, bgap) = (px(30.0), px(14.0));
-        let slider_top = tiles_top + tiles + px(20.0);
+        let slider_top = tiles_top + tiles + px(16.0);
         let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap, IconKind::SunLow, BRIGHTNESS_MIN, BRIGHTNESS_DEFAULT);
         let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
         let mut button = Node::container(&mut page, bx, by, bd, bd);
@@ -416,7 +417,7 @@ impl SystemCenter {
             i
         });
         let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
-        let lines_top = volume_top + slider_h + px(20.0);
+        let lines_top = volume_top + slider_h + px(16.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
         let mut install = Node::container(&mut page, 0, 0, 1, 1);

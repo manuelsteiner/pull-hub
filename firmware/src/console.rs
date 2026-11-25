@@ -31,6 +31,7 @@ commands:
   reed <on|off>        TEMPORARY: off = no reed switch fitted, the ShotStopper's
                        status stands in for the valve (stored)
   awake <on|off>       debug: the ready screen never sleeps on its own (stored)
+  touches <n>          log the next n touch-downs and taps (controller coordinates)
   inval <n>            log the next n areas LVGL redraws (what changes when nothing should)
   drag <x> <y1> <y2> <steps>  a scripted finger drag, one sample per UI frame
                        (system center: drag 184 4 300 20; close: drag 184 300 4 20)

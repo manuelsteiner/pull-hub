@@ -8,6 +8,15 @@ The step-by-step plan with console commands and expected results is
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.
+      2026-11-25: touches read larger than drawn, growing toward the bottom
+      right (console `touches`, finger taps): appearance (300, 244) read
+      (348, 259), mute (300, 304) read (339, 340), volume knob (179, 304) read
+      (189, 346), brightness knob (~247, 244) read (277, 274); a press into the
+      bottom-right corner read exactly (367, 447), the controller's limit (no
+      clamping in the driver). Looks like a scale of ~1.1 cut off at the edge,
+      which would leave the bottom and right ~10 % hard to reach. Next: a
+      calibration test (targets at known spots, tapped one by one) before
+      correcting anything in `pull_touch_read`.
 - [x] Wake from deep sleep by touch and by BOOT (top button, right side): works (2026-11-25).
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).

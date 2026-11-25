@@ -309,6 +309,10 @@ impl Ui {
         if matches!(t, Touch::Down { .. } | Touch::Release { .. } | Touch::Tap { .. }) {
             self.events.push(UiEvent::Touched);
         }
+        if matches!(t, Touch::Down { .. } | Touch::Tap { .. }) && platform::LOG_TOUCHES.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            platform::LOG_TOUCHES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            log::info!("touch {t:?}");
+        }
         let h = theme::H as f32;
         match t {
             Touch::Down { x, y } => {

@@ -21,6 +21,10 @@ pub(crate) static HANDLER_US: AtomicU32 = AtomicU32::new(0);
 /// makes LVGL redraw when nothing should change).
 pub static LOG_INVALIDATED: AtomicU32 = AtomicU32::new(0);
 
+/// Log this many of the next touch-downs and taps (where the controller
+/// says the finger is; a debugging aid for hit areas).
+pub static LOG_TOUCHES: AtomicU32 = AtomicU32::new(0);
+
 /// A screen area being flushed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {

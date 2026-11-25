@@ -660,6 +660,7 @@ impl App {
                 self.input(Input::StayAwake(on));
                 println!("stay awake {v} (stored)");
             }
+            ["touches", n] => pull_ui::platform::LOG_TOUCHES.store(n.parse().unwrap_or(20), std::sync::atomic::Ordering::Relaxed),
             ["inval", n] => pull_ui::platform::LOG_INVALIDATED.store(n.parse().unwrap_or(20), std::sync::atomic::Ordering::Relaxed),
             ["drag", x, y1, y2, steps] => match (x.parse(), y1.parse(), y2.parse(), steps.parse()) {
                 (Ok(x), Ok(y1), Ok(y2), Ok(n)) => display::drag(x, y1, y2, n),

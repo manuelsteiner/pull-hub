@@ -460,7 +460,8 @@ impl Ui {
             match s {
                 Screen::Wake => {
                     if self.wake.update(now) {
-                        self.events.push(if self.current == Screen::Wake && self.fades[i].to > 0.0 { UiEvent::WakeFinished } else { UiEvent::SleepFinished });
+                        // The sleep animation runs on this screen too: it decides.
+                        self.events.push(if self.wake.is_sleep() { UiEvent::SleepFinished } else { UiEvent::WakeFinished });
                     }
                 }
                 // Covered by the sheet: its breathing hint pauses (invisible

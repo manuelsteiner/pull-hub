@@ -4,7 +4,7 @@
 //!
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
-//!              system-center, status-row, carousel-drag, bag, hold-start, hold-refused, clean,
+//!              system-center, idle-sleep, status-row, carousel-drag, bag, hold-start, hold-refused, clean,
 //!              clean-flush (these run the real hub), all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, AtomicU8, Ordering}, Arc}};
@@ -499,6 +499,11 @@ fn main() {
         ]);
         s.sort_by_key(|(t, _)| *t);
         play_hub(&fb, &mut ui, "bag", 14_000, s);
+    }
+    if run("idle-sleep") {
+        // The ready screen's idle timeout, the sleep animation, then deep
+        // sleep (the hub must get SleepFinished from the view).
+        play_hub(&fb, &mut ui, "idle-sleep", 67_000, hub_boot(ALL_UP));
     }
     if run("status-row") {
         let mut s = hub_boot(ALL_UP);

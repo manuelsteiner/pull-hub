@@ -74,9 +74,17 @@ impl WakeScreen {
         self.update(now);
     }
 
+    /// Which animation ran: the sleep animation reuses this screen.
+    pub fn is_sleep(&self) -> bool {
+        matches!(self.mode, Mode::Sleep)
+    }
+
     /// Returns true once, when the animation is over (wake: time to show the
-    /// next screen; sleep: the screen is black).
+    /// next screen; sleep: the screen is black). Nothing moves after that.
     pub fn update(&mut self, now: u32) -> bool {
+        if self.finished {
+            return false;
+        }
         let t0 = self.started;
         self.word.node().set_pos(self.word_x, self.word_y);
         let end = match self.mode {

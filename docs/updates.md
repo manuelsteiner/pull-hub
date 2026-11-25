@@ -12,6 +12,11 @@ host is separate from the API server: it only serves files.
 
 There is no channel folder: `manifest.json` always points to the one current image.
 
+A test board gets its own folder through the update host setting alone: with the host
+`https://updates.example.com/dev` it fetches `<host>/dev/hub/manifest.json`. Test builds go
+into `dev/hub/` first. To promote one, copy the same two files into `hub/` (`.bin` first): the
+signature covers the file name, not the folder, so it stays valid.
+
 ## Manifest
 
 ```json

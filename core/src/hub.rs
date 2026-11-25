@@ -180,6 +180,8 @@ pub enum Input {
     Battery(u8),
     /// Debug: the ready screen never sleeps on its own (console `awake`).
     StayAwake(bool),
+    /// The BOOT button was pressed (awake): sleep now, from the ready screen.
+    SleepButton,
     /// Firmware facts for the Info page (send when they change).
     Status(SystemStatus),
     Hotspot(HotspotEvent),
@@ -488,6 +490,13 @@ impl Hub {
             Input::Location { lat, lon } => {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
+            }
+            Input::SleepButton => {
+                if self.state == State::Ready {
+                    self.system_center_open = false;
+                    self.stop_hotspot(&mut out);
+                    self.go_to_sleep(&mut out);
+                }
             }
             Input::StayAwake(on) => {
                 self.stay_awake = on;
@@ -1020,9 +1029,7 @@ impl Hub {
                 }
                 let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() {
-                    self.state = State::Sleeping { after: AfterSleep::DeepSleep };
-                    let line = self.sleep_line();
-                    out.push(Action::Ui(UiCommand::Sleep { line }));
+                    self.go_to_sleep(out);
                 }
             }
             _ => {}
@@ -1251,6 +1258,13 @@ impl Hub {
             (Some((_, _, tz)), Some(t)) => (Some(local_day(t, tz)), tz),
             _ => (None, 0),
         }
+    }
+
+    /// The sleep animation, then deep sleep (installing a ready update).
+    fn go_to_sleep(&mut self, out: &mut Vec<Action>) {
+        self.state = State::Sleeping { after: AfterSleep::DeepSleep };
+        let line = self.sleep_line();
+        out.push(Action::Ui(UiCommand::Sleep { line }));
     }
 
     /// The sleep animation's line: low battery first, else the update that

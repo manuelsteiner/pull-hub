@@ -143,6 +143,24 @@ fn links_that_have_not_reported_yet_are_not_problems_during_the_grace_period() {
 }
 
 #[test]
+fn the_boot_button_sleeps_from_the_ready_screen_only() {
+    let mut s = Sim::ready();
+    s.clear();
+    s.send(Input::SleepButton);
+    assert!(s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })));
+    s.send(Input::Ui(UiEvent::SleepFinished));
+    assert!(s.actions().contains(&Action::DeepSleep));
+
+    // Not during a shot.
+    let mut s = Sim::ready();
+    let t = s.t;
+    s.run(t + 1_000, true);
+    s.clear();
+    s.send(Input::SleepButton);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })));
+}
+
+#[test]
 fn stay_awake_keeps_the_ready_screen_up() {
     let mut s = Sim::ready();
     s.send(Input::StayAwake(true));

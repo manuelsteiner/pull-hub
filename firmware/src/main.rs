@@ -67,6 +67,8 @@ struct App {
     rtc_synced: bool,
     /// The offset last given to the hub (to notice summer time switching).
     tz_sent: Option<i64>,
+    /// BOOT while awake: sleep (from the ready screen).
+    boot_button: power::BootButton,
     /// When the last ShotStopper write was handed to the BLE thread.
     ble_write_at: u64,
 }
@@ -148,6 +150,7 @@ fn main() {
         wake,
         rtc_synced: false,
         tz_sent: None,
+        boot_button: power::BootButton::new(),
         ble_write_at: 0,
     };
     if app.self_test.is_none() {
@@ -495,6 +498,10 @@ impl App {
             if t >= next_pmu {
                 next_pmu = t + PMU_POLL_MS;
                 self.poll_pmu();
+            }
+            if self.boot_button.pressed() {
+                info!("BOOT pressed: sleep");
+                self.input(Input::SleepButton);
             }
             if t >= next_tz {
                 next_tz = t + 60_000;

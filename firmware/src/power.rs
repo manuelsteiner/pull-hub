@@ -55,6 +55,36 @@ pub fn wake_cause() -> Wake {
     }
 }
 
+/// The BOOT button while awake (active low, pulled up). Only a fresh press
+/// counts: the press that woke the hub may still be held at start-up.
+pub struct BootButton {
+    was_down: bool,
+}
+
+impl BootButton {
+    pub fn new() -> BootButton {
+        // SAFETY: plain ESP-IDF GPIO calls on the BOOT pin (an input only).
+        unsafe {
+            sys::gpio_set_direction(BOOT_GPIO, sys::gpio_mode_t_GPIO_MODE_INPUT);
+            sys::gpio_set_pull_mode(BOOT_GPIO, sys::gpio_pull_mode_t_GPIO_PULLUP_ONLY);
+        }
+        BootButton { was_down: Self::down() }
+    }
+
+    fn down() -> bool {
+        // SAFETY: plain ESP-IDF GPIO read.
+        unsafe { sys::gpio_get_level(BOOT_GPIO) == 0 }
+    }
+
+    /// True once per press (on the way down).
+    pub fn pressed(&mut self) -> bool {
+        let down = Self::down();
+        let pressed = down && !self.was_down;
+        self.was_down = down;
+        pressed
+    }
+}
+
 /// Enter deep sleep; does not return. Call `Board::prepare_sleep` first.
 pub fn deep_sleep(motion_wire: bool) -> ! {
     let mut pins = vec![REED_GPIO, TOUCH_INT_GPIO, BOOT_GPIO];

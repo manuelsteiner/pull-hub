@@ -383,6 +383,9 @@ impl Ui {
                     }
                     Some(TouchMode::Slider { .. }) => self.events.push(UiEvent::BrightnessSet(self.system.brightness())),
                     Some(TouchMode::Carousel) => {
+                        // A swipe that would change the bean, but the list ends here.
+                        let far = dx.abs() as f32 / theme::SCALE > screens::common::SWIPE_MIN;
+                        let past_end = far && self.carousel_at_end(dx) && matches!(self.current, Screen::Ready | Screen::Done);
                         let swipe = match self.current {
                             Screen::Ready => self.ready.release(now, dx),
                             Screen::Done => {
@@ -394,6 +397,7 @@ impl Ui {
                         match swipe {
                             Some(Direction::Next) => self.events.push(UiEvent::SwipeLeft),
                             Some(Direction::Prev) => self.events.push(UiEvent::SwipeRight),
+                            None if past_end => self.events.push(UiEvent::ListEnd),
                             None => {}
                         }
                     }

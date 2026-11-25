@@ -93,6 +93,7 @@ pub fn for_command(c: &UiCommand, problems: &mut Problems) -> Option<Sound> {
 pub fn for_event(e: &UiEvent) -> Option<Sound> {
     match e {
         UiEvent::SystemCenterOpened => Some(Sound::Detent),
+        UiEvent::ListEnd => Some(Sound::Bump),
         UiEvent::TileTapped(_) | UiEvent::InstallUpdateTapped | UiEvent::StopHotspotTapped | UiEvent::ThemeModeSet(_) => Some(Sound::Tap),
         _ => None,
     }

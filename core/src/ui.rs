@@ -250,6 +250,8 @@ pub enum UiEvent {
     /// The "Install now" button in the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
+    /// A swipe past the end of the bean list (the carousel rubber-bands).
+    ListEnd,
     /// A finger landed on or left the screen, whatever it did: activity
     /// (the ready screen's idle timeout starts again).
     Touched,

@@ -13,11 +13,33 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Internal RAM is short (stacks, Wi-Fi, BLE, the display's DMA buffer), and
+# LVGL and Rust make many small allocations with plain malloc: those go to
+# PSRAM first. Drivers that need internal or DMA memory ask for it explicitly.
+# 64 KB of internal RAM stays reserved for them.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+# TLS buffers (about 25 KB per connection) in PSRAM.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Fewer static Wi-Fi buffers and no IRAM speed-ups for Wi-Fi (on the S3, IRAM
+# and DRAM share the same SRAM). The hub moves little data; throughput is not
+# what matters.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 
 # --- CPU, ticks, caches (as in Waveshare's LVGL example)
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+
+# --- I2C: only the new i2c_master driver is used, but the legacy driver's
+# object (pulled in by the driver component) runs a startup check that aborts
+# when both are linked. Nothing calls the legacy API (no i2c_driver_install in
+# the ELF), so skip the check.
+CONFIG_I2C_SKIP_LEGACY_CONFLICT_CHECK=y
 
 # --- Console on the native USB Serial/JTAG port (GPIO19/20)
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
@@ -27,6 +49,8 @@ CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_BLUEDROID_ENABLED=n
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# One connection: the ShotStopper.
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 # esp32-nimble README: the host task needs more stack than the default.
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
 

@@ -96,7 +96,9 @@ fn main() {
         }
     };
 
+    log_ram("board");
     let (ui, ui_events) = display::start(board.is_v2(), board.bus.raw());
+    log_ram("display");
     if pending {
         let _ = ui.send(UiCommand::Brightness(0)); // the self-test runs with the screen dark
     }
@@ -106,9 +108,11 @@ fn main() {
     console::start(console_tx);
     let (input_tx, input_rx) = channel();
     let ble = ble::start(input_tx);
+    log_ram("BLE");
     let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false) });
     let (net_tx, net_rx) = channel();
     let net = net::start(peripherals.modem, sysloop, nvs, shared.clone(), net_tx);
+    log_ram("net");
 
     let mut seed = [0u8; 8];
     // SAFETY: fills the buffer from the hardware RNG.
@@ -537,4 +541,19 @@ fn set_system_time(unix: i64) {
     let tv = sys::timeval { tv_sec: unix as _, tv_usec: 0 };
     // SAFETY: plain libc call with a valid timeval; no timezone argument.
     unsafe { sys::settimeofday(&tv, core::ptr::null()) };
+}
+
+/// Free internal RAM (stacks, FreeRTOS objects, DMA, the radios) and its
+/// largest block; PSRAM for comparison.
+fn log_ram(after: &str) {
+    let internal = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
+    // SAFETY: read-only heap statistics.
+    let (free, block, psram) = unsafe {
+        (
+            sys::heap_caps_get_free_size(internal),
+            sys::heap_caps_get_largest_free_block(internal),
+            sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM),
+        )
+    };
+    info!("RAM after {after}: internal {} KB free (largest {} KB), PSRAM {} KB free", free / 1024, block / 1024, psram / 1024);
 }

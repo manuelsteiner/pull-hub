@@ -83,6 +83,8 @@ espflash monitor                       # monitor only
 espflash save-image --chip esp32s3 --merge target/xtensa-esp32s3-espidf/release/pull-firmware /tmp/merged.bin   # offline image
 ```
 
+After changing C code in `firmware/components/` (or `sdkconfig.defaults`), `touch firmware/sdkconfig.defaults`: esp-idf-sys only re-runs the ESP-IDF build when that file changes, otherwise the old object files are linked.
+
 The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys builds ESP-IDF in a generated project where a relative CSV path does not resolve, and cargo (not ESP-IDF) links the app. espflash applies it at flash time.
 
 ## Board day

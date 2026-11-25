@@ -29,7 +29,9 @@ static const char *TAG = "pull_board";
 #define V2_X_GAP 0x10
 #define TOUCH_I2C_HZ 400000
 
-/* Init sequence from Waveshare's BSP (both revisions). */
+/* Init sequence from Waveshare's BSP (both revisions), without its display-on
+ * (0x29): the panel memory holds noise (a green screen) until the first frame,
+ * so pull_display_init() clears it to black first and switches on after. */
 static const co5300_lcd_init_cmd_t lcd_init_cmds[] = {
     {0xFE, (uint8_t[]){0x00}, 1, 0},
     {0xC4, (uint8_t[]){0x80}, 1, 0},
@@ -41,7 +43,6 @@ static const co5300_lcd_init_cmd_t lcd_init_cmds[] = {
     {0x2A, (uint8_t[]){0x00, 0x00, 0x01, 0x6F}, 4, 0},
     {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xBF}, 4, 0},
     {0x11, (uint8_t[]){0x00}, 0, 100},
-    {0x29, (uint8_t[]){0x00}, 0, 0},
 };
 
 static esp_lcd_panel_io_handle_t s_io;
@@ -85,6 +86,13 @@ esp_err_t pull_display_init(bool v2, int max_lines)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "reset");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "init");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(s_panel, v2 ? V2_X_GAP : 0, 0), TAG, "gap");
+    /* Black panel memory before the display goes on (see lcd_init_cmds). */
+    memset(s_dma, 0, s_dma_pixels * 2);
+    for (int y = 0; y < LCD_V_RES; y += max_lines) {
+        const int y2 = y + max_lines < LCD_V_RES ? y + max_lines : LCD_V_RES;
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y, LCD_H_RES, y2, s_dma), TAG, "clear");
+        if (xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    }
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");
     ESP_LOGI(TAG, "display ready (%s, x gap %d)", v2 ? "V2 CO5300" : "V1 SH8601", v2 ? V2_X_GAP : 0);
     return ESP_OK;

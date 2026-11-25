@@ -561,13 +561,23 @@ mod system_center {
     }
 
     #[test]
+    fn the_idle_sleep_that_installs_an_update_says_so() {
+        let mut s = Sim::ready();
+        s.send(Input::Status(status()));
+        s.clear();
+        let t = s.t;
+        s.run(t + 61_000, false);
+        assert!(s.ui().contains(&UiCommand::Sleep { line: Some(BottomLine::Installing { version: "0.3.2".into() }) }));
+    }
+
+    #[test]
     fn install_now_plays_the_sleep_animation_then_installs() {
         let mut s = Sim::ready();
         s.send(Input::Status(status()));
         s.send(Input::Ui(UiEvent::SystemCenterOpened));
         s.clear();
         s.send(Input::Ui(UiEvent::InstallUpdateTapped));
-        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: None }]);
+        assert_eq!(s.ui(), vec![UiCommand::Sleep { line: Some(BottomLine::Installing { version: "0.3.2".into() }) }]);
         s.send(Input::Ui(UiEvent::SleepFinished));
         assert_eq!(s.actions(), vec![Action::InstallUpdate]);
     }

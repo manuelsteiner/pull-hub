@@ -146,6 +146,8 @@ pub enum SaveState {
 pub enum BottomLine {
     LowBattery { percent: u8 },
     Updated { version: String },
+    /// The sleep that installs a downloaded update.
+    Installing { version: String },
     PoweringOff,
 }
 

@@ -422,6 +422,14 @@ impl App {
             }
             loop {
                 match ui_events.try_recv() {
+                    // A touch during the dark self-test after an update: come
+                    // up when it passes instead of going back to sleep.
+                    Ok(UiEvent::Touched) if matches!(&self.self_test, Some((_, after)) if after == "sleep") => {
+                        info!("touched during the self-test: waking up after it");
+                        if let Some((_, after)) = &mut self.self_test {
+                            *after = "wake".into();
+                        }
+                    }
                     Ok(e) => self.input(Input::Ui(e)),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => panic!("UI thread ended"),

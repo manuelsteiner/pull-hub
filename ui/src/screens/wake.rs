@@ -51,6 +51,7 @@ impl WakeScreen {
         let (icon, text) = match &line {
             Some(Line::LowBattery { percent }) => (Some(IconKind::Battery), format!("{percent}%, charge soon")),
             Some(Line::Updated { version }) => (Some(IconKind::Check), format!("Updated to {version}")),
+            Some(Line::Installing { version }) => (Some(IconKind::Download), format!("Installing {version}")),
             Some(Line::PoweringOff) => (None, "Powering off".to_owned()),
             None => (None, String::new()),
         };

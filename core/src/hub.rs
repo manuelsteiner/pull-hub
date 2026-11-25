@@ -1021,7 +1021,7 @@ impl Hub {
                 let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() {
                     self.state = State::Sleeping { after: AfterSleep::DeepSleep };
-                    let line = self.low_battery().map(|p| BottomLine::LowBattery { percent: p });
+                    let line = self.sleep_line();
                     out.push(Action::Ui(UiCommand::Sleep { line }));
                 }
             }
@@ -1105,7 +1105,8 @@ impl Hub {
                 self.system_center_open = false;
                 self.stop_hotspot(out);
                 self.state = State::Sleeping { after: AfterSleep::InstallUpdate };
-                out.push(Action::Ui(UiCommand::Sleep { line: None }));
+                let line = self.status.update_ready.clone().map(|version| BottomLine::Installing { version });
+                out.push(Action::Ui(UiCommand::Sleep { line }));
             }
             (_, UiEvent::SystemCenterClosed) => self.system_center_open = false,
             (State::Ready, UiEvent::TileTapped(crate::ui::Tile::Setup)) => {
@@ -1250,6 +1251,14 @@ impl Hub {
             (Some((_, _, tz)), Some(t)) => (Some(local_day(t, tz)), tz),
             _ => (None, 0),
         }
+    }
+
+    /// The sleep animation's line: low battery first, else the update that
+    /// this sleep installs.
+    fn sleep_line(&self) -> Option<BottomLine> {
+        self.low_battery()
+            .map(|p| BottomLine::LowBattery { percent: p })
+            .or_else(|| self.status.update_ready.clone().map(|version| BottomLine::Installing { version }))
     }
 
     fn low_battery(&self) -> Option<u8> {

@@ -3,7 +3,7 @@
 
 use pull_core::ui::BottomLine as Line;
 
-use super::common::{BottomLine, IconKind, Rise};
+use super::common::{breathe, BottomLine, IconKind, Rise};
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text};
@@ -29,6 +29,8 @@ pub struct WakeScreen {
     finished: bool,
     /// Held on the first frame (the sleep animation waits for an update download).
     held: bool,
+    /// When the hold began: the line ("Installing x") breathes meanwhile.
+    held_since: u32,
 }
 
 impl WakeScreen {
@@ -46,7 +48,7 @@ impl WakeScreen {
         let word_x = (W - word.width()) / 2 + ls / 2;
         let word_y = px(top + 72.0 + 14.0);
         let line = BottomLine::new(&mut root, fonts.body);
-        WakeScreen { root, logo, word, word_x, word_y, line, has_line: false, mode: Mode::Wake, started: 0, finished: false, held: false }
+        WakeScreen { root, logo, word, word_x, word_y, line, has_line: false, mode: Mode::Wake, started: 0, finished: false, held: false, held_since: 0 }
     }
 
     fn set_line(&mut self, line: Option<Line>) {
@@ -84,6 +86,10 @@ impl WakeScreen {
     pub fn hold(&mut self, now: u32, held: bool) {
         self.held = held;
         self.started = now;
+        self.held_since = now;
+        if !held {
+            self.line.set_opa(1.0); // the sleep animation fades it from here
+        }
     }
 
     /// Which animation ran: the sleep animation reuses this screen.
@@ -121,7 +127,13 @@ impl WakeScreen {
                 self.logo.draw(o, c);
                 self.word.node().set_translate(0.0, 0.0);
                 self.word.node().set_opa(Tween::new(t0 + 200, 800, 1.0, 0.0, Ease::Ease).at(now));
-                self.line.set_opa(Tween::new(t0 + 2000, 800, 1.0, 0.0, Ease::Ease).at(now));
+                if self.held {
+                    // Downloading: the line breathes like the ready screen's hint
+                    // (from full, 2.6 s), so the wait reads as work in progress.
+                    self.line.set_opa(breathe(2600, self.held_since.saturating_sub(1300), now));
+                } else {
+                    self.line.set_opa(Tween::new(t0 + 2000, 800, 1.0, 0.0, Ease::Ease).at(now));
+                }
                 3200
             }
         };

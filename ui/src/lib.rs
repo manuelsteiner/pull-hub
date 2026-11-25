@@ -87,6 +87,10 @@ enum HoldTarget {
 
 pub struct Ui {
     _root: Node,
+    /// Background-coloured cover between the screens and the system center:
+    /// dims the screen behind the sheet (a plain fill; dimming the screen
+    /// itself would render it into a layer at every frame).
+    shade: Node,
     wake: WakeScreen,
     ready: ReadyScreen,
     shot: ShotScreen,
@@ -131,6 +135,8 @@ impl Ui {
             done: DoneScreen::new(&mut root, &fonts),
             clean: CleanScreen::new(&mut root, &fonts),
             clean_done: CleanDoneScreen::new(&mut root, &fonts),
+            // Above every screen, below the system center.
+            shade: Node::rect(&mut root, 0, 0, theme::W, theme::H, 0, theme::color::BG),
             // Created last: drawn above every screen.
             system: SystemCenter::new(&mut root, &fonts),
             _root: root,
@@ -156,6 +162,8 @@ impl Ui {
             // The system center scales the screen behind it around the centre.
             n.set_pivot(theme::W / 2, theme::H / 2);
         }
+        ui.shade.set_opa(0.0);
+        ui.shade.set_hidden(true);
         ui
     }
 
@@ -434,6 +442,9 @@ impl Ui {
             self.events.push(e);
         }
         let sheet = self.system.progress(now);
+        // Behind the system center: dim by 80 % (prototype `setSheet`).
+        self.shade.set_hidden(sheet <= 0.0);
+        self.shade.set_opa(0.8 * sheet);
         for (i, s) in SCREENS.into_iter().enumerate() {
             let o = self.fades[i].at(now);
             let visible = o > 0.0 || s == self.current;
@@ -441,18 +452,20 @@ impl Ui {
                 self.node(s).set_hidden(true);
                 continue;
             }
-            // Behind the system center: scale to .94 and dim (prototype `setSheet`).
+            // Behind the system center: scaled down (prototype `setSheet`).
             let behind = s == self.current && sheet > 0.0;
-            let (scale, dim) = if behind { (1.0 - 0.06 * sheet, 1.0 - 0.8 * sheet) } else { (1.0, 1.0) };
             let n = self.node(s);
-            n.set_opa(o * dim);
-            n.set_scale(scale);
+            n.set_opa(o);
+            n.set_scale(if behind { 1.0 - BEHIND_SHRINK * sheet } else { 1.0 });
             match s {
                 Screen::Wake => {
                     if self.wake.update(now) {
                         self.events.push(if self.current == Screen::Wake && self.fades[i].to > 0.0 { UiEvent::WakeFinished } else { UiEvent::SleepFinished });
                     }
                 }
+                // Covered by the sheet: its breathing hint pauses (invisible
+                // under the shade, and every change would redraw the screen).
+                Screen::Ready if behind => {}
                 Screen::Ready => {
                     if self.ready.update(now) && self.current == Screen::Ready {
                         self.events.push(UiEvent::HoldStart);
@@ -574,6 +587,13 @@ impl Ui {
 /// LVGL ticks. `now` returns milliseconds (the clock LVGL's tick uses).
 /// `backlight` sets the panel brightness (0x51 value), on this thread so it
 /// never interleaves with a flush.
+/// How much the screen behind the system center shrinks when the sheet is
+/// fully open (the prototype: 0.06, to 0.94).
+const BEHIND_SHRINK: f32 = 0.0;
+
+/// The UI loop's frame period (LVGL's refresh period, `LV_DEF_REFR_PERIOD`).
+const FRAME_MS: u32 = 16;
+
 pub fn run(
     mut ui: Ui,
     rx: Receiver<UiCommand>,
@@ -583,6 +603,7 @@ pub fn run(
     mut backlight: impl FnMut(u8),
 ) {
     loop {
+        let t0 = std::time::Instant::now();
         loop {
             match rx.try_recv() {
                 Ok(cmd) => ui.handle(now(), cmd),
@@ -592,6 +613,7 @@ pub fn run(
         }
         ui.touch(now(), touch());
         ui.update(now());
+        let t1 = std::time::Instant::now();
         if let Some(level) = ui.take_backlight() {
             backlight(level);
         }
@@ -600,12 +622,17 @@ pub fn run(
                 return;
             }
         }
-        // Animations run continuously at the refresh period; LVGL may ask for less.
-        let wait = match lv_timer_handler() {
+        let next = lv_timer_handler();
+        platform::UPDATE_US.fetch_add((t1 - t0).as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
+        platform::HANDLER_US.fetch_add(t1.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
+        // One loop per 16 ms frame: sleep only what is left of it (LVGL may
+        // ask for less). At least 1 ms, so lower-priority tasks get the CPU.
+        let wait = match next {
             NextTimerPeriod::Ready => 0,
-            NextTimerPeriod::AfterMs(ms) => ms.get().min(16),
-            NextTimerPeriod::Never => 16,
+            NextTimerPeriod::AfterMs(ms) => ms.get().min(FRAME_MS),
+            NextTimerPeriod::Never => FRAME_MS,
         };
-        std::thread::sleep(Duration::from_millis(wait.into()));
+        let spent = t0.elapsed().as_millis() as u32;
+        std::thread::sleep(Duration::from_millis(wait.saturating_sub(spent).max(1).into()));
     }
 }

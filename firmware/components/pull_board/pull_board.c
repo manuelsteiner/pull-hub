@@ -47,9 +47,10 @@ static const co5300_lcd_init_cmd_t lcd_init_cmds[] = {
 
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
-static SemaphoreHandle_t s_done;
-static uint16_t *s_dma;      /* internal DMA bounce buffer */
-static size_t s_dma_pixels;
+static SemaphoreHandle_t s_done; /* given by the DMA interrupt per color transfer */
+static bool s_pending;           /* a color transfer is in flight */
+static uint16_t *s_buf[2];       /* internal DMA buffers; LVGL renders into them */
+static size_t s_dma_pixels;      /* pixels per buffer */
 static esp_lcd_touch_handle_t s_touch;
 
 static bool IRAM_ATTR on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *ctx)
@@ -63,8 +64,8 @@ esp_err_t pull_display_init(bool v2, int max_lines)
 {
     s_done = xSemaphoreCreateBinary();
     s_dma_pixels = (size_t)LCD_H_RES * (size_t)max_lines;
-    s_dma = heap_caps_malloc(s_dma_pixels * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_done || !s_dma) return ESP_ERR_NO_MEM;
+    for (int i = 0; i < 2; i++) s_buf[i] = heap_caps_malloc(s_dma_pixels * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!s_done || !s_buf[0] || !s_buf[1]) return ESP_ERR_NO_MEM;
 
     const spi_bus_config_t bus = CO5300_PANEL_BUS_QSPI_CONFIG(LCD_PCLK, LCD_D0, LCD_D1, LCD_D2, LCD_D3, s_dma_pixels * 2);
     ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "spi bus");
@@ -87,10 +88,10 @@ esp_err_t pull_display_init(bool v2, int max_lines)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "init");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(s_panel, v2 ? V2_X_GAP : 0, 0), TAG, "gap");
     /* Black panel memory before the display goes on (see lcd_init_cmds). */
-    memset(s_dma, 0, s_dma_pixels * 2);
+    memset(s_buf[0], 0, s_dma_pixels * 2);
     for (int y = 0; y < LCD_V_RES; y += max_lines) {
         const int y2 = y + max_lines < LCD_V_RES ? y + max_lines : LCD_V_RES;
-        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y, LCD_H_RES, y2, s_dma), TAG, "clear");
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y, LCD_H_RES, y2, s_buf[0]), TAG, "clear");
         if (xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) != pdTRUE) return ESP_ERR_TIMEOUT;
     }
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");
@@ -98,15 +99,36 @@ esp_err_t pull_display_init(bool v2, int max_lines)
     return ESP_OK;
 }
 
+uint16_t *pull_display_buffer(int i)
+{
+    return (i == 0 || i == 1) ? s_buf[i] : NULL;
+}
+
+size_t pull_display_buffer_pixels(void)
+{
+    return s_dma_pixels;
+}
+
+esp_err_t pull_display_wait(void)
+{
+    if (!s_pending) return ESP_OK;
+    s_pending = false;
+    return xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
 esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixels)
 {
     if (!s_panel) return ESP_ERR_INVALID_STATE;
     const size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
     if (n > s_dma_pixels) return ESP_ERR_INVALID_SIZE;
-    memcpy(s_dma, pixels, n * 2);
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, x1, y1, x2 + 1, y2 + 1, s_dma), TAG, "draw");
-    /* The flush must not return before the bounce buffer is free again. */
-    return xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+    /* The previous transfer reads the other buffer (or the copy below): let it finish. */
+    ESP_RETURN_ON_ERROR(pull_display_wait(), TAG, "previous draw");
+    const bool ours = pixels == s_buf[0] || pixels == s_buf[1];
+    if (!ours) memcpy(s_buf[0], pixels, n * 2);
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, x1, y1, x2 + 1, y2 + 1, ours ? pixels : s_buf[0]), TAG, "draw");
+    s_pending = true;
+    /* Pixels from elsewhere went through s_buf[0]: finish before it is reused. */
+    return ours ? ESP_OK : pull_display_wait();
 }
 
 esp_err_t pull_display_brightness(uint8_t level)
@@ -120,6 +142,7 @@ esp_err_t pull_display_brightness(uint8_t level)
 esp_err_t pull_display_on(bool on)
 {
     if (!s_panel) return ESP_ERR_INVALID_STATE;
+    ESP_RETURN_ON_ERROR(pull_display_wait(), TAG, "last draw");
     if (!on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, false), TAG, "off");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(s_panel, !on), TAG, "sleep");
     if (on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");

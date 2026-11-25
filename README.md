@@ -79,9 +79,12 @@ Flash and monitor (release builds; `espflash.toml` adds the partition table and 
 ```sh
 cd /work/firmware
 cargo run --release                    # = espflash flash --monitor
+espflash flash --erase-parts otadata target/xtensa-esp32s3-espidf/release/pull-firmware   # after an update over Wi-Fi
 espflash monitor                       # monitor only
 espflash save-image --chip esp32s3 --merge target/xtensa-esp32s3-espidf/release/pull-firmware /tmp/merged.bin   # offline image
 ```
+
+espflash writes the app to `ota_0`. Once an update over Wi-Fi has run, the bootloader starts `ota_1` until the OTA data is reset, so flash with `--erase-parts otadata` (second line above) or the board keeps running the old build.
 
 After changing C code in `firmware/components/` (or `sdkconfig.defaults`), `touch firmware/sdkconfig.defaults`: esp-idf-sys only re-runs the ESP-IDF build when that file changes, otherwise the old object files are linked.
 

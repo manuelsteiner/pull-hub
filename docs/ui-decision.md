@@ -62,6 +62,18 @@ All timing comes from `ui/src/motion.rs`, a CSS-exact `cubic-bezier` solver. LVG
 
 Status row problem icons with their announce animation, the sync toast, wake and sleep line icons (battery, check), the system center (pull-down sheet with the screen behind scaling to 0.94 and dimming, menu with Setup and Info tiles, battery and update lines, Wi-Fi setup page with QR code, phone status and countdown, read-only Info page) and touch gestures (`ui/src/gesture.rs`: carousel drag with rubber band and spring back, pull-down and push-up with the 70 px snap, taps). The `system-center`, `status-row` and `carousel-drag` trial scenarios run the real `pull_core::hub::Hub` together with the view and scripted touches.
 
+## On the board (2026-11-25)
+
+First measurement: about 7 frames/s everywhere. The frame log (`UI: … frames/s; per frame: … px, update …, LVGL …`) showed why, and these fixed it:
+
+- Every frame redrew the whole screen: LVGL invalidates an object on every style change, even to the same value, and the screens set opacity and scale on full-screen nodes every frame. `lvx::Node` now caches its per-frame properties (position, size, opacity, hidden, translate, scale, radius, background, border) and `Text` its colour and width.
+- Pixel conversion through `embedded_graphics::Rgb565` cost 46 ms a frame; the buffer is now read as `u16` and byte-swapped.
+- LVGL renders straight into two internal DMA buffers (22 lines each, `lvx::register_double_buffered`); a flush waits only for the previous transfer, so rendering and DMA overlap. No copies.
+- The UI loop slept 16 ms after every frame, however long the frame took; it now sleeps what is left of 16 ms. The UI thread runs on core 1 at priority 8.
+- The screen behind the system center is no longer scaled (see the design spec) and is dimmed by a background-coloured cover instead of its own opacity; the ready screen's animations pause under the sheet.
+
+Now: idle ready screen about 54 frames/s, wake animation about 30, system-center pull-down about 28 (about 35 ms of work per frame, most of it LVGL rendering about 80,000 px). If more is needed: LVGL's second draw unit on core 0 (`LV_USE_OS`, `LV_DRAW_SW_DRAW_UNIT_CNT 2`). Console helpers: `drag` (a scripted finger) and `inval` (log what LVGL redraws).
+
 ## Next steps (with the board)
 
 1. Panel bring-up behind `platform::spawn`'s flush (esp_lcd QSPI for the detected revision), plus the 2 px rounder.

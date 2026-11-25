@@ -15,11 +15,20 @@ extern "C" {
 #endif
 
 /* QSPI panel on SPI2 (CS 12, CLK 11, D0-D3 4-7). Expander outputs (LCD reset,
- * display power) must be high before. `max_lines` = tallest flush area. */
+ * display power) must be high before. Allocates two internal DMA buffers of
+ * `max_lines` full-width lines each (the tallest flush area). */
 esp_err_t pull_display_init(bool v2, int max_lines);
-/* Send RGB565 pixels (already byte-swapped) for x1..x2, y1..y2 inclusive and
- * wait until the DMA transfer has finished. Coordinates must be even/odd aligned. */
+/* The two DMA buffers (i = 0, 1) and their size in pixels. LVGL renders into them. */
+uint16_t *pull_display_buffer(int i);
+size_t pull_display_buffer_pixels(void);
+/* Send RGB565 pixels (already byte-swapped) for x1..x2, y1..y2 inclusive.
+ * Waits for the previous transfer first. Pixels in one of the two buffers are
+ * sent without a copy and the call returns while DMA runs (the caller renders
+ * into the other buffer meanwhile); other pixels are copied and sent before it
+ * returns. Coordinates must be even/odd aligned. */
 esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixels);
+/* Wait until the last transfer has finished. */
+esp_err_t pull_display_wait(void);
 /* 0..255 (command 0x51). */
 esp_err_t pull_display_brightness(uint8_t level);
 /* Display on/off (sleep in/out); the expander cuts its power before deep sleep. */

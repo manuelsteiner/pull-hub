@@ -2,27 +2,62 @@
 //! through the `pull_board` C component; LVGL itself lives in `pull-ui`.
 //! The firmware never touches LVGL types.
 
+use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Mutex;
 
 use esp_idf_svc::sys;
 use log::{error, info};
 use pull_core::ui::{UiCommand, UiEvent};
 use pull_ui::platform::{self, DisplayConfig, Rect};
 
-/// Partial render buffer: 44 of 448 lines (even, ~1/10 screen, 32 KB).
-const LINES: usize = 44;
+/// Scripted touch samples from the console (`drag`), one per UI loop; they
+/// win over the touch controller while there are any left.
+static FAKE_TOUCH: Mutex<VecDeque<(i32, i32)>> = Mutex::new(VecDeque::new());
+
+/// Queue a straight drag from (x, y1) to (x, y2) in `steps` samples.
+pub fn drag(x: i32, y1: i32, y2: i32, steps: u32) {
+    let mut q = FAKE_TOUCH.lock().unwrap();
+    for i in 0..=steps as i32 {
+        q.push_back((x, y1 + (y2 - y1) * i / steps.max(1) as i32));
+    }
+}
+
+/// Each of the two render buffers: 22 of 448 lines (even, 16 KB of internal
+/// DMA RAM). LVGL renders into one while the other is sent to the panel.
+const LINES: usize = 22;
 
 pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiCommand>, Receiver<UiEvent>) {
     let bus = i2c_bus as usize; // raw handle crosses into the UI thread
     let cfg = DisplayConfig { buffer_lines: LINES, swap_bytes: true, even_areas: true, log_fps: true };
-    platform::spawn(cfg, 48 * 1024, move || {
+    // The UI thread runs on core 1 (Wi-Fi and BLE are pinned to core 0) above
+    // the other app threads (priority 5): animations are what the user sees.
+    // The pthread config applies to threads created by this one, so restore
+    // the default right after.
+    // SAFETY: plain ESP-IDF calls with a valid config struct.
+    unsafe {
+        let mut c = sys::esp_pthread_get_default_config();
+        c.prio = 8;
+        c.pin_to_core = 1;
+        sys::esp_pthread_set_cfg(&c);
+    }
+    let ui = platform::spawn(cfg, 48 * 1024, move || {
         // SAFETY: plain C calls into our board component, on the UI thread only.
         let rc = unsafe { sys::board::pull_display_init(v2, LINES as i32) };
-        if rc != sys::ESP_OK {
+        let buffers = if rc != sys::ESP_OK {
             error!("display init failed: {rc}");
+            None
         } else {
             crate::ota::DISPLAY_OK.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
+            // SAFETY: after a successful init both buffers exist, hold
+            // `pixels` u16s each, are never freed and are used by nothing but
+            // LVGL (rendering) and the panel driver (sending, via `flush`).
+            unsafe {
+                let n = sys::board::pull_display_buffer_pixels();
+                let (a, b) = (sys::board::pull_display_buffer(0), sys::board::pull_display_buffer(1));
+                Some((std::slice::from_raw_parts_mut(a, n), std::slice::from_raw_parts_mut(b, n)))
+            }
+        };
         // SAFETY: the bus handle stays valid for the program's lifetime (Board keeps it).
         let rc = unsafe { sys::board::pull_touch_init(bus as *mut _, v2) };
         if rc != sys::ESP_OK {
@@ -31,13 +66,18 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
         info!("UI thread: display and touch started");
         let flush = |a: Rect, px: &[u16]| {
             let (x2, y2) = (a.x + a.w as i32 - 1, a.y + a.h as i32 - 1);
-            // SAFETY: `px` holds w*h pixels and outlives the blocking call.
+            // SAFETY: `px` holds w*h pixels: one of the two DMA buffers (sent
+            // without a copy while LVGL renders into the other; the next draw
+            // waits for this one) or, on the host path, a slice copied first.
             let rc = unsafe { sys::board::pull_display_draw(a.x, a.y, x2, y2, px.as_ptr()) };
             if rc != sys::ESP_OK {
                 error!("flush {a:?} failed: {rc}");
             }
         };
         let touch = || {
+            if let Some(p) = FAKE_TOUCH.lock().unwrap().pop_front() {
+                return Some(p);
+            }
             let (mut x, mut y) = (0u16, 0u16);
             // SAFETY: plain C call with two out-pointers.
             unsafe { sys::board::pull_touch_read(&mut x, &mut y) }.then_some((x as i32, y as i32))
@@ -49,6 +89,12 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
                 error!("brightness {level} failed: {rc}");
             }
         };
-        (flush, touch, backlight)
-    })
+        (flush, touch, backlight, buffers)
+    });
+    // SAFETY: as above.
+    unsafe {
+        let c = sys::esp_pthread_get_default_config();
+        sys::esp_pthread_set_cfg(&c);
+    }
+    ui
 }

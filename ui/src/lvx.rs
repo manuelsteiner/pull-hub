@@ -52,9 +52,34 @@ pub fn ascent(font: Font) -> i32 {
 }
 
 /// Any object: position, size, opacity, transforms, visibility.
-pub struct Node(Wdg);
+///
+/// The screens set these every frame. LVGL redraws an object's whole area on
+/// every style change, even to the same value, so the per-frame properties
+/// are cached here and only sent when they change (a full-screen node set to
+/// the same opacity would otherwise redraw the screen at every frame).
+/// (The cache is boxed: screens hold hundreds of nodes by value, and the UI
+/// is built on the UI thread's stack.)
+pub struct Node(Wdg, Box<Cache>);
+
+/// The last values sent to LVGL (`None` = not set through this node yet).
+#[derive(Default)]
+struct Cache {
+    pos: Option<(i32, i32)>,
+    size: Option<(i32, i32)>,
+    opa: Option<u8>,
+    hidden: Option<bool>,
+    translate: Option<(i32, i32)>,
+    scale: Option<i32>,
+    radius: Option<i32>,
+    bg: Option<(u32, u8)>,
+    border: Option<(i32, u32)>,
+}
 
 impl Node {
+    fn wrap(w: Wdg) -> Node {
+        Node(w, Box::default())
+    }
+
     fn wdg(&mut self) -> &mut Wdg {
         &mut self.0
     }
@@ -63,11 +88,11 @@ impl Node {
     pub fn container(parent: &mut Node, x: i32, y: i32, w: i32, h: i32) -> Node {
         let mut o = Widget::new();
         o.remove_style_all();
-        let mut n = Node(Widget::leak(o));
+        let mut n = Node::wrap(Widget::leak(o));
         n.0.set_parent(parent.wdg());
         n.0.remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE | sys::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
-        n.0.set_pos(x, y);
-        n.0.set_size(w, h);
+        n.set_pos(x, y);
+        n.set_size(w, h);
         n
     }
 
@@ -78,7 +103,7 @@ impl Node {
         s.set_style_bg_color(lv_color_hex(crate::theme::color::resolve(crate::theme::color::BG)), MAIN);
         s.set_style_bg_opa(255, MAIN);
         s.remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
-        Node(s)
+        Node::wrap(s)
     }
 
     /// A filled rounded rectangle (page dots, grab bar).
@@ -91,28 +116,46 @@ impl Node {
     }
 
     pub fn set_pos(&mut self, x: i32, y: i32) {
-        self.0.set_pos(x, y);
+        if self.1.pos.replace((x, y)) != Some((x, y)) {
+            self.0.set_pos(x, y);
+        }
     }
     pub fn set_size(&mut self, w: i32, h: i32) {
-        self.0.set_size(w, h);
+        if self.1.size.replace((w, h)) != Some((w, h)) {
+            self.0.set_size(w, h);
+        }
     }
     pub fn set_radius(&mut self, r: i32) {
-        self.0.set_style_radius(r, MAIN);
+        if self.1.radius.replace(r) != Some(r) {
+            self.0.set_style_radius(r, MAIN);
+        }
     }
     pub fn set_bg(&mut self, color: u32, opa: f32) {
-        self.0.set_style_bg_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
-        self.0.set_style_bg_opa(opa8(opa), MAIN);
+        let v = (crate::theme::color::resolve(color), opa8(opa));
+        if self.1.bg.replace(v) != Some(v) {
+            self.0.set_style_bg_color(lv_color_hex(v.0), MAIN);
+            self.0.set_style_bg_opa(v.1, MAIN);
+        }
     }
     pub fn set_border(&mut self, width: i32, color: u32) {
-        self.0.set_style_border_width(width, MAIN);
-        self.0.set_style_border_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
-        self.0.set_style_border_opa(255, MAIN);
+        let v = (width, crate::theme::color::resolve(color));
+        if self.1.border.replace(v) != Some(v) {
+            self.0.set_style_border_width(v.0, MAIN);
+            self.0.set_style_border_color(lv_color_hex(v.1), MAIN);
+            self.0.set_style_border_opa(255, MAIN);
+        }
     }
     /// Opacity 0..=1 for the object and its children.
     pub fn set_opa(&mut self, opa: f32) {
-        self.0.set_style_opa(opa8(opa), MAIN);
+        let v = opa8(opa);
+        if self.1.opa.replace(v) != Some(v) {
+            self.0.set_style_opa(v, MAIN);
+        }
     }
     pub fn set_hidden(&mut self, hidden: bool) {
+        if self.1.hidden.replace(hidden) == Some(hidden) {
+            return;
+        }
         if hidden {
             self.0.add_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -120,14 +163,19 @@ impl Node {
         }
     }
     pub fn set_translate(&mut self, x: f32, y: f32) {
-        self.0.set_style_translate_x(x.round() as i32, MAIN);
-        self.0.set_style_translate_y(y.round() as i32, MAIN);
+        let v = (x.round() as i32, y.round() as i32);
+        if self.1.translate.replace(v) != Some(v) {
+            self.0.set_style_translate_x(v.0, MAIN);
+            self.0.set_style_translate_y(v.1, MAIN);
+        }
     }
     /// Uniform scale around the pivot (1.0 = no scale). Rendered through a layer.
     pub fn set_scale(&mut self, s: f32) {
         let v = (s * 256.0).round() as i32;
-        self.0.set_style_transform_scale_x(v, MAIN);
-        self.0.set_style_transform_scale_y(v, MAIN);
+        if self.1.scale.replace(v) != Some(v) {
+            self.0.set_style_transform_scale_x(v, MAIN);
+            self.0.set_style_transform_scale_y(v, MAIN);
+        }
     }
     pub fn set_pivot(&mut self, x: i32, y: i32) {
         self.0.set_style_transform_pivot_x(x, MAIN);
@@ -145,6 +193,10 @@ pub struct Text {
     pub font: Font,
     letter_space: i32,
     text: String,
+    /// Last colour set (resolved), to skip unchanged updates.
+    color: Option<u32>,
+    /// Pixel width of `text`, measured when the text or spacing changes.
+    width: i32,
 }
 
 impl Text {
@@ -155,9 +207,9 @@ impl Text {
         l.set_style_text_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
         // lv_label starts with the text "Text"; start empty to match `text`.
         l.set_text(c"");
-        let mut node = Node(Label::leak(l));
+        let mut node = Node::wrap(Label::leak(l));
         node.0.set_parent(parent.wdg());
-        Text { node, font, letter_space: 0, text: String::new() }
+        Text { node, font, letter_space: 0, text: String::new(), color: Some(crate::theme::color::resolve(color)), width: 0 }
     }
 
     fn label(&mut self) -> &mut Label<Wdg> {
@@ -171,19 +223,26 @@ impl Text {
         let c = CString::new(text).expect("no NUL in UI text");
         self.label().set_text(c.as_c_str());
         self.text = text.to_owned();
+        self.width = text_width(self.font, &self.text, self.letter_space);
     }
     pub fn text(&self) -> &str {
         &self.text
     }
     pub fn set_color(&mut self, color: u32) {
-        self.node.0.set_style_text_color(lv_color_hex(crate::theme::color::resolve(color)), MAIN);
+        let c = crate::theme::color::resolve(color);
+        if self.color.replace(c) != Some(c) {
+            self.node.0.set_style_text_color(lv_color_hex(c), MAIN);
+        }
     }
     pub fn set_letter_space(&mut self, px: i32) {
-        self.letter_space = px;
-        self.node.0.set_style_text_letter_space(px, MAIN);
+        if self.letter_space != px {
+            self.letter_space = px;
+            self.node.0.set_style_text_letter_space(px, MAIN);
+            self.width = text_width(self.font, &self.text, px);
+        }
     }
     pub fn width(&self) -> i32 {
-        text_width(self.font, &self.text, self.letter_space)
+        self.width
     }
     /// Place the label so its baseline is at `baseline_y` and its left edge at `x`.
     pub fn place_baseline(&mut self, x: i32, baseline_y: i32) {
@@ -229,7 +288,7 @@ impl Stroke {
             l.set_style_line_width(self.width, MAIN);
             l.set_style_line_color(lv_color_hex(crate::theme::color::resolve(self.color)), MAIN);
             l.set_style_line_rounded(true, MAIN);
-            let mut n = Node(Line::leak(l));
+            let mut n = Node::wrap(Line::leak(l));
             n.0.set_parent(self.parent.wdg());
             self.lines.push((n, Box::new([])));
         }
@@ -267,7 +326,7 @@ impl VCanvas {
         let mut c = Canvas::new();
         c.remove_style_all();
         c.set_buffer(raster.px.to_void_mut(), w as i32, h as i32, sys::lv_color_format_t_LV_COLOR_FORMAT_ARGB8888);
-        let mut node = Node(Canvas::leak(c));
+        let mut node = Node::wrap(Canvas::leak(c));
         node.0.set_parent(parent.wdg());
         node.set_pos(x, y);
         VCanvas { node, raster }
@@ -328,6 +387,12 @@ pub fn add_even_rounder(display: &mut lv_bevy_ecs::display::Display) {
         let area = unsafe { sys::lv_event_get_param(e) }.cast::<sys::lv_area_t>();
         // SAFETY: non-null for LV_EVENT_INVALIDATE_AREA; we only adjust its fields.
         if let Some(a) = unsafe { area.as_mut() } {
+            use std::sync::atomic::Ordering;
+            let log = &crate::platform::LOG_INVALIDATED;
+            if log.load(Ordering::Relaxed) > 0 {
+                log.fetch_sub(1, Ordering::Relaxed);
+                log::info!("invalidated x {}..{} y {}..{}", a.x1, a.x2, a.y1, a.y2);
+            }
             a.x1 &= !1;
             a.y1 &= !1;
             a.x2 |= 1;
@@ -337,5 +402,72 @@ pub fn add_even_rounder(display: &mut lv_bevy_ecs::display::Display) {
     // SAFETY: valid display; the callback is a plain function with no user data.
     unsafe {
         sys::lv_display_add_event_cb(display.raw_mut(), Some(rounder), sys::lv_event_code_t_LV_EVENT_INVALIDATE_AREA, core::ptr::null_mut());
+    }
+}
+
+/// LVGL's RGB565 pixels as plain `u16`s (no per-pixel conversion: going
+/// through `embedded_graphics::Rgb565` unpacks and repacks every channel).
+pub fn rgb565_words(px: &[lv_bevy_ecs::support::LvRgb565]) -> &[u16] {
+    const _: () = assert!(
+        std::mem::size_of::<lv_bevy_ecs::support::LvRgb565>() == 2 && std::mem::align_of::<lv_bevy_ecs::support::LvRgb565>() == 2
+    );
+    // SAFETY: LvRgb565 is a struct with a single u16 field (checked above: same
+    // size and alignment as u16) and no invalid bit patterns, so the slice can
+    // be viewed as u16s of the same length for the same lifetime.
+    unsafe { std::slice::from_raw_parts(px.as_ptr().cast::<u16>(), px.len()) }
+}
+
+/// `flush(area, pixels, last area of the frame)`.
+type FlushFn = Box<dyn FnMut(crate::platform::Rect, &[u16], bool)>;
+
+/// What the two-buffer flush callback needs (LVGL user data of the display).
+struct DoubleFlush {
+    swap: bool,
+    flush: FlushFn,
+}
+
+/// Let LVGL render straight into two caller-owned buffers (partial mode).
+/// `flush(area, pixels, last)` gets the rendered pixels (byte-swapped in
+/// place if `swap`) and may return before they are sent, as long as it does
+/// not return before the *previous* flush's pixels are sent: LVGL renders the
+/// next area into the other buffer meanwhile. Call once per display.
+pub fn register_double_buffered(
+    display: &mut lv_bevy_ecs::display::Display,
+    a: &'static mut [u16],
+    b: &'static mut [u16],
+    swap: bool,
+    flush: impl FnMut(crate::platform::Rect, &[u16], bool) + 'static,
+) {
+    unsafe extern "C" fn flush_cb(disp: *mut sys::lv_display_t, area: *const sys::lv_area_t, px: *mut u8) {
+        // SAFETY: the user data was set below to a leaked DoubleFlush and is
+        // only used on the UI thread, from this callback.
+        let st = unsafe { &mut *sys::lv_display_get_user_data(disp).cast::<DoubleFlush>() };
+        // SAFETY: LVGL passes the area being flushed; it is valid for this call.
+        let a = unsafe { &*area };
+        let (w, h) = ((a.x2 - a.x1 + 1) as usize, (a.y2 - a.y1 + 1) as usize);
+        // SAFETY: `px` is the start of one of our two buffers (u16-aligned,
+        // allocated for at least the tallest area), holding w*h rendered
+        // pixels that nothing else touches until flush_ready below.
+        let pixels = unsafe { std::slice::from_raw_parts_mut(px.cast::<u16>(), w * h) };
+        if st.swap {
+            for v in pixels.iter_mut() {
+                *v = v.swap_bytes();
+            }
+        }
+        // SAFETY: valid display pointer for this call.
+        let last = unsafe { sys::lv_display_flush_is_last(disp) };
+        (st.flush)(crate::platform::Rect { x: a.x1, y: a.y1, w: w as u32, h: h as u32 }, pixels, last);
+        // SAFETY: valid display pointer; see the contract above.
+        unsafe { sys::lv_display_flush_ready(disp) };
+    }
+    let bytes = (a.len().min(b.len()) * 2) as u32;
+    let state = Box::into_raw(Box::new(DoubleFlush { swap, flush: Box::new(flush) }));
+    // SAFETY: both buffers are 'static and exclusively LVGL's from here on;
+    // the leaked state lives as long as the display (never deleted).
+    unsafe {
+        let d = display.raw_mut();
+        sys::lv_display_set_buffers(d, a.as_mut_ptr().cast(), b.as_mut_ptr().cast(), bytes, sys::lv_display_render_mode_t_LV_DISPLAY_RENDER_MODE_PARTIAL);
+        sys::lv_display_set_flush_cb(d, Some(flush_cb));
+        sys::lv_display_set_user_data(d, state.cast());
     }
 }

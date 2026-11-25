@@ -26,6 +26,9 @@ commands:
   queue                offline queue
   ble                  ShotStopper link
   clock                system time, RTC, hub wall clock
+  inval <n>            log the next n areas LVGL redraws (what changes when nothing should)
+  drag <x> <y1> <y2> <steps>  a scripted finger drag, one sample per UI frame
+                       (system center: drag 184 4 300 20; close: drag 184 300 4 20)
   ota                  partitions and update state";
 
 /// Read lines from the console and forward them.

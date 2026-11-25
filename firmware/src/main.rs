@@ -496,6 +496,11 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["inval", n] => pull_ui::platform::LOG_INVALIDATED.store(n.parse().unwrap_or(20), std::sync::atomic::Ordering::Relaxed),
+            ["drag", x, y1, y2, steps] => match (x.parse(), y1.parse(), y2.parse(), steps.parse()) {
+                (Ok(x), Ok(y1), Ok(y2), Ok(n)) => display::drag(x, y1, y2, n),
+                _ => println!("drag <x> <y1> <y2> <steps>"),
+            },
             ["theme", t] => match *t {
                 "dark" => self.input(Input::ThemeMode(ThemeMode::Dark)),
                 "light" => self.input(Input::ThemeMode(ThemeMode::Light)),

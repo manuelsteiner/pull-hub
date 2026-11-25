@@ -10,6 +10,9 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "driver/i2s_std.h"
+#include "esp_codec_dev.h"
+#include "esp_codec_dev_defaults.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -190,6 +193,76 @@ esp_err_t pull_touch_sleep(void)
 {
     if (!s_touch) return ESP_ERR_INVALID_STATE;
     return esp_lcd_touch_enter_sleep(s_touch);
+}
+
+/* ---- sound (EXPERIMENT) ---- */
+
+#define AUDIO_RATE 16000
+#define AUDIO_MCLK 16
+#define AUDIO_BCLK 9
+#define AUDIO_WS 45
+#define AUDIO_DOUT 8
+#define AUDIO_PA 46
+
+static esp_codec_dev_handle_t s_speaker;
+
+esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
+{
+    i2s_chan_handle_t tx = NULL;
+    i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    chan.auto_clear = true; /* silence, not the last samples, when the queue runs dry */
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&chan, &tx, NULL), TAG, "i2s channel");
+    const i2s_std_config_t std = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
+        .gpio_cfg = {
+            .mclk = AUDIO_MCLK,
+            .bclk = AUDIO_BCLK,
+            .ws = AUDIO_WS,
+            .dout = AUDIO_DOUT,
+            .din = I2S_GPIO_UNUSED,
+        },
+    };
+    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(tx, &std), TAG, "i2s std");
+    ESP_RETURN_ON_ERROR(i2s_channel_enable(tx), TAG, "i2s enable");
+
+    audio_codec_i2s_cfg_t i2s_cfg = { .port = I2S_NUM_0, .tx_handle = tx };
+    const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
+    audio_codec_i2c_cfg_t i2c_cfg = { .port = 0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = bus };
+    const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+    const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
+    if (!data_if || !ctrl_if || !gpio_if) return ESP_ERR_NO_MEM;
+    es8311_codec_cfg_t es = {
+        .ctrl_if = ctrl_if,
+        .gpio_if = gpio_if,
+        .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
+        .pa_pin = AUDIO_PA,
+        .pa_reverted = false,
+        .master_mode = false,
+        .use_mclk = true,
+        .hw_gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 },
+    };
+    const audio_codec_if_t *codec_if = es8311_codec_new(&es);
+    if (!codec_if) return ESP_FAIL;
+    esp_codec_dev_cfg_t dev = { .dev_type = ESP_CODEC_DEV_TYPE_OUT, .codec_if = codec_if, .data_if = data_if };
+    s_speaker = esp_codec_dev_new(&dev);
+    if (!s_speaker) return ESP_FAIL;
+    esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 1, .sample_rate = AUDIO_RATE };
+    if (esp_codec_dev_open(s_speaker, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    ESP_LOGI(TAG, "audio ready (ES8311, %d Hz)", AUDIO_RATE);
+    return pull_audio_volume(volume);
+}
+
+esp_err_t pull_audio_volume(int volume)
+{
+    if (!s_speaker) return ESP_ERR_INVALID_STATE;
+    return esp_codec_dev_set_out_vol(s_speaker, volume) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t pull_audio_play(const int16_t *samples, size_t count)
+{
+    if (!s_speaker) return ESP_ERR_INVALID_STATE;
+    return esp_codec_dev_write(s_speaker, (void *)samples, (int)(count * 2)) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t pull_fs_mount(const char *base, const char *label)

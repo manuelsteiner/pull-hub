@@ -5,5 +5,7 @@ dependencies:
   espressif/esp_lcd_co5300: "^2.1.0"
   espressif/esp_lcd_touch_cst816s: "^1.1.1~1"
   espressif/esp_lcd_touch_ft5x06: "^1.1.0~1"
+  # ES8311 codec and I2S for sound (EXPERIMENT; as Waveshare's BSP uses it).
+  espressif/esp_codec_dev: "==1.6.2"
   # LittleFS for the offline shot queue (partition "queue").
   joltwallet/littlefs: "^1.23.1"

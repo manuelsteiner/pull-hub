@@ -3,6 +3,7 @@
 //! BLE, net (Wi-Fi, API, hotspot, OTA), SSE, console; this main loop owns the
 //! hub and turns its actions into hardware, network and UI calls.
 
+mod audio;
 mod bags;
 mod ble;
 mod board;
@@ -69,6 +70,9 @@ struct App {
     tz_sent: Option<i64>,
     /// BOOT while awake: sleep (from the ready screen).
     boot_button: power::BootButton,
+    /// EXPERIMENT: sound, and the problems last heard (new ones sound).
+    audio: audio::Audio,
+    problems_heard: pull_core::ui::Problems,
     /// When the last ShotStopper write was handed to the BLE thread.
     ble_write_at: u64,
 }
@@ -133,6 +137,8 @@ fn main() {
         warn!("no reed switch: the ShotStopper's status stands in for the valve (console: reed on)");
         NoReed::new(ReedConfig::default().flush_below_ms)
     });
+    let volume = app_volume(&settings);
+    let audio = audio::Audio::start(board.bus.raw(), volume);
     let mut app = App {
         hub,
         no_reed,
@@ -151,6 +157,8 @@ fn main() {
         rtc_synced: false,
         tz_sent: None,
         boot_button: power::BootButton::new(),
+        audio,
+        problems_heard: Default::default(),
         ble_write_at: 0,
     };
     if app.self_test.is_none() {
@@ -278,6 +286,9 @@ impl App {
     fn act(&mut self, a: Action) {
         match a {
             Action::Ui(c) => {
+                if let Some(s) = audio::for_command(&c, &mut self.problems_heard) {
+                    self.audio.play(s);
+                }
                 let _ = self.ui.send(c);
             }
             Action::SaveShot(r) => {
@@ -476,7 +487,12 @@ impl App {
                             *after = "wake".into();
                         }
                     }
-                    Ok(e) => self.input(Input::Ui(e)),
+                    Ok(e) => {
+                        if let Some(s) = audio::for_event(&e) {
+                            self.audio.play(s);
+                        }
+                        self.input(Input::Ui(e));
+                    }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => panic!("UI thread ended"),
                 }
@@ -596,6 +612,19 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            ["sound", name] => match audio::Sound::from_name(name) {
+                Some(s) => self.audio.play(s),
+                None => println!("sounds: {}", audio::Sound::ALL.map(audio::Sound::name).join(" ")),
+            },
+            ["vol", n] => match n.parse::<u8>() {
+                Ok(v) if v <= 100 => {
+                    self.settings.set_u32(settings::VOLUME, u32::from(v));
+                    self.audio.set_volume(v);
+                    self.audio.play(audio::Sound::Success);
+                    println!("volume {v} (stored)");
+                }
+                _ => println!("vol <0-100>"),
+            },
             ["reed", v @ ("on" | "off")] => {
                 let fitted = *v == "on";
                 self.settings.set_u32(settings::NO_REED, u32::from(!fitted));
@@ -673,4 +702,9 @@ fn log_ram(after: &str) {
         )
     };
     info!("RAM after {after}: internal {} KB free (largest {} KB), PSRAM {} KB free", free / 1024, block / 1024, psram / 1024);
+}
+
+/// EXPERIMENT: the stored sound volume (default 50: quiet, a kitchen early).
+fn app_volume(settings: &Settings) -> u8 {
+    settings.get_u32(settings::VOLUME).map_or(50, |v| v.min(100) as u8)
 }

@@ -6,6 +6,7 @@
  * Called from Rust through esp-idf-sys bindings (module `board`).
  */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "driver/i2c_master.h"
@@ -40,6 +41,14 @@ esp_err_t pull_touch_init(i2c_master_bus_handle_t bus, bool v2);
 bool pull_touch_read(uint16_t *x, uint16_t *y);
 /* Low-power mode before deep sleep. */
 esp_err_t pull_touch_sleep(void);
+
+/* Sound (EXPERIMENT): ES8311 codec on the shared I2C bus, I2S0 (MCLK 16,
+ * BCLK 9, WS 45, DOUT 8), speaker amplifier on GPIO46; pins as Waveshare's
+ * BSP. 16 kHz mono 16-bit. `volume` 0..100. */
+esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume);
+esp_err_t pull_audio_volume(int volume);
+/* Play signed 16-bit mono samples; blocks until they are queued to I2S. */
+esp_err_t pull_audio_play(const int16_t *samples, size_t count);
 
 /* Mount LittleFS from partition `label` at `base` (formatted if blank). */
 esp_err_t pull_fs_mount(const char *base, const char *label);

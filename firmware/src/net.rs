@@ -560,6 +560,13 @@ impl Net {
         if let Err(e) = self.wifi.set_configuration(&Configuration::Mixed(self.client_cfg(), ap)) {
             return warn!("hotspot: {e}");
         }
+        // A phone that leaves without signing off (iPhones go quiet) is only
+        // dropped after this; the default is 300 s, the whole session.
+        // SAFETY: plain ESP-IDF call; Wi-Fi is started in Mixed mode above.
+        let rc = unsafe { sys::esp_wifi_set_inactive_time(sys::wifi_interface_t_WIFI_IF_AP, 20) };
+        if rc != sys::ESP_OK {
+            warn!("hotspot inactive time: {rc}");
+        }
         let ap_ip = self.wifi.wifi().ap_netif().get_ip_info().map(|i| i.ip.octets()).unwrap_or([192, 168, 71, 1]);
         let (saved_tx, saved_rx) = channel();
         // First scan right away, before a phone has joined.

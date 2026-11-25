@@ -7,7 +7,7 @@
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
 # Output: firmware/target/ota/hub/{manifest.json, hub-<build>.bin}
-# Upload both into /hub/ on the update host: the .bin first, the manifest last, so a hub
+# Upload both into /hub/dev/ (test board) or /hub/ on the update host: the .bin first, the manifest last, so a hub
 # never sees a manifest whose image is not there yet. Serve them with a Content-Length
 # (plain static files do).
 set -euo pipefail
@@ -85,7 +85,7 @@ sign)
 }
 EOF
   echo "build $BUILD ($VERSION), $SIZE bytes, signature verified"
-  echo "upload: $OUT/$FILE, then $OUT/manifest.json  ->  <update host>/hub/"
+  echo "upload: $OUT/$FILE, then $OUT/manifest.json  ->  <update host>/hub/dev/ (test board) or /hub/"
   ;;
 *)
   sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'

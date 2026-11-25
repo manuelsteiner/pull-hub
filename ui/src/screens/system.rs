@@ -819,9 +819,9 @@ impl SystemCenter {
         let bh = m.battery_icon.h;
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);
-        // The update: one pill, download icon + "Install update 0.3.2", under
-        // the battery line (in its place when there is no battery).
-        let y = if has_battery { m.lines_top + lh + px(10.0) } else { m.lines_top };
+        // The update: one pill, download icon + "Install update 0.3.2", at the
+        // bottom under the battery line (also when there is no battery line).
+        let y = m.lines_top + lh + px(10.0);
         let shown = info.update_ready.is_some();
         m.install.set_hidden(!shown);
         match &info.update_ready {

@@ -792,7 +792,7 @@ impl Hub {
             };
             row("Server", v, Some(false))
         };
-        let battery = self.battery.map_or_else(|| "unknown".into(), |p| format!("{p}%"));
+        let battery = self.battery.map_or_else(|| "none".into(), |p| format!("{p}%"));
         // Its own update (FF19) when it reports one: "build 3 at power-on".
         let stopper = match (self.links.stopper, &self.stopper_update) {
             (false, _) => "not found".into(),

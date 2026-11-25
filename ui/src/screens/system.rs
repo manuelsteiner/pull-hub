@@ -718,22 +718,25 @@ impl SystemCenter {
         self.layout_tiles(info.clean);
         let m = &mut self.menu;
         let lh = self.fonts.small.line_height;
-        // Battery line: icon only when low.
+        // Battery line: icon only when low; no line without a battery.
+        let has_battery = info.battery_percent.is_some();
         let txt = match (info.battery_percent, info.battery_low) {
             (Some(p), true) => format!("Battery {p}%, charge soon"),
             (Some(p), false) => format!("Battery {p}%"),
-            (None, _) => "Battery".into(),
+            (None, _) => String::new(),
         };
         m.battery.set_text(&txt);
-        let low = info.battery_low;
+        m.battery.node().set_hidden(!has_battery);
+        let low = info.battery_low && has_battery;
         let (iw, gap) = if low { (m.battery_icon.w, px(6.0)) } else { (0, 0) };
         let x = (W - iw - gap - m.battery.width()) / 2;
         m.battery_icon.node().set_hidden(!low);
         let bh = m.battery_icon.h;
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);
-        // Update line: download icon + "Update 0.3.2 ready", the "Install now" pill under it.
-        let y = m.lines_top + lh + px(6.0);
+        // Update line: download icon + "Update 0.3.2 ready", the "Install now"
+        // pill under it; in the battery line's place when there is none.
+        let y = if has_battery { m.lines_top + lh + px(6.0) } else { m.lines_top };
         let shown = info.update_ready.is_some();
         m.update_icon.node().set_hidden(!shown);
         m.update.node().set_hidden(!shown);

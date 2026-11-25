@@ -1,6 +1,6 @@
 [package]
 name = "pull-firmware"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2021"
 resolver = "2"
 rust-version = "1.82"
@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 # Every release for updates over Wi-Fi raises `build` by at least 1 (the hub
 # installs only a higher build); `version` is for display. tools/ota-release.sh.
 [package.metadata.ota]
-build = 12
+build = 13
 
 [[bin]]
 name = "pull-firmware"

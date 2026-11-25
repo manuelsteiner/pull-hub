@@ -96,7 +96,9 @@ pub fn rollback() -> ! {
 /// aborts the download (a shot started). Does not change the boot slot.
 pub fn download(mut body: impl FnMut(&mut [u8]) -> Result<usize, String>, size: u64, sha256_hex: &str, busy: &AtomicBool) -> Result<(), String> {
     let mut ota = EspOta::new().map_err(|e| e.to_string())?;
-    let mut update = ota.initiate_update().map_err(|e| e.to_string())?;
+    // Erase sector by sector while writing: erasing the whole 7 MB slot up
+    // front blocks a CPU long enough to trip the task watchdog.
+    let mut update = ota.initiate_update_with_known_size(sys::OTA_WITH_SEQUENTIAL_WRITES as usize).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 4096];
     let mut total = 0u64;

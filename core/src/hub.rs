@@ -189,7 +189,7 @@ pub enum Input {
     Battery(u8),
     /// Debug: the ready screen never sleeps on its own (console `awake`).
     StayAwake(bool),
-    /// The BOOT button was pressed (awake): sleep now, from the ready screen.
+    /// BOOT or a short PWR press (awake): sleep now, from the ready screen.
     SleepButton,
     /// The update download asked for with `Action::DownloadUpdate` ended
     /// (true: written and verified).

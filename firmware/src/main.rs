@@ -449,6 +449,11 @@ impl App {
                 if ev.long_press {
                     info!("PWR long press");
                     self.input(Input::PowerLongPress);
+                } else if ev.short_press {
+                    // Like a phone's side button: a short press sleeps (as BOOT).
+                    // Waking with PWR needs the expander INT wire (GPIO18).
+                    info!("PWR short press");
+                    self.input(Input::SleepButton);
                 }
                 if ev.vbus_in || ev.vbus_out || ev.charge_done {
                     info!("PMU events: {ev:?}");

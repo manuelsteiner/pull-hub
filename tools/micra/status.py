@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only look at a La Marzocco Linea Micra over Bluetooth.
 
-Finds the Micra, signs in with its BLE token, reads machine mode, boilers and
+Finds the Micra, signs in with its BLE token, reads machine mode, water tank, boilers and
 the Device Information strings, and disconnects. It never writes to the command
 characteristic (0b...): the only writes are the sign-in (token) and the names
 of the values asked for, as the La Marzocco app does.
@@ -70,8 +70,8 @@ async def main():
                 print(f"{k:>12}: {bytes(await client.read_gatt_char(full(short))).decode(errors='replace').strip(chr(0))}")
             except Exception as e:  # not every unit has every string
                 print(f"{k:>12}: ({e})")
-        mode = await ask(client, "machineMode")
-        print(f"{'mode':>12}: {mode}")
+        for name in ("machineMode", "tankStatus", "isPlumbedIn", "smartStandBy", "machineCapabilities"):
+            print(f"{name:>12}: {await ask(client, name)}")
         boilers = await ask(client, "boilers")
         if isinstance(boilers, list):
             for b in boilers:

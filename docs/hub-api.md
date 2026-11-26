@@ -20,11 +20,10 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
      "added_at": 1795100000, "last_pulled_at": 1795150000,
      "image": "/hub/beans/…/image?v=gatomboya_cut_x1.png"}
   ],
-  "pick": {"bean_id": "…", "at": 1795158000}
+  "pick": {"bean_id": "…", "at": 1795158000},
+  "machine": {"id": "…", "name": "Micra", "model": "LINEA MICRA", "serial": "MR000000",
+              "ble_token": "<64 characters>"}
 }
-```
-
-```json
 ```
 
 `tz` is the hub's time zone as a POSIX TZ rule (summer time included; `core/src/tz.rs`
@@ -37,6 +36,12 @@ that bean on any hub (`null` if never pulled). `pick` is the phone's pick for
 this hub or `null`. `version` changes whenever this content changes.
 `server_time` doubles as the hub's clock until SNTP runs. Maps to
 `core::hub::Input::{Beans, WallClock}`.
+
+`machine` is the espresso machine this hub is assigned to (with no assignment: the only
+machine when there is exactly one), or `null`. `ble_token` is the machine's Bluetooth token
+(64 printable ASCII characters) or `null` while unset; see `docs/micra.md`. A new or removed
+token changes `version`. The hub only reads it: there is no endpoint to send it back. Not yet
+used by the firmware (`HubState::parse` ignores it).
 
 `image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
 `v` parameter is the file name, which changes with every upload, so the hub

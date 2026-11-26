@@ -14,7 +14,8 @@ Decided 2026-11-26; nothing on the hub is built yet.
 | Coffee temperature, steam on and level, smart standby | the Micra itself | it stores them; hub and phone read and write the machine, nobody keeps a copy that could disagree |
 | Micra BLE token | the backend (a machine record) | every controller (hub, iOS app) needs the same value, and the Micra does not hand it out |
 
-The hub fetches the token like the bean data and keeps a copy in NVS (works offline and after a
+The hub fetches the token like the bean data (`machine.ble_token` in `GET /hub/state`,
+`docs/hub-api.md`; built in pull-web, 2026-11-26) and keeps a copy in NVS (works offline and after a
 restart without Wi-Fi). `secrets.rs` only gives a starting value during development. The iOS app
 fetches it at runtime after signing in; it is not part of the app. The token only changes when
 the Micra is paired again.

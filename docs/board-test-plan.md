@@ -43,7 +43,8 @@ board. Work through it in order; each step names the console command
 
 1. `pmu`: battery mV and %, VBUS, charge state. Plug and unplug USB: log
    `PMU events` with vbus_in/vbus_out.
-2. Hold PWR 1.5 s: "Powering off" animation, then off. PWR turns it on again.
+2. Hold PWR 1.5 s on the ready screen: "Slide to power off"; slide it: "Powering off"
+   animation, then off. PWR turns it on again. Cancel, a short press or 10 s close it.
    A short PWR press sleeps, like BOOT (waking with PWR needs the expander INT wire).
    Hold PWR 6 s on a hung hub (or with the firmware stopped): the PMU restarts the
    board by itself (hard reset).

@@ -479,6 +479,18 @@ fn main() {
         play_hub(&fb, &mut ui, name, end, s);
         HOTSPOT_UP_MS.store(300, Ordering::Relaxed);
     }
+    if run("power-off") {
+        // A 1.5 s press on PWR (the PMU's long-press interrupt).
+        // "Slide to power off": a short slide springs back, the second one
+        // goes all the way.
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Hub(Input::PowerLongPress)),
+            (5000, Step::Drag { a: (60, 131), b: (180, 133), ms: 400 }),
+            (6500, Step::Drag { a: (60, 131), b: (340, 133), ms: 600 }),
+        ]);
+        play_hub(&fb, &mut ui, "power-off", 11_000, s);
+    }
     if run("hotspot-saved") {
         // Setup page, the phone joins and saves: the hotspot stops and the
         // system center closes straight to the ready screen (no menu flash).

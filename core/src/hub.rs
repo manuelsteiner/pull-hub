@@ -47,6 +47,8 @@ pub struct HubConfig {
     pub hotspot_ms: Ms,
     /// Give up on a hotspot that has not reported `Up` by then.
     pub hotspot_start_ms: Ms,
+    /// "Slide to power off" goes away untouched after this.
+    pub power_confirm_ms: Ms,
     /// Below this battery level the wake and sleep screens warn.
     pub low_battery_percent: u8,
     /// Target used when there are no beans.
@@ -72,6 +74,7 @@ impl Default for HubConfig {
             default_latch_ms: 3_000,
             hotspot_ms: 300_000,
             hotspot_start_ms: 20_000,
+            power_confirm_ms: 10_000,
             low_battery_percent: 15,
             default_target_g: 36,
             remote_answer_ms: 3_000,
@@ -336,6 +339,8 @@ pub struct Hub {
     shown: Problems,
     /// Debug: no idle sleep on the ready screen.
     stay_awake: bool,
+    /// "Slide to power off" shows until then (PWR held 1.5 s on the ready screen).
+    power_confirm_until: Option<Ms>,
     beans: Vec<Bean>,
     pick: Option<PhonePick>,
     /// Bag images by bean id.
@@ -388,6 +393,7 @@ impl Hub {
             grace_until: 0,
             shown: Links::default().problems(),
             stay_awake: false,
+            power_confirm_until: None,
             beans: Vec::new(),
             pick: None,
             bags: BTreeMap::new(),
@@ -513,6 +519,8 @@ impl Hub {
                 self.location = (lat, lon);
                 self.update_theme(now, &mut out);
             }
+            // A short press while "Slide to power off" shows cancels it (as on a phone).
+            Input::SleepButton if self.power_confirm_until.is_some() => self.cancel_power_confirm(&mut out),
             Input::SleepButton => match self.state {
                 State::Ready => {
                     self.system_center_open = false;
@@ -550,13 +558,20 @@ impl Hub {
                 }
             }
             Input::Ui(e) => self.ui_event(now, e, &mut out),
+            // Like a phone: ask first ("Slide to power off"), and only on the
+            // ready screen. During a shot, cleaning or anything else it is
+            // ignored; a hung hub still has the PMU's 6 s hard reset.
             Input::PowerLongPress => {
-                if !matches!(self.state, State::Off | State::Asleep) {
-                    self.stop_hotspot(&mut out);
-                    self.state = State::Sleeping { after: AfterSleep::PowerOff };
-                    out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
+                if self.state == State::Ready && self.power_confirm_until.is_none() {
+                    self.power_confirm_until = Some(now + self.cfg.power_confirm_ms);
+                    self.last_activity = now;
+                    out.push(Action::Ui(UiCommand::PowerConfirm(true)));
                 }
             }
+        }
+        // Anything that leaves the ready screen (a shot, a cleaning run, sleep) takes it away.
+        if self.power_confirm_until.is_some() && self.state != State::Ready {
+            self.cancel_power_confirm(&mut out);
         }
         // Going to sleep or off disarms: a manual shot is for the shot you are about to pull.
         if self.manual_armed && matches!(self.state, State::Sleeping { .. } | State::Asleep | State::Off) {
@@ -1024,7 +1039,16 @@ impl Hub {
         self.state = State::Done { id };
     }
 
+    fn cancel_power_confirm(&mut self, out: &mut Vec<Action>) {
+        if self.power_confirm_until.take().is_some() {
+            out.push(Action::Ui(UiCommand::PowerConfirm(false)));
+        }
+    }
+
     fn tick(&mut self, now: Ms, out: &mut Vec<Action>) {
+        if self.power_confirm_until.is_some_and(|t| now >= t) {
+            self.cancel_power_confirm(out);
+        }
         // The grace period may just have ended: unknown links become problems.
         self.update_shown(now, out);
         // A download that never answers: give up, sleep anyway.
@@ -1068,7 +1092,7 @@ impl Hub {
                     }
                 }
                 let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
-                if idle && !self.system_center_open && self.hotspot_until.is_none() {
+                if idle && !self.system_center_open && self.hotspot_until.is_none() && self.power_confirm_until.is_none() {
                     self.go_to_sleep(now, out);
                 }
             }
@@ -1094,7 +1118,19 @@ impl Hub {
 
     fn ui_event(&mut self, now: Ms, e: UiEvent, out: &mut Vec<Action>) {
         self.last_activity = now;
+        // Touching the slider keeps it up.
+        if let Some(t) = &mut self.power_confirm_until {
+            *t = (*t).max(now + self.cfg.power_confirm_ms);
+        }
         match (&self.state, e) {
+            (State::Ready, UiEvent::PowerOffConfirmed) if self.power_confirm_until.is_some() => {
+                self.cancel_power_confirm(out);
+                self.system_center_open = false;
+                self.stop_hotspot(out);
+                self.state = State::Sleeping { after: AfterSleep::PowerOff };
+                out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
+            }
+            (_, UiEvent::PowerOffCancelled) => self.cancel_power_confirm(out),
             (State::Wake, UiEvent::WakeFinished) => self.enter_ready(now, out),
             (&State::Sleeping { after }, UiEvent::SleepFinished) => {
                 let (action, state) = match after {

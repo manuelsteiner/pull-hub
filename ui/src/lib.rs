@@ -31,6 +31,7 @@ use screens::{
     done::DoneScreen,
     flush::FlushScreen,
     logo::Renderer,
+    power::PowerConfirm,
     ready::ReadyScreen,
     shot::ShotScreen,
     system::{Page, SliderKind, SystemCenter, PULL_ZONE_PX},
@@ -69,6 +70,9 @@ enum TouchMode {
     Slider { which: SliderKind, x0: i32, engaged: bool },
     /// Holding a hold pill.
     Hold(HoldTarget),
+    /// On the power-off knob (true) or elsewhere while it shows (false):
+    /// nothing under it takes the touch.
+    Power(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +103,7 @@ pub struct Ui {
     clean: CleanScreen,
     clean_done: CleanDoneScreen,
     system: SystemCenter,
+    power: PowerConfirm,
     current: Screen,
     fades: [Tween; 7],
     events: Vec<UiEvent>,
@@ -139,6 +144,8 @@ impl Ui {
             shade: Node::rect(&mut root, 0, 0, theme::W, theme::H, 0, theme::color::BG),
             // Created last: drawn above every screen.
             system: SystemCenter::new(&mut root, &fonts),
+            // Over the system center too.
+            power: PowerConfirm::new(&mut root, &fonts),
             _root: root,
             current: Screen::Black,
             fades: [Tween::hold(0.0); 7],
@@ -216,9 +223,21 @@ impl Ui {
             UiCommand::Sleep { line } => {
                 self.close_system_center(now);
                 self.wake.sleep(now, line);
-                self.switch(now, Screen::Wake, false);
+                // After "Slide to power off": straight in under the fading
+                // slider, without the ready screen showing through again.
+                let covered = self.power.covers(now);
+                self.switch(now, Screen::Wake, covered);
             }
             UiCommand::SleepWait(held) => self.wake.hold(now, held),
+            UiCommand::PowerConfirm(on) => {
+                self.power.show(now, on);
+                // A finger on the screen below lets go of whatever it held.
+                if on {
+                    if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
+                        self.hold(now, h, false);
+                    }
+                }
+            }
             UiCommand::Ready { bean, pos, problems } => {
                 let fresh_wake = self.current == Screen::Wake;
                 self.last_ready = Some((bean.clone(), pos, problems));
@@ -316,6 +335,23 @@ impl Ui {
         }
         let h = theme::H as f32;
         match t {
+            Touch::Down { x, y } if self.power.is_up() => self.touch_mode = Some(TouchMode::Power(self.power.knob_hit(x, y))),
+            Touch::Drag { dx, .. } if matches!(self.touch_mode, Some(TouchMode::Power(_))) => {
+                if self.touch_mode == Some(TouchMode::Power(true)) {
+                    self.power.slide(dx);
+                }
+            }
+            Touch::Release { .. } | Touch::Tap { .. } if matches!(self.touch_mode, Some(TouchMode::Power(_))) => {
+                if let Touch::Tap { x, y } = t {
+                    if self.power.cancel_hit(x, y) {
+                        self.events.push(UiEvent::PowerOffCancelled);
+                    }
+                }
+                if self.touch_mode == Some(TouchMode::Power(true)) && self.power.release(now) {
+                    self.events.push(UiEvent::PowerOffConfirmed);
+                }
+                self.touch_mode = None;
+            }
             Touch::Down { x, y } => {
                 self.touch_mode = if let Some(which) = self.system.slider_hit(x, y) {
                     Some(TouchMode::Slider { which, x0: x, engaged: false })
@@ -454,6 +490,7 @@ impl Ui {
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
         self.update_dip(now);
+        self.power.update(now);
         if let Some(e) = self.system.update(now) {
             self.events.push(e);
         }
@@ -585,6 +622,9 @@ impl Ui {
             if sheet_open {
                 fresh.system.open_now(now);
             }
+        }
+        if self.power.is_up() {
+            fresh.power.show(now, true);
         }
         // The old screens' widgets are gone; dropping them now frees their buffers.
         *self = fresh;

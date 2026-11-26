@@ -41,6 +41,8 @@ pub enum IconKind {
     /// Mute button, 16 x 16: speaker with two waves (sound on) or crossed out (muted).
     Speaker,
     SpeakerMuted,
+    /// Power symbol on the power-off slider's knob, 20 x 20, dark on the light knob.
+    Power,
 }
 
 struct Shape {
@@ -125,6 +127,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::SpeakerMuted => ((24.0, 24.0), (16.0, 16.0), vec![
             stroke(SPEAKER, TEXT, 1.7),
             stroke("M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5", TEXT, 1.7),
+        ]),
+        IconKind::Power => ((24.0, 24.0), (20.0, 20.0), vec![
+            stroke("M7.4 6.6 A7.5 7.5 0 1 0 16.6 6.6", BG, 2.2),
+            stroke("M12 3 V11.5", BG, 2.2),
         ]),
         IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![
             stroke("M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z", AMBER, 2.2),

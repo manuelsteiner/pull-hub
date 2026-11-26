@@ -210,6 +210,8 @@ pub enum UiCommand {
     /// Hold the sleep animation on its first frame (the drop still full)
     /// while an update downloads (true), or let it play on (false).
     SleepWait(bool),
+    /// "Slide to power off" over everything (true), or away again (false).
+    PowerConfirm(bool),
     /// System center content (sent when it opens and when it changes).
     SystemInfo(SystemInfo),
     /// Hotspot state for the Setup page; `None` when it stopped.
@@ -284,6 +286,10 @@ pub enum UiEvent {
     /// Start a cleaning program (Flush tapped, a prep page's hold filled, or
     /// "Hold to backflush with water" after the detergent backflush).
     CleanStart(CleanProgram),
+    /// "Slide to power off" slid to the end.
+    PowerOffConfirmed,
+    /// "Cancel" under the power-off slider.
+    PowerOffCancelled,
 }
 
 /// The hub's colour theme. Dark is the design; light is the same design on

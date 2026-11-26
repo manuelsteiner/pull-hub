@@ -387,6 +387,7 @@ fn reed_beats_everything_but_off() {
     // Off (after a PWR long press) ignores the reed switch.
     let mut s = Sim::ready();
     s.send(Input::PowerLongPress);
+    s.send(Input::Ui(UiEvent::PowerOffConfirmed));
     assert!(s.ui().contains(&UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
     s.send(Input::Ui(UiEvent::SleepFinished));
     assert!(s.actions().contains(&Action::PowerOff));
@@ -394,6 +395,66 @@ fn reed_beats_everything_but_off() {
     let start = s.t;
     s.run(start + 2_000, true);
     assert!(s.ui().is_empty());
+}
+
+mod power_off {
+    use super::*;
+
+    #[test]
+    fn a_long_press_asks_first_then_slides_off() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::PowerLongPress);
+        assert_eq!(s.ui(), vec![UiCommand::PowerConfirm(true)]);
+        assert!(s.actions().is_empty());
+        s.clear();
+        s.send(Input::Ui(UiEvent::PowerOffConfirmed));
+        assert_eq!(s.ui(), vec![UiCommand::PowerConfirm(false), UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }]);
+        s.clear();
+        s.send(Input::Ui(UiEvent::SleepFinished));
+        assert!(s.actions().contains(&Action::PowerOff));
+    }
+
+    #[test]
+    fn cancel_a_short_press_or_ten_quiet_seconds_take_it_away() {
+        let gone = |s: &Sim| s.ui() == vec![UiCommand::PowerConfirm(false)] && s.actions().is_empty();
+        let mut s = Sim::ready();
+        s.send(Input::PowerLongPress);
+        s.clear();
+        s.send(Input::Ui(UiEvent::PowerOffCancelled));
+        assert!(gone(&s));
+        // A short press (PWR or BOOT) cancels instead of sleeping.
+        s.send(Input::PowerLongPress);
+        s.clear();
+        s.send(Input::SleepButton);
+        assert!(gone(&s));
+        // Untouched.
+        s.send(Input::PowerLongPress);
+        s.clear();
+        let t = s.t;
+        s.run(t + 9_000, false);
+        assert!(s.ui().is_empty());
+        s.run(t + 10_010, false);
+        assert!(gone(&s));
+    }
+
+    #[test]
+    fn ignored_during_a_shot_and_a_shot_takes_it_away() {
+        let mut s = Sim::ready();
+        let t = s.t;
+        s.run(t + 1_000, true); // shot running
+        s.clear();
+        s.send(Input::PowerLongPress);
+        assert!(s.ui().iter().all(|c| !matches!(c, UiCommand::PowerConfirm(_) | UiCommand::Sleep { .. })));
+        // Asked on the ready screen, then the paddle: the shot wins.
+        let mut s = Sim::ready();
+        s.send(Input::PowerLongPress);
+        s.clear();
+        let t = s.t;
+        s.run(t + 200, true);
+        assert!(s.ui().contains(&UiCommand::PowerConfirm(false)));
+        assert!(s.ui().iter().any(|c| matches!(c, UiCommand::ShotStart { .. })));
+    }
 }
 
 #[test]

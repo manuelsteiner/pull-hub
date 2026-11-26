@@ -45,6 +45,8 @@ pub struct HubConfig {
     pub default_latch_ms: u32,
     /// Wi-Fi setup hotspot stops after this (spec: 5 minutes).
     pub hotspot_ms: Ms,
+    /// Give up on a hotspot that has not reported `Up` by then.
+    pub hotspot_start_ms: Ms,
     /// Below this battery level the wake and sleep screens warn.
     pub low_battery_percent: u8,
     /// Target used when there are no beans.
@@ -69,6 +71,7 @@ impl Default for HubConfig {
             flush_show_ms: 1_600,
             default_latch_ms: 3_000,
             hotspot_ms: 300_000,
+            hotspot_start_ms: 20_000,
             low_battery_percent: 15,
             default_target_g: 36,
             remote_answer_ms: 3_000,
@@ -154,6 +157,8 @@ pub enum HotspotEvent {
     Phone(bool),
     /// The phone saved new Wi-Fi settings: the hotspot can stop.
     Saved,
+    /// The access point did not start.
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -840,7 +845,7 @@ impl Hub {
                     h.2 = c;
                 }
             }
-            HotspotEvent::Saved => {
+            HotspotEvent::Saved | HotspotEvent::Failed => {
                 self.stop_hotspot(out);
                 return;
             }
@@ -1057,7 +1062,8 @@ impl Hub {
             State::Clean(_) => self.tick_remote(now, out),
             State::Ready => {
                 if let Some(t) = self.hotspot_until {
-                    if now >= t {
+                    let never_up = self.hotspot.is_none() && now + self.cfg.hotspot_ms >= t + self.cfg.hotspot_start_ms;
+                    if now >= t || never_up {
                         self.stop_hotspot(out);
                     }
                 }

@@ -5,7 +5,7 @@
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
 //!              system-center, idle-sleep, status-row, carousel-drag, bag, hold-start, hold-refused, clean,
-//!              clean-flush (these run the real hub), all
+//!              clean-flush, setup-offline, setup-failed (these run the real hub), all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, AtomicU8, Ordering}, Arc}};
 
@@ -22,6 +22,9 @@ static NOW: AtomicU32 = AtomicU32::new(0);
 /// Each scenario starts where the previous one ended (time never goes backwards,
 /// as on the device); frame names use the time within the scenario.
 static BASE: AtomicU32 = AtomicU32::new(0);
+/// When the stand-in firmware's hotspot comes up after `StartHotspot` (ms;
+/// `u32::MAX`: never).
+static HOTSPOT_UP_MS: AtomicU32 = AtomicU32::new(300);
 const W: usize = theme::W as usize;
 const H: usize = theme::H as usize;
 
@@ -187,7 +190,10 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
             match a {
                 Action::Ui(c) => ui.handle(base + t, c),
                 // Stand-in firmware: the hotspot comes up 300 ms later.
-                Action::StartHotspot => pending.push((t + 300, Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }))),
+                Action::StartHotspot => match HOTSPOT_UP_MS.load(Ordering::Relaxed) {
+                    u32::MAX => println!("{name} {t:5} ms: firmware action StartHotspot (never comes up)"),
+                    d => pending.push((t + d, Input::Hotspot(HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }))),
+                },
                 // Stand-in firmware: the update downloads in 3 s.
                 Action::DownloadUpdate => {
                     println!("{name} {t:5} ms: firmware action DownloadUpdate");
@@ -453,6 +459,25 @@ fn main() {
             (12500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
         ]);
         play_hub(&fb, &mut ui, "system-center", 14_800, s);
+    }
+    for (name, up_ms, end) in [("setup-offline", 3000, 10_000), ("setup-failed", u32::MAX, 27_000)] {
+        if !run(name) {
+            continue;
+        }
+        // No Wi-Fi: no wall clock, no server, no links; open Setup. The
+        // hotspot comes up slowly, or never (the hub gives up after 20 s).
+        HOTSPOT_UP_MS.store(up_ms, Ordering::Relaxed);
+        let mode = if light() { pull_core::ui::ThemeMode::Light } else { pull_core::ui::ThemeMode::Dark };
+        let s = vec![
+            (0, Step::Hub(Input::ThemeMode(mode))),
+            (0, Step::Hub(Input::Status(SystemStatus { firmware: "0.1.18".into(), ..Default::default() }))),
+            (0, Step::Hub(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None })),
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4500, Step::Tap((135, 200))), // Setup tile
+            (9000, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
+        ];
+        play_hub(&fb, &mut ui, name, end, s);
+        HOTSPOT_UP_MS.store(300, Ordering::Relaxed);
     }
     if run("hotspot-saved") {
         // Setup page, the phone joins and saves: the hotspot stops and the

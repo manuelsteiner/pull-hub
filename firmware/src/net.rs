@@ -307,7 +307,9 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         net.poll_scan();
         let connected = net.wifi.is_connected().unwrap_or(false);
         ota::WIFI_OK.store(connected, Ordering::SeqCst);
-        if !connected && now_ms() >= next_connect && !net.creds.ssid.is_empty() {
+        // Not while the setup hotspot is up: a connect attempt scans all
+        // channels and takes the hotspot's radio with it.
+        if !connected && net.hotspot.is_none() && now_ms() >= next_connect && !net.creds.ssid.is_empty() {
             next_connect = now_ms() + RECONNECT_MS;
             net.connect();
         }
@@ -587,6 +589,14 @@ impl Net {
         // SAFETY: fills the buffer from the hardware RNG.
         unsafe { sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
         let password = setup::hotspot_password(random);
+        // A station still trying to connect refuses a new configuration
+        // (ESP_ERR_WIFI_STATE): stop trying first (an error just means it
+        // was not connecting).
+        let connected = self.wifi.is_connected().unwrap_or(false);
+        if !connected {
+            // SAFETY: plain ESP-IDF call; Wi-Fi is started.
+            let _ = unsafe { sys::esp_wifi_disconnect() };
+        }
         let ap = AccessPointConfiguration {
             ssid: HOTSPOT_SSID.try_into().unwrap_or_default(),
             password: password.as_str().try_into().unwrap_or_default(),
@@ -595,8 +605,14 @@ impl Net {
             channel: self.current_channel(),
             ..Default::default()
         };
-        if let Err(e) = self.wifi.set_configuration(&Configuration::Mixed(self.client_cfg(), ap)) {
-            return warn!("hotspot: {e}");
+        let mut tries = 0;
+        while let Err(e) = self.wifi.set_configuration(&Configuration::Mixed(self.client_cfg(), ap.clone())) {
+            tries += 1;
+            warn!("hotspot: {e} (try {tries})");
+            if tries == 3 {
+                return self.hotspot_failed();
+            }
+            thread::sleep(Duration::from_millis(500));
         }
         // A phone that leaves without signing off (iPhones go quiet) is only
         // dropped after this; the default is 300 s, the whole session.
@@ -612,7 +628,10 @@ impl Net {
         let location = self.settings.get_str(crate::settings::LOCATION).unwrap_or_default();
         let server = match portal(self.creds.clone(), location, saved_tx, scan.clone()) {
             Ok(s) => s,
-            Err(e) => return warn!("hotspot server: {e}"),
+            Err(e) => {
+                warn!("hotspot server: {e}");
+                return self.hotspot_failed();
+            }
         };
         let dns_running = Arc::new(AtomicBool::new(true));
         let running = dns_running.clone();
@@ -628,10 +647,22 @@ impl Net {
                 let _ = events.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Phone(p))));
             }
         });
-        let Ok(sub) = sub else { return warn!("hotspot: event subscription failed") };
+        let Ok(sub) = sub else {
+            warn!("hotspot: event subscription failed");
+            dns_running.store(false, Ordering::SeqCst);
+            return self.hotspot_failed();
+        };
         info!("hotspot '{HOTSPOT_SSID}' up at {ap_ip:?}");
         self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Up { ssid: HOTSPOT_SSID.into(), password })));
         self.hotspot = Some(Hotspot { _server: server, scan, dns_running, _sub: sub, saved: saved_rx });
+    }
+
+    /// The hotspot did not start: back to station only, and tell the hub.
+    fn hotspot_failed(&mut self) {
+        if let Err(e) = self.wifi.set_configuration(&Configuration::Client(self.client_cfg())) {
+            warn!("hotspot: back to station: {e}");
+        }
+        self.send(NetEvent::Input(Input::Hotspot(HotspotEvent::Failed)));
     }
 
     fn current_channel(&self) -> u8 {

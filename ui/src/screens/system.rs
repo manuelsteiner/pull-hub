@@ -253,6 +253,9 @@ struct Setup {
     countdown: Text,
     stop: Pill,
     stop_rect: Rect,
+    /// "Starting hotspot", under the empty QR box until the hotspot is up.
+    starting: Text,
+    starting_since: u32,
     ends_at: u32,
     phone: bool,
     status_since: u32,
@@ -475,6 +478,10 @@ impl SystemCenter {
         let status = Text::new(&mut page, fonts.small, color::MUTED);
         let countdown = Text::new(&mut page, fonts.small, color::MUTED);
         let stop = Pill::new(&mut page, fonts, "Stop hotspot");
+        let mut starting = Text::new(&mut page, fonts.body13, color::MUTED);
+        starting.set_text("Starting hotspot");
+        let sw = starting.width();
+        starting.node().set_pos((W - sw) / 2, qr_top + qr_size + px(10.0));
         let setup = Setup {
             page,
             _qr_box: qr_box,
@@ -488,6 +495,8 @@ impl SystemCenter {
             countdown,
             stop,
             stop_rect: Rect { x: 0, y: 0, w: 0, h: 0 },
+            starting,
+            starting_since: 0,
             ends_at: 0,
             phone: false,
             status_since: 0,
@@ -762,6 +771,9 @@ impl SystemCenter {
                 Some(UiEvent::TileTapped(Tile::Clean))
             }
             Page::Menu if self.menu.setup.rect.contains(x, y) => {
+                if self.hotspot.is_none() {
+                    self.setup_starting(now);
+                }
                 self.show_page(now, Page::Setup, false);
                 Some(UiEvent::TileTapped(Tile::Setup))
             }
@@ -912,10 +924,33 @@ impl SystemCenter {
         }
     }
 
+    /// The Setup page until the hotspot is up: an empty QR box and a
+    /// breathing "Starting hotspot" (no stale code, nothing half laid out).
+    fn setup_starting(&mut self, now: u32) {
+        let s = &mut self.setup;
+        s.qr.clear();
+        s.qr.commit();
+        s.qr_text.clear();
+        s.starting_since = now;
+        s.starting.node().set_hidden(false);
+        for t in [&mut s.join, &mut s.ssid, &mut s.status, &mut s.countdown] {
+            t.node().set_hidden(true);
+        }
+        s.status_dot.set_hidden(true);
+        s.stop.node.set_hidden(true);
+        s.stop_rect = Rect { x: 0, y: 0, w: 0, h: 0 };
+    }
+
     pub fn set_hotspot(&mut self, now: u32, h: Option<HotspotInfo>) {
         match &h {
             Some(info) => {
                 let s = &mut self.setup;
+                s.starting.node().set_hidden(true);
+                for t in [&mut s.join, &mut s.ssid, &mut s.status, &mut s.countdown] {
+                    t.node().set_hidden(false);
+                }
+                s.status_dot.set_hidden(false);
+                s.stop.node.set_hidden(false);
                 let qr_text = format!("WIFI:T:WPA;S:{};P:{};;", info.ssid, info.password);
                 if qr_text != s.qr_text {
                     draw_qr(&mut s.qr, &qr_text);
@@ -945,9 +980,11 @@ impl SystemCenter {
             }
             None => {
                 if self.page == Page::Setup {
-                    // Stopped by a tap on "Stop hotspot": the menu. Timed out, or
-                    // the phone saved the settings: back to the ready screen.
-                    if self.open && now >= self.last_touch + STOP_TAP_MS {
+                    // Stopped by a tap on "Stop hotspot", or it never came up
+                    // (the hub gave up on it): the menu. Timed out, or the phone
+                    // saved the settings: back to the ready screen.
+                    let never_up = self.hotspot.is_none();
+                    if self.open && !never_up && now >= self.last_touch + STOP_TAP_MS {
                         self.close_to_ready = true;
                     } else {
                         self.show_page(now, Page::Menu, false);
@@ -983,6 +1020,9 @@ impl SystemCenter {
             s.stop_rect = Rect { x: (W - pw) / 2, y, w: pw, h: ph }.hit();
             let dot = if s.phone { 1.0 } else { breathe(1600, s.status_since, now) };
             s.status_dot.set_opa(dot);
+        } else if self.page == Page::Setup {
+            let s = &mut self.setup;
+            s.starting.node().set_opa(breathe(1600, s.starting_since, now));
         }
         // The prep page's "Hold to start" filled: the logic starts the program.
         if self.prep.start.update(now) && self.open && self.page == Page::Prep {

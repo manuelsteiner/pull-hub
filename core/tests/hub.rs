@@ -429,6 +429,7 @@ fn system_center_and_hotspot_keep_it_awake_until_the_hotspot_times_out() {
     s.send(Input::Ui(UiEvent::SystemCenterOpened));
     s.send(Input::Ui(UiEvent::TileTapped(pull_core::ui::Tile::Setup)));
     assert!(s.actions().contains(&Action::StartHotspot));
+    s.send(Input::Hotspot(pull_core::hub::HotspotEvent::Up { ssid: "PULL-setup".into(), password: "k7m2x9qa".into() }));
     s.clear();
     let t = s.t;
     s.run(t + 200_000, false);
@@ -694,6 +695,30 @@ mod system_center {
         s.send(Input::Hotspot(HotspotEvent::Saved));
         assert_eq!(hs(&s), None);
         assert_eq!(s.actions(), vec![Action::StopHotspot]);
+    }
+
+    #[test]
+    fn a_hotspot_that_fails_or_never_comes_up_is_given_up() {
+        let hs = |s: &Sim| s.ui().into_iter().rev().find_map(|c| if let UiCommand::Hotspot(h) = c { Some(h) } else { None });
+        // The firmware says it failed.
+        let mut s = Sim::ready();
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        s.send(Input::Ui(UiEvent::TileTapped(Tile::Setup)));
+        s.clear();
+        s.send(Input::Hotspot(HotspotEvent::Failed));
+        assert_eq!(hs(&s), Some(None));
+        assert_eq!(s.actions(), vec![Action::StopHotspot]);
+        // No word at all: given up after 20 s, not after the 5 minutes.
+        let mut s = Sim::ready();
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        s.send(Input::Ui(UiEvent::TileTapped(Tile::Setup)));
+        s.clear();
+        let t = s.t;
+        s.run(t + 19_000, false);
+        assert!(s.actions().is_empty());
+        s.run(t + 20_010, false);
+        assert_eq!(s.actions(), vec![Action::StopHotspot]);
+        assert_eq!(hs(&s), Some(None));
     }
 
     #[test]

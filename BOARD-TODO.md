@@ -48,3 +48,6 @@ The step-by-step plan with console commands and expected results is
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).
+- [ ] Setup hotspot started while the home Wi-Fi is out of reach (station
+      connect attempts stopped first, fixed in build 20): QR shows, a phone
+      joins, "Starting hotspot" gives way within a second or two.

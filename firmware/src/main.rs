@@ -616,6 +616,14 @@ impl App {
                 power::deep_sleep(true);
             }
             ["off"] => self.act(Action::PowerOff),
+            // Test for the PMU's hard reset: the main loop stops (so PWR's
+            // 1.5 s press goes unanswered); hold PWR 6 s.
+            ["hang"] => {
+                println!("main loop stopped: hold PWR 6 s for the PMU's hard reset");
+                loop {
+                    thread::sleep(Duration::from_secs(1));
+                }
+            }
             ["sim", "shot", s] => self.sim_valve(s.parse().unwrap_or(25)),
             ["sim", "flush"] => self.sim_valve(3),
             ["sim", "stopper", n] => match n.parse::<u8>().ok().and_then(StopperStatus::from_raw) {

@@ -22,6 +22,9 @@ const CHARGE_MV: u16 = 4100;
 const CHARGE_MA: u16 = 100;
 /// Long press on PWR (spec: 1.5 s, then sleep animation and power off).
 const LONG_PRESS_MS: u16 = 1500;
+/// Held this long, the PMU power-cycles the board on its own: a hard reset
+/// that works with the firmware hung (a healthy hub is off well before).
+const HARD_RESET_MS: u16 = 6000;
 
 pub struct Expander {
     bus: Arc<Bus>,
@@ -78,12 +81,15 @@ impl Pmu {
         bus.update_reg(a, axp::CV_CHG_VOL_SET, 0x07, axp::charge_voltage_code(CHARGE_MV))?;
         // Long press at 1.5 s.
         bus.update_reg(a, axp::IRQ_LEVEL_CTRL, 0x30, axp::long_press_code(LONG_PRESS_MS) << 4)?;
+        // Hard reset at 6 s: restart (not power off) in hardware.
+        bus.update_reg(a, axp::IRQ_LEVEL_CTRL, 0x0C, axp::off_level_code(HARD_RESET_MS) << 2)?;
+        bus.update_reg(a, axp::PWROFF_EN, 0x03, 0x03)?;
         // Interrupts: only the ones we poll; clear anything pending.
         for (i, b) in axp::irq_bytes(axp::IRQ_USED).into_iter().enumerate() {
             bus.write_reg(a, axp::INTEN1 + i as u8, b)?;
             bus.write_reg(a, axp::INTSTS1 + i as u8, 0xFF)?;
         }
-        info!("PMU: charge {} mA up to {} mV, long press {} ms", CHARGE_MA, CHARGE_MV, LONG_PRESS_MS);
+        info!("PMU: charge {} mA up to {} mV, long press {} ms, hard reset {} ms", CHARGE_MA, CHARGE_MV, LONG_PRESS_MS, HARD_RESET_MS);
         Ok(Pmu { bus })
     }
 

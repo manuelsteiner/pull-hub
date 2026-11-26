@@ -51,3 +51,6 @@ The step-by-step plan with console commands and expected results is
 - [ ] Setup hotspot started while the home Wi-Fi is out of reach (station
       connect attempts stopped first, fixed in build 20): QR shows, a phone
       joins, "Starting hotspot" gives way within a second or two.
+- [ ] PWR hard reset (PMU, build 21): held 6 s with the firmware hung (console
+      `hang`) the board restarts. Also: holding PWR
+      past the 1.5 s power-off, does the PMU switch straight back on?

@@ -30,6 +30,10 @@ pub mod axp2101 {
     pub const STATUS1: u8 = 0x00;
     pub const STATUS2: u8 = 0x01;
     pub const COMMON_CONFIG: u8 = 0x10;
+    /// Bit 1: holding PWR past the OFFLEVEL time acts in hardware; bit 0:
+    /// 1 = restart, 0 = power off (XPowersLib `enableLongPressShutdown`,
+    /// `setLongPressRestart`).
+    pub const PWROFF_EN: u8 = 0x22;
     pub const IRQ_LEVEL_CTRL: u8 = 0x27;
     pub const ADC_CHANNEL_CTRL: u8 = 0x30;
     pub const ADC_BATT_H: u8 = 0x34;
@@ -134,6 +138,16 @@ pub mod axp2101 {
             0..=1249 => 0,
             1250..=1749 => 1,
             1750..=2249 => 2,
+            _ => 3,
+        }
+    }
+
+    /// IRQ_LEVEL_CTRL bits 3:2 (OFFLEVEL): the hardware long press, 4, 6, 8 or 10 s.
+    pub fn off_level_code(ms: u16) -> u8 {
+        match ms {
+            0..=4999 => 0,
+            5000..=6999 => 1,
+            7000..=8999 => 2,
             _ => 3,
         }
     }
@@ -273,6 +287,9 @@ mod tests {
         assert_eq!(axp2101::charge_voltage_code(4100), 2); // CHG_VOL_4V1 = 2
         assert_eq!(axp2101::charge_voltage_code(4200), 3);
         assert_eq!(axp2101::long_press_code(1500), 1); // IRQ_TIME_1S5 = 1
+        assert_eq!(axp2101::off_level_code(4000), 0); // XPOWERS_POWEROFF_4S = 0
+        assert_eq!(axp2101::off_level_code(6000), 1);
+        assert_eq!(axp2101::off_level_code(10_000), 3);
     }
 
     #[test]

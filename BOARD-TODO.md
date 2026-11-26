@@ -18,7 +18,8 @@ The step-by-step plan with console commands and expected results is
       calibration test (targets at known spots, tapped one by one) before
       correcting anything in `pull_touch_read`.
 - [x] Wake from deep sleep by touch and by BOOT (top button, right side): works (2026-11-25).
-- [ ] Build 25: about ten wakes in a row (BOOT, touch, reed) without a restart. Build 24
+- [ ] Build 25: wakes without a restart. A few BOOT/touch wakes fine (2026-11-26); still to
+  watch: reed wakes, and over the next days. Build 24
   crashed in the net thread's Wi-Fi init about 1.2 s after some wakes (2026-11-26); since
   build 25 BLE is up before Wi-Fi starts. A crashed wake logs "wake: PowerOn" instead of
   "wake: Boot". Log with `espflash monitor` (not `--no-reset`, which leaves the chip in

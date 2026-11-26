@@ -28,6 +28,7 @@ use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use log::{info, warn};
+use pull_core::button::Press;
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, SystemStatus};
 use pull_core::no_reed::NoReed;
 use pull_core::tz::TzRule;
@@ -68,7 +69,7 @@ struct App {
     rtc_synced: bool,
     /// The offset last given to the hub (to notice summer time switching).
     tz_sent: Option<i64>,
-    /// BOOT while awake: sleep (from the ready screen).
+    /// BOOT while awake: a short press sleeps, a long one asks to power off (as PWR).
     boot_button: power::BootButton,
     /// EXPERIMENT: sound, and the problems last heard (new ones sound).
     audio: audio::Audio,
@@ -532,9 +533,16 @@ impl App {
                 next_pmu = t + PMU_POLL_MS;
                 self.poll_pmu();
             }
-            if self.boot_button.pressed() {
-                info!("BOOT pressed: sleep");
-                self.input(Input::SleepButton);
+            match self.boot_button.poll(t) {
+                Some(Press::Short) => {
+                    info!("BOOT short press: sleep");
+                    self.input(Input::SleepButton);
+                }
+                Some(Press::Long) => {
+                    info!("BOOT long press");
+                    self.input(Input::PowerLongPress);
+                }
+                None => {}
             }
             if t >= next_tz {
                 next_tz = t + 60_000;

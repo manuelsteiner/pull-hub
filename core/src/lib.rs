@@ -5,6 +5,7 @@ pub mod api;
 pub mod bag;
 pub mod beans;
 pub mod board;
+pub mod button;
 pub mod hub;
 pub mod no_reed;
 pub mod queue;

@@ -4,6 +4,7 @@
 
 use esp_idf_svc::sys;
 use log::info;
+use pull_core::button::{Button, Press};
 use pull_core::hub::WakeCause;
 
 pub const REED_GPIO: i32 = 17;
@@ -55,11 +56,15 @@ pub fn wake_cause() -> Wake {
     }
 }
 
-/// The BOOT button while awake (active low, pulled up). Only a fresh press
-/// counts: the press that woke the hub may still be held at start-up.
+/// The BOOT button while awake (active low, pulled up): short and long
+/// presses, timed in `pull_core::button` (the press that woke the hub may
+/// still be held at start-up and does not count).
 pub struct BootButton {
-    was_down: bool,
+    button: Button,
 }
+
+/// Held this long: like PWR's long press ("Slide to power off").
+const LONG_MS: u64 = 1500;
 
 impl BootButton {
     pub fn new() -> BootButton {
@@ -68,7 +73,7 @@ impl BootButton {
             sys::gpio_set_direction(BOOT_GPIO, sys::gpio_mode_t_GPIO_MODE_INPUT);
             sys::gpio_set_pull_mode(BOOT_GPIO, sys::gpio_pull_mode_t_GPIO_PULLUP_ONLY);
         }
-        BootButton { was_down: Self::down() }
+        BootButton { button: Button::new(LONG_MS, Self::down()) }
     }
 
     fn down() -> bool {
@@ -76,12 +81,9 @@ impl BootButton {
         unsafe { sys::gpio_get_level(BOOT_GPIO) == 0 }
     }
 
-    /// True once per press (on the way down).
-    pub fn pressed(&mut self) -> bool {
-        let down = Self::down();
-        let pressed = down && !self.was_down;
-        self.was_down = down;
-        pressed
+    /// A finished short press or a long press reached, at `now` (ms).
+    pub fn poll(&mut self, now: u64) -> Option<Press> {
+        self.button.sample(now, Self::down())
     }
 }
 

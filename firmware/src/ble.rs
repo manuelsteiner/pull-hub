@@ -43,18 +43,26 @@ fn short(u: &BleUuid) -> Option<u16> {
     }
 }
 
+/// Returns once the BLE stack is up, so Wi-Fi (`net::start`, next) does not
+/// initialise the shared radio at the same time: doing both at once crashed
+/// the net thread now and then right after a wake (null read in Wi-Fi init).
 pub fn start(inputs: Sender<Input>) -> Sender<BleCmd> {
     let (cmd_tx, cmd_rx) = channel();
+    let (ready_tx, ready_rx) = channel();
     std::thread::Builder::new()
         .name("ble".into())
         .stack_size(12 * 1024)
-        .spawn(move || run(inputs, cmd_rx))
+        .spawn(move || run(inputs, cmd_rx, ready_tx))
         .expect("spawn ble thread");
+    if ready_rx.recv_timeout(Duration::from_secs(5)).is_err() {
+        warn!("BLE: not up after 5 s, starting Wi-Fi anyway");
+    }
     cmd_tx
 }
 
-fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>) {
+fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>, ready: Sender<()>) {
     let device = BLEDevice::take();
+    let _ = ready.send(());
     crate::ota::BLE_OK.store(true, Ordering::SeqCst);
     let mut client_state = StopperClient::new();
     let mut pending_goal: Option<u8> = None;

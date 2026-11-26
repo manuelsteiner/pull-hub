@@ -18,6 +18,11 @@ The step-by-step plan with console commands and expected results is
       calibration test (targets at known spots, tapped one by one) before
       correcting anything in `pull_touch_read`.
 - [x] Wake from deep sleep by touch and by BOOT (top button, right side): works (2026-11-25).
+- [ ] Build 25: about ten wakes in a row (BOOT, touch, reed) without a restart. Build 24
+  crashed in the net thread's Wi-Fi init about 1.2 s after some wakes (2026-11-26); since
+  build 25 BLE is up before Wi-Fi starts. A crashed wake logs "wake: PowerOn" instead of
+  "wake: Boot". Log with `espflash monitor` (not `--no-reset`, which leaves the chip in
+  download mode) or a raw-mode reader; a terminal with echo on feeds the log back as commands.
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added

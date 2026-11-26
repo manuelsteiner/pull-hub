@@ -104,6 +104,13 @@ The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys
 4. Console: `espflash monitor`, then `help` for the test commands.
 5. Updates: signed releases on the update host, `tools/ota-release.sh` (raise
    `build` in `firmware/Cargo.toml` first). See `docs/updates.md`.
+6. Dark, no touch or BOOT reaction, but `/dev/ttyACM0` is there: the chip is
+   in the ROM's download mode (BOOT was down when power came, e.g. while
+   plugging in). Deep sleep is different: the USB device disappears. Get out
+   with a plain reset, `espflash monitor` (writes nothing), or by holding PWR
+   6 s (PMU restart, build 21 and later). Check without resetting:
+   `espflash board-info --before no-reset --after no-reset` answers only in
+   download mode.
 
 ## Restore the factory firmware
 

@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use pull_core::bag::{BagImage, MAX_H, MAX_W};
-use pull_core::ui::{BeanCard, CarouselPos, Direction, Notice, Problems};
+use pull_core::ui::{BeanCard, CarouselPos, Direction, MachineLine, Notice, Problems};
 
-use super::common::{breathe, drag_offset, BottomLine, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
+use super::common::{breathe, drag_offset, BottomLine, IconKind, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
 use super::fill::{self, HoldFill};
 use super::status::StatusRow;
 use crate::fonts::Fonts;
@@ -65,6 +65,9 @@ pub struct ReadyScreen {
     /// screen and starts the shot.
     fill: HoldFill,
     hold: bool,
+    /// The Micra heating, just ready, or in standby: said on the bottom line
+    /// (no shot until it is hot anyway).
+    machine: Option<MachineLine>,
     notice: Option<(Notice, u32)>,
     /// Baselines (display px) of tag, name, origin; dots row top.
     tag_y: i32,
@@ -141,6 +144,7 @@ impl ReadyScreen {
             hint,
             fill,
             hold: false,
+            machine: None,
             notice: None,
             tag_y: px(tag_top),
             name_y: px(name_top),
@@ -255,6 +259,12 @@ impl ReadyScreen {
         self.hold
     }
 
+    /// The Micra's line on the bottom line (`None`: the usual hint).
+    pub fn set_machine(&mut self, now: u32, line: Option<MachineLine>) {
+        self.machine = line;
+        self.show_stop(now);
+    }
+
     /// A hub start did not happen: say why for a few seconds.
     pub fn notice(&mut self, now: u32, n: Notice) {
         self.notice = Some((n, now));
@@ -270,12 +280,27 @@ impl ReadyScreen {
             (true, false, false) => "Move the paddle left to start",
         };
         let notice = self.notice.filter(|(_, at)| now < at + NOTICE_MS).map(|(n, _)| n);
-        let text = notice.map_or(hint, notice_text);
-        if self.hint.text.text() != text {
-            self.hint.set(&mut self.root, None, text);
-            self.hint_since = now;
+        let heating;
+        let (icon, text, c) = match (notice, self.machine) {
+            (Some(n), _) => (None, notice_text(n), color::AMBER),
+            (None, Some(MachineLine::Heating { current, target })) => {
+                heating = format!("Heating {current} \u{2192} {target} \u{b0}C");
+                (Some(IconKind::MachineHeating), heating.as_str(), color::CREMA)
+            }
+            (None, Some(MachineLine::Ready)) => (Some(IconKind::MachineReady), "Ready", color::GREEN),
+            (None, Some(MachineLine::Standby)) => (Some(IconKind::MachineStandby), "Micra in standby", color::MUTED),
+            (None, None) => (None, hint, color::MUTED),
+        };
+        let changed = self.hint.text.text() != text;
+        // Only the number counts up while it heats: no rise for each degree.
+        let rise = changed && !(matches!(self.machine, Some(MachineLine::Heating { .. })) && self.hint.text.text().starts_with("Heating"));
+        if changed {
+            self.hint.set(&mut self.root, icon, text);
+            if rise {
+                self.hint_since = now;
+            }
         }
-        self.hint.text.set_color(if notice.is_some() { color::AMBER } else { color::MUTED });
+        self.hint.text.set_color(c);
         let stops = self.auto_stop && !self.manual;
         self.weight.set_num_color(if stops { color::TEXT } else { color::MUTED });
     }

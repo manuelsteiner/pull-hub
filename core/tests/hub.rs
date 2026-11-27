@@ -1088,4 +1088,18 @@ mod micra {
         let info = s.hub.system_info();
         assert!(info.rows.iter().any(|r| r.label == "Micra" && r.value == "on, 47 \u{2192} 93 \u{b0}C" && r.ok == Some(true)));
     }
+
+    #[test]
+    fn no_hold_to_start_while_it_heats_or_sleeps() {
+        let mut s = Sim::ready();
+        s.send(Input::StopperRemote { available: true });
+        let hold = |s: &Sim| s.ui().into_iter().rev().find_map(|c| if let UiCommand::HoldToStart(h) = c { Some(h) } else { None });
+        assert_eq!(hold(&s), Some(true));
+        s.send(Input::Micra(status(true, 47.0, true)));
+        assert_eq!(hold(&s), Some(false));
+        s.send(Input::Micra(status(true, 93.0, true)));
+        assert_eq!(hold(&s), Some(true));
+        s.send(Input::Micra(status(false, 93.0, true)));
+        assert_eq!(hold(&s), Some(false));
+    }
 }

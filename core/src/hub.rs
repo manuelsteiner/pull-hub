@@ -648,7 +648,9 @@ impl Hub {
     /// Remote shots need the ShotStopper's FF17, auto-stop (a hub shot ends
     /// at the weight) and no manual arm.
     fn hold_to_start(&self) -> bool {
-        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed
+        // Not on a Micra that is heating or in standby: no shot until it is hot.
+        let cold = matches!(self.machine_line(), Some(MachineLine::Heating { .. } | MachineLine::Standby));
+        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed && !cold
     }
 
     /// Tell the ready screen whether it offers "hold to start", when that changed.
@@ -888,6 +890,7 @@ impl Hub {
             }
         }
         self.push_system_info(out);
+        self.show_hold(out);
     }
 
     /// Heating or standby (Ready is a moment after heating, see `micra_changed`).

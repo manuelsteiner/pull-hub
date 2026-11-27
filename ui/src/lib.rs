@@ -323,7 +323,7 @@ impl Ui {
                 self.last_machine.0 = v;
             }
             UiCommand::MachineLine(l) => {
-                self.ready.status.set_machine(now, l);
+                self.ready.set_machine(now, l);
                 self.last_machine.1 = l;
             }
         }
@@ -631,7 +631,7 @@ impl Ui {
         fresh.last_ready = self.last_ready.take();
         let (view, line) = self.last_machine;
         fresh.system.set_machine(view);
-        fresh.ready.status.set_machine(now, line);
+        fresh.ready.set_machine(now, line);
         fresh.last_machine = (view, line);
         if current == Screen::Ready {
             if let Some((bean, pos, problems)) = fresh.last_ready.clone() {

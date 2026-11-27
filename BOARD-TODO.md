@@ -25,7 +25,7 @@ The step-by-step plan with console commands and expected results is
 - [x] Weight curve (2026-11-27: 4 shots, all samples, stopper stops on target) (build 26 + the ShotStopper's FF1A release): after a shot the log says
   "shot curve: x of y samples" and `/pull/shots` on the backend shows the curve with
   "x of y samples". Check a manual (paddle) shot too, and that auto-stop still hits the target.
-- [ ] **Start-up crash about 1.2 s after a wake from deep sleep: cause found, fix in test**
+- [x] **Start-up crash about 1.2 s after a wake from deep sleep: fixed in 0.1.30**
   (2026-11-27). Builds 24 to 28 at opt-level "s": the Xtensa LLVM backend realigns the stack
   pointer for over-aligned locals (the cache-padded parts of `std::sync::mpsc` channels) with a
   plain `add a1` instead of MOVSP, in 12 functions (`main`, `net::start`, `ble::start`,
@@ -36,8 +36,8 @@ The step-by-step plan with console commands and expected results is
   `ota-release.sh image`, finds 0). Bench before: 1 crash per 3 to 134 wakes with USB traffic.
   Test board: build 29 crashed once in 95 wakes, but differently (interrupt watchdog: Wi-Fi was
   still switching the radio off while the hub went to sleep); since build 30 Wi-Fi is stopped
-  before deep sleep. To confirm: build 30 on the test board, 400 wakes with USB traffic. Release:
-  0.1.30 (build 31) for hub/, 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
+  before deep sleep. Confirmed: release 0.1.30 (build 31) on the test board, 400 wakes with USB
+  traffic, 0 crashes (2026-11-27). 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
 - [ ] **The hub at the Micra runs a diagnostic build** (0.1.25 build 26 code with the memory
   checks, by cable). Back to a normal release build once the crash fix is confirmed.
 - [x] Display race before sleep (2026-11-27): the main task switched the panel

@@ -378,6 +378,42 @@ impl App {
         self.sleep_for(None);
     }
 
+    /// Bench: one change of the awake test (powertest.rs, AWAKE_STEPS).
+    fn awake_step(&mut self, k: u32) {
+        info!("powertest awake step {k}: {}", powertest::AWAKE_STEPS.get(k as usize).unwrap_or(&"?"));
+        self.input(Input::StayAwake(true));
+        let cpu = |max: i32, min: i32| {
+            let c = sys::esp_pm_config_t { max_freq_mhz: max, min_freq_mhz: min, light_sleep_enable: false };
+            // SAFETY: plain ESP-IDF call with a valid config that outlives it.
+            let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
+            info!("CPU {max}/{min} MHz: {rc}");
+        };
+        let audio_off = |b: &mut Board| {
+            // SAFETY: plain C call into our board component.
+            let _ = unsafe { sys::board::pull_audio_sleep() };
+            let a = pull_core::regs::axp2101::ADDR;
+            let _ = b.bus.update_reg(a, pull_core::regs::axp2101::LDO_ONOFF0, pull_core::regs::axp2101::ALDO1, 0);
+        };
+        let light = |light_sleep_enable: bool| {
+            let c = sys::esp_pm_config_t { max_freq_mhz: 240, min_freq_mhz: 80, light_sleep_enable };
+            // SAFETY: as in `cpu`.
+            let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
+            info!("CPU 240/80 MHz, light sleep {light_sleep_enable}: {rc}");
+        };
+        let _ = cpu;
+        match k {
+            1 => audio_off(&mut self.board),
+            2 => light(true),
+            3 => _ = self.board.imu.power_down(),
+            4 => {
+                audio_off(&mut self.board);
+                light(true);
+                pull_ui::MIN_FRAME_MS.store(33, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+
     fn sleep_for(&mut self, timer_s: Option<u32>) {
         // Give a BLE write sent just now (disarming a manual shot) time to go out.
         let since = now_ms().saturating_sub(self.ble_write_at);
@@ -510,13 +546,24 @@ impl App {
         let mut next_tz = now_ms() + 60_000;
         let mut diag_checked = false;
         let mut powertest_checked = false;
+        let mut awake_step_until = None;
         loop {
-            if !powertest_checked && now_ms() > powertest::AWAKE_MS {
+            if !powertest_checked && now_ms() > powertest::AWAKE_MS.min(powertest::AWAKE_SETTLE_MS) {
                 powertest_checked = true;
-                if let Some(k) = powertest::next(&mut self.settings, self.wake == Wake::PowerOn) {
-                    powertest::apply(&mut self.board, k);
-                    self.sleep_for(Some(powertest::SLEEP_S));
+                match powertest::next(&mut self.settings, self.wake == Wake::PowerOn) {
+                    Some((powertest::Mode::Sleep, k)) => {
+                        powertest::apply(&mut self.board, k);
+                        self.sleep_for(Some(powertest::SLEEP_S));
+                    }
+                    Some((powertest::Mode::Awake, k)) => {
+                        self.awake_step(k);
+                        awake_step_until = Some(now_ms() + powertest::AWAKE_HOLD_MS);
+                    }
+                    None => {}
                 }
+            }
+            if awake_step_until.is_some_and(|t| now_ms() > t) {
+                self.sleep_for(Some(3));
             }
             if !diag_checked && now_ms() > 5_000 {
                 diag_checked = true;
@@ -653,8 +700,12 @@ impl App {
                 _ => println!("touchlp <win 0-3> <freq 1-255>"),
             },
             ["pmu", "regs"] => println!("{}", powertest::pmu_regs(&self.board)),
+            ["powertest", "awake"] => {
+                powertest::arm(&mut self.settings, powertest::Mode::Awake);
+                println!("powertest awake: runs from the next power-on ({} steps, {} s each)", powertest::AWAKE_STEPS.len(), (powertest::AWAKE_SETTLE_MS + powertest::AWAKE_HOLD_MS) / 1000 + 4);
+            }
             ["powertest"] => {
-                powertest::arm(&mut self.settings);
+                powertest::arm(&mut self.settings, powertest::Mode::Sleep);
                 println!("powertest: runs from the next power-on ({} steps, {} s awake + {} s asleep each)", powertest::STEPS.len(), powertest::AWAKE_MS / 1000, powertest::SLEEP_S);
             }
             ["pmu"] => match self.board.pmu.as_ref().map(|p| p.status()) {

@@ -4,7 +4,8 @@
 //! played through the ES8311 codec on its own thread so the UI never waits.
 //! Touches are taptic thumps, events are water-drop plips.
 
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::time::Duration;
 
 use esp_idf_svc::sys;
 use log::{info, warn};
@@ -100,6 +101,10 @@ pub fn for_event(e: &UiEvent) -> Option<Sound> {
     }
 }
 
+/// The codec and amplifier draw 18 mA while open (PPK2, 2026-11-27): they
+/// close this long after the last sound.
+const IDLE_AFTER: Duration = Duration::from_secs(2);
+
 pub struct Audio {
     tx: Option<Sender<Sound>>,
     /// How the start-up went (console `audio`).
@@ -119,7 +124,23 @@ impl Audio {
         let (tx, rx) = channel::<Sound>();
         let spawned = std::thread::Builder::new().name("audio".into()).stack_size(4096).spawn(move || {
             let mut buf: Vec<i16> = Vec::new();
-            for s in rx {
+            let mut playing = false;
+            loop {
+                // The codec and amplifier stay on IDLE_AFTER past the last
+                // sound (a run of clicks opens them once), then go off.
+                let s = match rx.recv_timeout(IDLE_AFTER) {
+                    Ok(s) => s,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if playing {
+                            playing = false;
+                            // SAFETY: plain C call into our board component.
+                            let _ = unsafe { sys::board::pull_audio_idle() };
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                playing = true;
                 buf.clear();
                 buf.extend(s.pcm().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
                 // SAFETY: `buf` holds `len` samples and outlives the blocking call.

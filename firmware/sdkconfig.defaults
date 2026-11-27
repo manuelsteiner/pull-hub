@@ -71,3 +71,10 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 # hung in a ROM double exception on some deep-sleep wakes (2026-11-27), and
 # updates never replace the bootloader anyway.
 CONFIG_SPIRAM_MEMTEST=n
+
+# --- Power management (dynamic CPU clock). On its own this changes nothing:
+# the clock stays at the default until esp_pm_configure is called.
+CONFIG_PM_ENABLE=y
+# Lets the PM put the chip into light sleep when every task waits (only when
+# esp_pm_configure asks for it).
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y

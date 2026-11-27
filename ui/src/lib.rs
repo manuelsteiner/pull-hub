@@ -657,6 +657,9 @@ const BEHIND_SHRINK: f32 = 0.0;
 /// The UI loop's frame period (LVGL's refresh period, `LV_DEF_REFR_PERIOD`).
 const FRAME_MS: u32 = 16;
 
+/// Bench (awake current): a longer frame period than LVGL asks for; 0 = off.
+pub static MIN_FRAME_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn run(
     mut ui: Ui,
     rx: Receiver<UiCommand>,
@@ -694,7 +697,8 @@ pub fn run(
             NextTimerPeriod::Ready => 0,
             NextTimerPeriod::AfterMs(ms) => ms.get().min(FRAME_MS),
             NextTimerPeriod::Never => FRAME_MS,
-        };
+        }
+        .max(MIN_FRAME_MS.load(std::sync::atomic::Ordering::Relaxed));
         let spent = t0.elapsed().as_millis() as u32;
         std::thread::sleep(Duration::from_millis(wait.saturating_sub(spent).max(1).into()));
     }

@@ -238,6 +238,14 @@ esp_err_t pull_touch_sleep(void)
 #define AUDIO_PA 46
 
 static esp_codec_dev_handle_t s_speaker;
+static i2s_chan_handle_t s_tx;
+/* The codec and amplifier are on only while sounds play (18 mA awake, PPK2):
+ * opened by the first sound, closed by pull_audio_idle. */
+static bool s_open;
+static int s_volume;
+static const esp_codec_dev_sample_info_t s_fs = { .bits_per_sample = 16, .channel = 1, .sample_rate = AUDIO_RATE };
+
+static esp_err_t audio_open(void);
 
 esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
 {
@@ -258,7 +266,7 @@ esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
         },
     };
     ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(tx, &std), TAG, "i2s std");
-    ESP_RETURN_ON_ERROR(i2s_channel_enable(tx), TAG, "i2s enable");
+    s_tx = tx;
 
     audio_codec_i2s_cfg_t i2s_cfg = { .port = I2S_NUM_0, .tx_handle = tx };
     const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
@@ -281,27 +289,51 @@ esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
     esp_codec_dev_cfg_t dev = { .dev_type = ESP_CODEC_DEV_TYPE_OUT, .codec_if = codec_if, .data_if = data_if };
     s_speaker = esp_codec_dev_new(&dev);
     if (!s_speaker) return ESP_FAIL;
-    esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 1, .sample_rate = AUDIO_RATE };
-    if (esp_codec_dev_open(s_speaker, &fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
-    ESP_LOGI(TAG, "audio ready (ES8311, %d Hz)", AUDIO_RATE);
-    return pull_audio_volume(volume);
+    s_volume = volume;
+    /* Open once to check the codec answers, then off until the first sound. */
+    ESP_RETURN_ON_ERROR(audio_open(), TAG, "codec open");
+    pull_audio_idle();
+    ESP_LOGI(TAG, "audio ready (ES8311, %d Hz, on while playing)", AUDIO_RATE);
+    return ESP_OK;
+}
+
+static esp_err_t audio_open(void)
+{
+    if (s_open) return ESP_OK;
+    /* The codec's open stops the channel before setting it up: it has to run
+     * (else the driver logs "has not been enabled yet"). */
+    i2s_channel_enable(s_tx);
+    if (esp_codec_dev_open(s_speaker, &s_fs) != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    s_open = true;
+    return esp_codec_dev_set_out_vol(s_speaker, s_volume) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t pull_audio_volume(int volume)
 {
     if (!s_speaker) return ESP_ERR_INVALID_STATE;
+    s_volume = volume;
+    if (!s_open) return ESP_OK; /* applied at the next open */
     return esp_codec_dev_set_out_vol(s_speaker, volume) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t pull_audio_play(const int16_t *samples, size_t count)
 {
     if (!s_speaker) return ESP_ERR_INVALID_STATE;
+    ESP_RETURN_ON_ERROR(audio_open(), TAG, "codec open");
     return esp_codec_dev_write(s_speaker, (void *)samples, (int)(count * 2)) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t pull_audio_idle(void)
+{
+    if (!s_speaker || !s_open) return ESP_OK;
+    esp_codec_dev_close(s_speaker); /* ES8311 to standby, amplifier off, I2S stopped */
+    s_open = false;
+    return ESP_OK;
 }
 
 esp_err_t pull_audio_sleep(void)
 {
-    if (s_speaker) esp_codec_dev_close(s_speaker); /* ES8311 to standby, amplifier off */
+    pull_audio_idle();
     gpio_set_direction(AUDIO_PA, GPIO_MODE_OUTPUT);
     gpio_set_level(AUDIO_PA, 0);
     gpio_hold_en(AUDIO_PA);

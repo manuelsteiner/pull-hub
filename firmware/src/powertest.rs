@@ -42,29 +42,57 @@ static STEP: AtomicU32 = AtomicU32::new(0);
 static MAGIC: AtomicU32 = AtomicU32::new(0);
 const RUNNING: u32 = 0x5057_5254;
 
-/// Console `powertest`: run from the next power-on.
-pub fn arm(s: &mut Settings) {
-    s.set_u32(settings::POWERTEST, 1);
+/// Awake current, one change per wake (each wake starts clean): it settles
+/// AWAKE_SETTLE_MS, holds the change AWAKE_HOLD_MS, then sleeps 3 s as the
+/// marker. Applied by `App::awake_step` (main.rs). Round 1 (2026-11-27, 5 V
+/// USB, dark ready screen 102.5 mA): brightness 100 % 0, 10 % -1.5, light
+/// theme +39, display off -6, Wi-Fi off -2, UI 30 fps -3, 10 fps -7.5 mA.
+/// Round 2 (103.6 mA): CPU 240/80 -4, 160/80 -7.5, 80 -10.5, 240/80 with UI
+/// 30 fps -8.5, 240/80 light theme +35 mA. Round 3 (cumulative, 103.2 mA):
+/// display unpowered -6, and Wi-Fi off -2, and CPU 80 MHz -9, and UI 1 fps
+/// -6: 80 mA left. Round 4: one change each.
+pub const AWAKE_STEPS: [&str; 5] = [
+    "the ready screen as it is",
+    "audio off (codec standby, amplifier off, its rail off)",
+    "CPU 240/80 with automatic light sleep",
+    "IMU powered down",
+    "audio off, CPU 240/80 with light sleep, UI 30 frames/s",
+];
+pub const AWAKE_SETTLE_MS: u64 = 10_000;
+pub const AWAKE_HOLD_MS: u64 = 20_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Sleep,
+    Awake,
+}
+
+/// Console `powertest [awake]`: run from the next power-on.
+pub fn arm(s: &mut Settings, mode: Mode) {
+    s.set_u32(settings::POWERTEST, if mode == Mode::Awake { 2 } else { 1 });
 }
 
 /// The step to do at this wake, if a test runs (call once, after the
 /// AWAKE_MS marker). `None` when no test runs or it has finished.
-pub fn next(s: &mut Settings, power_on: bool) -> Option<u32> {
-    if power_on && s.get_u32(settings::POWERTEST) == Some(1) {
+pub fn next(s: &mut Settings, power_on: bool) -> Option<(Mode, u32)> {
+    let armed = s.get_u32(settings::POWERTEST);
+    if power_on && armed.is_some() {
         STEP.store(0, Relaxed);
         MAGIC.store(RUNNING, Relaxed);
     }
     if MAGIC.load(Relaxed) != RUNNING {
         return None;
     }
+    let mode = if armed == Some(2) { Mode::Awake } else { Mode::Sleep };
+    let n = if mode == Mode::Awake { AWAKE_STEPS.len() } else { STEPS.len() };
     let k = STEP.fetch_add(1, Relaxed);
-    if k as usize >= STEPS.len() {
+    if k as usize >= n {
         MAGIC.store(0, Relaxed);
         s.remove(settings::POWERTEST);
         info!("powertest: done");
         return None;
     }
-    Some(k)
+    Some((mode, k))
 }
 
 /// Before the timer sleep of step `k`: everything up to and including it.

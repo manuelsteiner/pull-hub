@@ -666,6 +666,12 @@ impl App {
             }
             ["sim", "shot", s] => self.sim_valve(s.parse().unwrap_or(25)),
             ["sim", "flush"] => self.sim_valve(3),
+            // Bench without a ShotStopper: offer hold to start (the start
+            // then gets no answer, as with Bluetooth off).
+            ["sim", "remote"] => {
+                self.input(Input::StopperLink { connected: true, scale: true });
+                self.input(Input::StopperRemote { available: true });
+            }
             ["sim", "stopper", n] => match n.parse::<u8>().ok().and_then(StopperStatus::from_raw) {
                 Some(st) => self.input(Input::Stopper(st)),
                 None => println!("sim stopper <0-4>"),

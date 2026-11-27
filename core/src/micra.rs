@@ -127,13 +127,15 @@ pub fn parse_bool(raw: &[u8]) -> Option<bool> {
     }
 }
 
+/// Temperatures as `f64`: serde_json's `f32` path makes the Xtensa LLVM fail
+/// ("Cannot select" a `[-1.0, 1.0]` float constant pool, see `ui/src/raster.rs`).
 #[derive(Deserialize)]
 struct RawBoiler {
     id: String,
     #[serde(rename = "isEnabled", default = "yes")]
     enabled: bool,
-    target: f32,
-    current: f32,
+    target: f64,
+    current: f64,
 }
 
 fn yes() -> bool {
@@ -145,7 +147,7 @@ fn yes() -> bool {
 pub fn parse_boilers(raw: &[u8]) -> Option<(Option<Boiler>, Option<Boiler>)> {
     let list: Vec<RawBoiler> = serde_json::from_slice(answer(raw)).ok()?;
     let find = |id: &str| {
-        list.iter().find(|b| b.id == id).map(|b| Boiler { current: b.current, target: b.target, enabled: b.enabled })
+        list.iter().find(|b| b.id == id).map(|b| Boiler { current: b.current as f32, target: b.target as f32, enabled: b.enabled })
     };
     Some((find("CoffeeBoiler1"), find("SteamBoiler")))
 }

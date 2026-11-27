@@ -246,7 +246,7 @@ impl MachinePage {
         self.steam.set(steam_on.map(usize::from), ok);
         // The level stays settable while steam is off, muted.
         self.level.set(s.steam_level().map(|l| usize::from(l) - 1), ok && steam_on.unwrap_or(false));
-        let target = self.pending.map(|(t, _)| t).or(s.coffee.map(|c| (c.target * 10.0).round() as u16));
+        let target = self.pending.map(|(t, _)| t).or(s.coffee.map(|c| (c.target * 10.0 + 0.5) as u16));
         self.coffee.set_text(&target.map_or("\u{2013}".to_owned(), |t| format!("{}.{} \u{b0}C", t / 10, t % 10)));
         let (cw, lh) = (self.coffee.width(), self.coffee.font.line_height);
         let mid_x = (self.minus.1.x + CTRL_H + self.plus.1.x) / 2;
@@ -295,7 +295,7 @@ impl MachinePage {
             return (s.steam_level() != Some(l)).then_some(Tap::Cmd(MicraCmd::SteamLevel(l)));
         }
         let step = |up: bool| {
-            let cur = self.pending.map(|(t, _)| t).or(s.coffee.map(|c| (c.target * 10.0).round() as u16))?;
+            let cur = self.pending.map(|(t, _)| t).or(s.coffee.map(|c| (c.target * 10.0 + 0.5) as u16))?;
             let next = if up { cur + micra::COFFEE_STEP } else { cur.saturating_sub(micra::COFFEE_STEP) };
             Some(micra::coffee_target(next))
         };

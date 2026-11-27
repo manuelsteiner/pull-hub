@@ -1,10 +1,12 @@
-# The Micra over Bluetooth (planned)
+# The Micra over Bluetooth
 
 The La Marzocco Linea Micra can be read and controlled over Bluetooth with a per-machine
 token. Protocol reference: Apollo 2 (github.com/mlsorensen/Apollo2, `src/core/micra_link.cpp`,
 MIT) and pylamarzocco. `tools/micra/status.py` reads it from the PC (read-only).
 
-Decided 2026-11-26; nothing on the hub is built yet.
+Decided 2026-11-26. Built 2026-11-28 (not tried on the machine yet): `core/src/micra.rs`
+(protocol, parsing, commands), the hub's handling in `core/src/hub.rs`, the visits in
+`firmware/src/micra.rs`, the Machine page in `ui/src/screens/machine.rs`.
 
 ## Where things live
 
@@ -29,34 +31,46 @@ never re-provision (that re-pairs the machine).
 The Micra accepts one Bluetooth client. Nobody holds it: hub and phone connect, read or send,
 and disconnect (1-2 s each).
 
-- Hub awake: a visit about every 10 s (sooner right after a command). Asleep: none.
+- Hub awake: a visit about every 10 s (sooner right after a command). Asleep: none. None
+  during a shot (nothing to show then).
+- A visit first scans 2 s for the Micra's advertisement and connects only when it was seen
+  (esp32-nimble's connect waits 30 s for a machine that is not there, and the ShotStopper
+  could not scan meanwhile). One scan at a time (`ble::SCAN_LOCK`). The address is kept
+  in RTC memory through deep sleep.
 - Phone: the same, only while its machine screen is open.
 - A collision just retries a second later. The La Marzocco app gets in between.
-- The hub needs a second NimBLE connection (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS` is 1 now, for
-  the ShotStopper).
+- The hub has a second NimBLE connection for it (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`).
+- Not built: Apollo 2's 5 s watchdog for a stalled request (NimBLE's own GATT timeout is
+  30 s). If visits hang on the board, add it.
 
 ## On the hub
 
-- **Status row**: "No water" (amber, tank icon; the Micra will not brew without water).
-  "Heating 47 → 93 °C" (crema, thermometer icon, not a problem, so not amber), then a moment of
-  green "Ready" and it folds away. Standby: muted "Micra in standby · Turn on".
-- **System center**: the Clean tile becomes **Machine** (Micra outline icon, same line style).
-  Its page has two headed groups:
+- **Status row** (problems only): "No water" (amber, tank icon; the Micra will not brew
+  without water).
+- **Ready screen's bottom line** (changed 2026-11-28: where the action is, and it keeps the
+  status row for problems): "Heating 47 → 93 °C" (crema, thermometer), then a moment of
+  green "Ready" (check) and the usual hint again. Standby: muted "Micra in standby".
+- **No hold to start** while it heats, is in standby or has no water (no shot then anyway).
+- **System center**: the Clean tile becomes **Machine** (Micra outline icon, same line style)
+  once the server has a token. Its page (the cleaning rows did not fit under five machine
+  rows, so Cleaning is a row that opens the Clean page; Back there returns here):
 
   ```
   MACHINE
-    Power                     [ On ]
-    Coffee        −   93.0 °C   +      0.5 °C per tap, held repeats; sent 1 s after the last tap
-    Steam boiler              [ On ]
-    Steam level          ( 1 | 2 | 3 ) muted while steam is off, still settable
-    Standby after        30 min  ›     the Micra's own smart standby
-  CLEANING
-    (the existing clean rows)
+  Heating 47 → 93 °C               the link or the machine's state
+    Power                  [ Off | On ]
+    Coffee           −   93.0 °C   +   0.5 °C per tap, sent 1 s after the last tap (no held repeats yet)
+    Steam                  [ Off | On ]
+    Steam level         ( 1 | 2 | 3 )  muted while steam is off, still settable
+    Standby after          30 min  ›   a tap steps through off, 15, 30, 45, 60, 90, 120 min
+    Cleaning                        ›
+            [ Back ]
   ```
 
 - **Not automatic**: the Micra is never switched on just because the hub woke (every touch would
   heat it). Temperature per bean stays manual; maybe later a quiet hint ("Suggests 94 °C · Set").
-- **Info page**: a Micra row (firmware, "token from server" / "no token", last error).
+- **Info page**: a Micra row: "not set up", "not found", "token rejected", "pairing mode:
+  restart it", "standby", or "on, 47 → 93 °C".
 
 ## Protocol notes
 
@@ -68,9 +82,14 @@ and disconnect (1-2 s each).
 - Commands (JSON plus NUL to command): `MachineChangeMode` (`BrewingMode` / `StandBy`),
   `SettingBoilerTarget` (`CoffeeBoiler1` / `SteamBoiler`, value), `SettingBoilerEnable`,
   `SettingSmartStandby`.
+- Sign-in check: after the token, the auth characteristic reads `0x01` (pylamarzocco tries 10
+  times, 50 ms apart). A command's answer is read back from the command characteristic:
+  `{"id":…,"message":"Success","status":"success"}`. Answers end at a NUL (sometimes with
+  garbage after it).
 - Micra steam is set by level (pylamarzocco `Level1-3`); over BLE it is a steam boiler target
-  temperature. To check: which temperature each level is (128 °C seen), whether the level sticks
-  while the boiler is off, and what `tankStatus` true means.
+  temperature. To check on the machine: which temperature each level is (128 °C seen; the
+  hub assumes 126 / 128 / 131, `micra::STEAM_LEVELS`), whether the level sticks while the
+  boiler is off, and what `tankStatus` true means (the hub takes it as "has water").
 
 ## Order
 

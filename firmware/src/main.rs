@@ -6,6 +6,7 @@
 mod audio;
 mod bags;
 mod ble;
+mod micra;
 mod board;
 mod console;
 mod diag;
@@ -58,6 +59,7 @@ struct App {
     ui: Sender<UiCommand>,
     valve_tx: Sender<ValveEvent>,
     ble: Sender<ble::BleCmd>,
+    micra: Sender<micra::MicraMsg>,
     net: Sender<NetCmd>,
     shared: Arc<Shared>,
     status: SystemStatus,
@@ -128,12 +130,14 @@ fn main() {
     let (console_tx, console_rx) = channel();
     console::start(console_tx);
     let (input_tx, input_rx) = channel();
-    let ble = if settings.get_u32(settings::BLE_OFF) == Some(1) {
+    let (ble, micra) = if settings.get_u32(settings::BLE_OFF) == Some(1) {
         warn!("Bluetooth off (console: ble on)");
         std::mem::forget(input_tx); // keeps the hub's input channel open
-        channel().0
+        (channel().0, channel().0)
     } else {
-        ble::start(input_tx)
+        let token = settings.get_str(settings::MICRA_TOKEN).filter(|t| !t.is_empty());
+        let micra = micra::start(token, input_tx.clone());
+        (ble::start(input_tx), micra)
     };
     log_ram("BLE");
     let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), cancel: AtomicBool::new(false) });
@@ -163,6 +167,7 @@ fn main() {
         ui,
         valve_tx,
         ble,
+        micra,
         net,
         shared,
         status,
@@ -193,6 +198,7 @@ impl App {
             self.act(a);
         }
         self.shared.busy.store(self.hub.is_shot_running(), Ordering::SeqCst);
+        micra::SHOT_RUNNING.store(self.hub.is_shot_running(), Ordering::Relaxed);
     }
 
     /// System time (kept through deep sleep) or else the RTC (kept through
@@ -326,6 +332,10 @@ impl App {
                 let _ = self.ble.send(ble::BleCmd::SetManual(on));
                 self.ble_write_at = now_ms();
             }
+            Action::Micra(cmd) => {
+                info!("Micra: {cmd:?}");
+                let _ = self.micra.send(micra::MicraMsg::Cmd(cmd));
+            }
             Action::Remote(cmd) => {
                 info!("remote: {cmd:?}");
                 let _ = self.ble.send(ble::BleCmd::Remote(cmd));
@@ -447,6 +457,18 @@ impl App {
                 let tz = self.settings.get_u32(settings::TZ_OFFSET).map_or(0, |v| i64::from(v as i32));
                 self.clock_from_network(unix, tz);
                 self.send_wall_clock(unix);
+                return;
+            }
+            NetEvent::MicraToken(t) => {
+                // Kept in NVS (works without the server after a restart); never logged.
+                let stored = self.settings.get_str(settings::MICRA_TOKEN).filter(|s| !s.is_empty());
+                if stored != t {
+                    match &t {
+                        Some(v) => self.settings.set_str(settings::MICRA_TOKEN, v),
+                        None => self.settings.remove(settings::MICRA_TOKEN),
+                    }
+                    let _ = self.micra.send(micra::MicraMsg::Token(t));
+                }
                 return;
             }
             NetEvent::TimeZone(rule) => {

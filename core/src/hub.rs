@@ -34,6 +34,13 @@ use crate::micra::{LinkState, MicraCmd, MicraStatus};
 use crate::ui::{CleanProgram, MachineLine, MachineView, Notice};
 /// How often Auto looks at the sun (a switch lands within this of sunrise/sunset).
 const THEME_CHECK_MS: Ms = 30_000;
+/// A positive temperature to whole degrees. Not `f32::round`: the Xtensa
+/// LLVM cannot select the `[-1.0, 1.0]` constant pool it turned into here
+/// (the same bug as in `ui/src/raster.rs`).
+fn whole(t: f32) -> u16 {
+    (t.max(0.0) + 0.5) as u16
+}
+
 /// "Ready" stays this long in the status row once the Micra has heated up.
 const MICRA_READY_MS: Ms = 3_500;
 /// The coffee boiler counts as heating while this far (°C) below its target.
@@ -648,9 +655,10 @@ impl Hub {
     /// Remote shots need the ShotStopper's FF17, auto-stop (a hub shot ends
     /// at the weight) and no manual arm.
     fn hold_to_start(&self) -> bool {
-        // Not on a Micra that is heating or in standby: no shot until it is hot.
+        // Not on a Micra that is heating, in standby or out of water: no shot then.
         let cold = matches!(self.machine_line(), Some(MachineLine::Heating { .. } | MachineLine::Standby));
-        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed && !cold
+        let dry = self.problems_at(self.now).no_water;
+        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed && !cold && !dry
     }
 
     /// Tell the ready screen whether it offers "hold to start", when that changed.
@@ -902,7 +910,7 @@ impl Hub {
         match (s.on, s.coffee) {
             (Some(false), _) => Some(MachineLine::Standby),
             (Some(true), Some(c)) if c.current + MICRA_HEATING_MARGIN < c.target => {
-                Some(MachineLine::Heating { current: c.current.round() as u16, target: c.target.round() as u16 })
+                Some(MachineLine::Heating { current: whole(c.current), target: whole(c.target) })
             }
             _ => None,
         }
@@ -1030,7 +1038,7 @@ impl Hub {
             LinkState::PairingMode => "pairing mode: restart it".into(),
             LinkState::Ok => match (s.on, s.coffee) {
                 (Some(false), _) => "standby".into(),
-                (_, Some(c)) => format!("on, {} \u{2192} {} \u{b0}C", c.current.round(), c.target.round()),
+                (_, Some(c)) => format!("on, {} \u{2192} {} \u{b0}C", whole(c.current), whole(c.target)),
                 _ => "connected".into(),
             },
         }

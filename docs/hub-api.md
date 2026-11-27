@@ -40,8 +40,8 @@ this hub or `null`. `version` changes whenever this content changes.
 `machine` is the espresso machine this hub is assigned to (with no assignment: the only
 machine when there is exactly one), or `null`. `ble_token` is the machine's Bluetooth token
 (64 printable ASCII characters) or `null` while unset; see `docs/micra.md`. A new or removed
-token changes `version`. The hub only reads it: there is no endpoint to send it back. Not yet
-used by the firmware (`HubState::parse` ignores it).
+token changes `version`. The hub only reads it: there is no endpoint to send it back. The
+firmware keeps a copy in NVS (`micra_token`) for its Bluetooth visits (`HubState::micra_token`).
 
 `image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
 `v` parameter is the file name, which changes with every upload, so the hub

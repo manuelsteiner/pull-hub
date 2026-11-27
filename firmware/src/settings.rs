@@ -70,6 +70,8 @@ pub const MUTED: &str = "muted";
 pub const BLE_OFF: &str = "ble_off";
 /// Console `powertest`: run the sleep-current steps from the next power-on.
 pub const POWERTEST: &str = "powertest";
+/// The Micra's Bluetooth token, the server's copy (`docs/micra.md`).
+pub const MICRA_TOKEN: &str = "micra_token";
 /// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
 pub const STAY_AWAKE: &str = "stay_awake";
 /// The hub's time zone as a POSIX TZ rule from the server (summer time

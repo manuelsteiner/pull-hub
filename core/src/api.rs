@@ -45,11 +45,34 @@ pub struct HubState {
     pub beans: Vec<StateBean>,
     #[serde(default)]
     pub pick: Option<StatePick>,
+    /// The espresso machine this hub is assigned to (`docs/hub-api.md`).
+    #[serde(default)]
+    pub machine: Option<StateMachine>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct StateMachine {
+    /// The Micra's Bluetooth token (`docs/micra.md`); never logged.
+    #[serde(default)]
+    pub ble_token: Option<String>,
+}
+
+/// Never prints the token.
+impl std::fmt::Debug for StateMachine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.ble_token.is_some() { "StateMachine { ble_token: <set> }" } else { "StateMachine { ble_token: None }" })
+    }
 }
 
 impl HubState {
     pub fn parse(json: &[u8]) -> Result<HubState, serde_json::Error> {
         serde_json::from_slice(json)
+    }
+
+    /// The Micra's token, if the server has one: printable ASCII, not empty.
+    pub fn micra_token(&self) -> Option<String> {
+        let t = self.machine.as_ref()?.ble_token.as_deref()?.trim();
+        (!t.is_empty() && t.len() <= 128 && t.bytes().all(|b| (0x21..0x7f).contains(&b))).then(|| t.to_owned())
     }
 
     pub fn beans(&self) -> Vec<Bean> {
@@ -219,6 +242,7 @@ mod tests {
         let b = s.beans();
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));
+        assert_eq!(s.micra_token(), None);
         // "firmware" (an older backend's update hint) is ignored.
         assert_eq!(s.images(), vec![("b1".to_owned(), "/hub/beans/b1/image?v=gatomboya_cut_x1.png".to_owned())]);
     }
@@ -279,5 +303,17 @@ mod tests {
     fn hosts() {
         assert_eq!(host_of("http://pull.local:8090/x"), "pull.local");
         assert_eq!(host_of("https://10.0.0.2"), "10.0.0.2");
+    }
+
+    #[test]
+    fn the_micra_token_is_read_and_never_printed() {
+        let json = br#"{"version":"1","server_time":1,"beans":[],"machine":{"id":"m1","name":"Micra","ble_token":"AbC123xyz"}}"#;
+        let s = HubState::parse(json).unwrap();
+        assert_eq!(s.micra_token().as_deref(), Some("AbC123xyz"));
+        assert!(!format!("{s:?}").contains("AbC123xyz"));
+        let none = br#"{"version":"1","server_time":1,"beans":[],"machine":{"id":"m1","ble_token":null}}"#;
+        assert_eq!(HubState::parse(none).unwrap().micra_token(), None);
+        let bad = br#"{"version":"1","server_time":1,"beans":[],"machine":{"ble_token":"has space"}}"#;
+        assert_eq!(HubState::parse(bad).unwrap().micra_token(), None);
     }
 }

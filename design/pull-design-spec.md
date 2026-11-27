@@ -206,7 +206,19 @@ morph on the board is still to be measured.
 - Shots save immediately with the bean on screen; picking a bean afterwards is a correction, never a question.
 - After a shot, the pulled bean becomes the new default unless the phone picked another.
 
-## Idea for later: the Micra over Bluetooth (not planned)
+## The Micra over Bluetooth (decided 2026-11-26, built 2026-11-28)
+
+The plan, the screens and the protocol notes are in `docs/micra.md`; this section keeps
+the first look from 2026-11-23 below. In short, on the hub: a **Machine** tile (instead of
+Clean once the server has the Micra's token) with its page (power, coffee temperature,
+steam, steam level, smart standby, and a Cleaning row to the Clean page); "No water" in
+the status row (a problem, amber, tank icon); heating ("Heating 47 → 93 °C", crema,
+thermometer), a moment of green "Ready", and muted "Micra in standby" on the ready screen's
+bottom line, where the hint is; no hold to start while it heats, sleeps or has no water.
+The Machine page has no mockup yet: rows like the Clean page, controls in the menu's pill
+style (`ui/src/screens/machine.rs`, trial scenario `machine`).
+
+### First look (2026-11-23)
 
 Found on 2026-11-23, looked at but not decided. The Linea Micra can be read and
 controlled locally over BLE. Sources: Apollo2 (github.com/mlsorensen/Apollo2,

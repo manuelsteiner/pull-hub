@@ -1101,5 +1101,9 @@ mod micra {
         assert_eq!(hold(&s), Some(true));
         s.send(Input::Micra(status(false, 93.0, true)));
         assert_eq!(hold(&s), Some(false));
+        s.send(Input::Micra(status(true, 93.0, true)));
+        assert_eq!(hold(&s), Some(true));
+        s.send(Input::Micra(status(true, 93.0, false)));
+        assert_eq!(hold(&s), Some(false), "no water");
     }
 }

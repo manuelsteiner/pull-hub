@@ -28,6 +28,9 @@ pub enum BleCmd {
 }
 
 const SCAN_MS: i32 = 8_000;
+
+/// One scan at a time: the ShotStopper's and the Micra's (`micra.rs`).
+pub static SCAN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const RETRY: Duration = Duration::from_secs(2);
 
 /// The 16-bit id of a UUID in either form (ArduinoBLE's 128-bit or Bluetooth base).
@@ -100,6 +103,7 @@ fn run(inputs: Sender<Input>, cmds: Receiver<BleCmd>, ready: Sender<()>) {
 }
 
 async fn scan(device: &BLEDevice) -> Option<BLEAdvertisedDevice> {
+    let _scan = SCAN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut scan = BLEScan::new();
     scan.active_scan(true)
         .interval(100)

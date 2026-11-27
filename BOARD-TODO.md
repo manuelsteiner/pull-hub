@@ -60,6 +60,17 @@ The step-by-step plan with console commands and expected results is
   light sleep small. Details in `firmware/src/powertest.rs`. The system center may hesitate
   a moment with the CPU scaling (80 -> 240 MHz): if it shows, try 160 MHz minimum.
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
+- [ ] **The Micra over Bluetooth** (built 2026-11-28, `docs/micra.md`), on a board near the
+  machine with the La Marzocco app closed, read-only first:
+  - the token arrives from the server (Info: "not set up" turns into the machine's state);
+  - visits: "MICRA_…" found in the 2 s scan, sign-in reads 0x01, the four reads parse
+    (log `Micra: …`); none during a shot; the ShotStopper link unaffected;
+  - `tankStatus` with an empty tank (which way round is it?), steam levels 1-3 against
+    their temperatures (`micra::STEAM_LEVELS` assumes 126 / 128 / 131 °C);
+  - then the commands, one at a time (ask first: they switch the machine): power, coffee
+    target, steam on/off, steam level, smart standby;
+  - heating on the ready screen's bottom line, Ready, standby; no hold to start then;
+  - Machine page frame rate and touch areas.
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added
       2026-11-25 so shots could be tested before the reed arrived: with the
       setting `no_reed` (console `reed off`), the ShotStopper's status stands

@@ -81,6 +81,8 @@ pub enum NetEvent {
     TimeZone(String),
     /// SNTP set the system clock (the server may still be unreachable).
     SntpSynced,
+    /// The Micra's Bluetooth token from the server (`None`: none set up).
+    MicraToken(Option<String>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -423,6 +425,7 @@ impl Net {
                     self.send(NetEvent::TimeZone(st.tz.clone()));
                     self.send(NetEvent::Input(Input::WallClock { unix: st.server_time, tz_offset_s: st.tz_offset_s }));
                     self.send(NetEvent::Input(Input::Beans { beans: st.beans(), pick: st.pick() }));
+                    self.send(NetEvent::MicraToken(st.micra_token()));
                     if self.saved_version.as_deref() != Some(st.version.as_str()) {
                         bags::save_state(&body);
                         self.saved_version = Some(st.version.clone());

@@ -560,7 +560,7 @@ fn main() {
     }
     if run("hold-start") {
         // The ShotStopper takes remote starts: hold anywhere (0.9 s fills the screen),
-        // the shot runs; holding "Stopping at 36 g" stops it.
+        // the shot runs; holding anywhere again stops it.
         REFUSE.store(0, Ordering::Relaxed);
         let mut s = hub_boot(ALL_UP);
         s.extend([

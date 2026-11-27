@@ -358,8 +358,9 @@ the firmware glue. Differences from the plan below, decided while building:
   timeout also sends a stop, in case the start arrived after all.
 - A remote shot stops by holding anywhere on the shot screen: a brick red
   disc fills the screen from the finger (see "Hold to fill" below), then the
-  stop goes out. The bottom line stays "Stopping at 36 g". (Was a hold pill
-  on that line: too small a target.) Such a shot is logged
+  stop goes out. The bottom line reads "36 g or hold to stop" (the pair of
+  "Move paddle or hold to start"; paddle shots keep "Stopping at 36 g"). (Was
+  a hold pill on that line: too small a target.) Such a shot is logged
   with `stopped_by` "hub". Paddle shots cannot be stopped from the hub: the
   fork's stop only ends hub runs.
 - While the ShotStopper is out of reach during a backflush, the hub follows
@@ -438,7 +439,7 @@ Hub:
   a hold that got past a fifth is no tap on the target. The top pull zone
   still opens the system center. The shot screen then cross-fades in, like
   a warm shot without the paddle swing: the clock in the middle, and
-  "Stopping at 36 g" with the breathing drop in the bottom slot.
+  "36 g or hold to stop" with the breathing drop in the bottom slot.
 - Manual shot (tap the target): the hint changes to "Manual: stop with the
   paddle" (it rises in), and back on the second tap. A manual shot is paddle
   only, so holding does nothing then.

@@ -210,7 +210,13 @@ impl ShotScreen {
         if self.shown() == Some(l) {
             return;
         }
-        let stopping = format!("Stopping at {} g", self.target_g);
+        // A remote shot also stops by holding the screen (like "Move paddle or
+        // hold to start" on the ready screen).
+        let stopping = if self.mode == ShotMode::Remote {
+            format!("{} g or hold to stop", self.target_g)
+        } else {
+            format!("Stopping at {} g", self.target_g)
+        };
         let (icon, text) = match l {
             Label::Keep => (None, "Keep the paddle left"),
             Label::Back => (None, "Move the paddle back"),

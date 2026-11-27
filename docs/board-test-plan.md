@@ -92,7 +92,7 @@ board. Work through it in order; each step names the console command
 7. Remote runs, first against the simulator (FF17/FF18 on by default):
    the ready screen shows "Move paddle or hold to start"; hold anywhere about
    0.9 s (a moka disc fills the screen): simulator logs
-   `write command <- 01 00 00 00`, the shot screen shows "Stopping at 36 g"
+   `write command <- 01 00 00 00`, the shot screen shows "36 g or hold to stop"
    with no paddle swing; hold anywhere again (red fill): `02 00 00 00`, saved with `stopped_by` "hub". Simulator `paddle 1`, hold again: the
    ready screen says "Move the paddle back first" in amber for 4 s.
    System center: a Clean tile first; Flush, both backflushes (prep page,

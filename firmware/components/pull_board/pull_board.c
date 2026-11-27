@@ -14,6 +14,7 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_littlefs.h"
+#include "esp_rtc_time.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -305,4 +306,9 @@ esp_err_t pull_fs_mount(const char *base, const char *label)
         .dont_mount = false,
     };
     return esp_vfs_littlefs_register(&conf);
+}
+
+uint64_t pull_rtc_time_us(void)
+{
+    return esp_rtc_get_time_us();
 }

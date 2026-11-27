@@ -11,10 +11,17 @@ use pull_core::reed::{ReedConfig, ReedDetector, ValveEvent};
 
 use crate::power::REED_GPIO;
 
-/// Milliseconds since boot (the same clock as the hub's `now`).
+/// From a deep-sleep wake to the app clock's zero, measured with timer wakes
+/// (console `boot`, "wake-to-app"): 63 ms with the bootloader of 0.1.31 (no
+/// image check on deep-sleep wakes, no PSRAM test). A board whose bootloader
+/// came by an older cable flash takes ~0.7 s (updates never replace it).
+pub const WAKE_TO_APP_MS: u64 = 63;
+
+/// Milliseconds since the chip woke or started (the same clock as the hub's
+/// `now`), so a paddle wake's shot begins at 0.
 pub fn now_ms() -> u64 {
     // SAFETY: plain ESP-IDF call.
-    (unsafe { sys::esp_timer_get_time() } / 1000) as u64
+    (unsafe { sys::esp_timer_get_time() } / 1000) as u64 + WAKE_TO_APP_MS
 }
 
 /// Start sampling. `woke_on_reed`: the first pulse already woke the chip.
@@ -37,7 +44,7 @@ pub fn start(tx: Sender<ValveEvent>, woke_on_reed: bool) {
             }
             let mut det = ReedDetector::new(ReedConfig::default());
             if woke_on_reed {
-                det.assume_open(now_ms());
+                det.assume_open(0); // the paddle woke the chip: open since the wake
             }
             let mut last_high = true;
             loop {

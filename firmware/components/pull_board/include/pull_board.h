@@ -53,6 +53,10 @@ esp_err_t pull_audio_play(const int16_t *samples, size_t count);
 /* Mount LittleFS from partition `label` at `base` (formatted if blank). */
 esp_err_t pull_fs_mount(const char *base, const char *label);
 
+/* RTC time in microseconds: keeps counting through deep sleep and resets
+ * (esp_rtc_get_time_us, not in the Rust bindings). */
+uint64_t pull_rtc_time_us(void);
+
 #ifdef __cplusplus
 }
 #endif

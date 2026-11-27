@@ -471,6 +471,19 @@ fn woken_by_the_reed_switch_starts_a_cold_shot_at_once() {
 }
 
 #[test]
+fn a_paddle_wake_counts_the_boot_time_too() {
+    // The hub gets going ~1.3 s after the wake; the shot started at the wake (0).
+    let mut s = Sim::new();
+    s.send(Input::Links(Links { stopper: false, scale: false, server: false }));
+    s.reed.assume_open(0);
+    s.run(1_300, true);
+    s.send(Input::Boot { cause: WakeCause::Reed, battery_percent: Some(50), updated_to: None });
+    s.run(15_000, true);
+    s.run(15_100, false);
+    assert!(s.ui().iter().any(|c| matches!(c, UiCommand::Done { tenths: 150, .. })), "{:?}", s.ui());
+}
+
+#[test]
 fn idle_ready_sleeps_with_the_low_battery_line() {
     let mut s = Sim::ready();
     s.send(Input::Battery(12));

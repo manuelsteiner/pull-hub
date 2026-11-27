@@ -85,6 +85,9 @@ fn main() {
 
     let wake = power::wake_cause();
     diag::on_boot();
+    if let Some(ms) = power::boot_latency_ms() {
+        info!("boot latency: {ms} ms from the wake to the app clock");
+    }
     let pending = ota::pending_verify();
     info!("PULL hub {} build {} (wake: {wake:?}{})", ota::version(), ota::build(), if pending { ", new image: self-test" } else { "" });
 
@@ -699,7 +702,14 @@ impl App {
             }
             ["clock"] => self.clock(),
             // SAFETY: plain ESP-IDF call.
-            ["boot"] => println!("boot: wake {:?}, reset reason {}, up {} ms; {}", self.wake, unsafe { sys::esp_reset_reason() }, now_ms(), diag::report()),
+            ["boot"] => println!(
+                "boot: wake {:?}, reset reason {}, up {} ms, wake-to-app {} ms (timer wakes); {}",
+                self.wake,
+                unsafe { sys::esp_reset_reason() },
+                now_ms(),
+                power::LAST_LATENCY_MS.load(std::sync::atomic::Ordering::Relaxed),
+                diag::report()
+            ),
             ["autocycle", "stop"] => {
                 diag::stop();
                 println!("{}", diag::report());

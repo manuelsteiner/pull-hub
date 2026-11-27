@@ -2,6 +2,8 @@
 //! (ANY_LOW): reed switch GPIO17, touch interrupt GPIO21, BOOT GPIO0, and
 //! GPIO18 when the expander's INT pin is wired to it (wake on motion).
 
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use esp_idf_svc::sys;
 use log::info;
 use pull_core::button::{Button, Press};
@@ -87,6 +89,59 @@ impl BootButton {
     }
 }
 
+/// When a timer sleep began (RTC µs, two halves) and how long it was set for:
+/// kept through deep sleep, so a timer wake can measure how long the chip took
+/// from the wake to the app's clock (`boot_latency_ms`).
+#[link_section = ".rtc_noinit"]
+static SLEEP_AT_HI: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static SLEEP_AT_LO: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static SLEEP_FOR_S: AtomicU32 = AtomicU32::new(0);
+
+/// The last `boot_latency_ms` result (console `boot`).
+pub static LAST_LATENCY_MS: AtomicU32 = AtomicU32::new(0);
+
+/// After a timer wake: milliseconds from the wake to the app clock's zero
+/// (`reed::now_ms`), i.e. what a paddle wake loses before the hub can count.
+pub fn boot_latency_ms() -> Option<u64> {
+    // SAFETY: plain ESP-IDF calls.
+    let (cause, rtc_now, app_us) = unsafe {
+        (sys::esp_sleep_get_wakeup_cause(), sys::board::pull_rtc_time_us(), sys::esp_timer_get_time() as u64)
+    };
+    let secs = SLEEP_FOR_S.swap(0, Relaxed);
+    if cause != sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_TIMER || secs == 0 {
+        return None;
+    }
+    let at = (u64::from(SLEEP_AT_HI.load(Relaxed)) << 32) | u64::from(SLEEP_AT_LO.load(Relaxed));
+    let woke = at + u64::from(secs) * 1_000_000;
+    let ms = rtc_now.checked_sub(woke)?.checked_sub(app_us)? / 1000;
+    LAST_LATENCY_MS.store(ms as u32, Relaxed);
+    Some(ms)
+}
+
+/// ESP-IDF requires Wi-Fi stopped before deep sleep: otherwise its task may be
+/// switching the radio off at the same moment (an interrupt watchdog in
+/// esp_phy_disable, 2026-11-27). The stop can also hang while the net thread
+/// is inside a request (seen once: it never returned after "lmac stop hw
+/// txq"), so it runs on its own thread and the hub sleeps after 1 s at most.
+fn stop_wifi() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().name("wifi-stop".into()).stack_size(4096).spawn(move || {
+        // SAFETY: plain ESP-IDF call; harmless when Wi-Fi was never started.
+        let rc = unsafe { sys::esp_wifi_stop() };
+        let _ = tx.send(rc);
+    });
+    if spawned.is_err() {
+        return;
+    }
+    match rx.recv_timeout(std::time::Duration::from_secs(1)) {
+        Ok(rc) if rc != sys::ESP_OK => info!("Wi-Fi stop: {rc}"),
+        Ok(_) => {}
+        Err(_) => log::warn!("Wi-Fi stop did not return within 1 s: sleeping anyway"),
+    }
+}
+
 /// Enter deep sleep; does not return. Call `Board::prepare_sleep` first.
 pub fn deep_sleep(motion_wire: bool) -> ! {
     deep_sleep_for(motion_wire, None)
@@ -113,10 +168,11 @@ pub fn deep_sleep_for(motion_wire: bool, timer_s: Option<u32>) -> ! {
         if let Some(s) = timer_s {
             sys::esp_sleep_enable_timer_wakeup(u64::from(s) * 1_000_000);
         }
-        // ESP-IDF requires Wi-Fi stopped before deep sleep: otherwise its task
-        // may be switching the radio off at the same moment (an interrupt
-        // watchdog in esp_phy_disable, 2026-11-27). Harmless when not started.
-        let _ = sys::esp_wifi_stop();
+        stop_wifi();
+        let now = sys::board::pull_rtc_time_us();
+        SLEEP_AT_HI.store((now >> 32) as u32, Relaxed);
+        SLEEP_AT_LO.store(now as u32, Relaxed);
+        SLEEP_FOR_S.store(timer_s.unwrap_or(0), Relaxed);
         sys::esp_deep_sleep_start();
     }
 }

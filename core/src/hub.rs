@@ -807,8 +807,10 @@ impl Hub {
         self.grace_until = now + self.cfg.link_grace_ms;
         self.shown = self.problems_at(now);
         if cause == WakeCause::Reed {
-            // Woke on the paddle: the shot is already running.
-            self.start_shot(now, now, true, false, out);
+            // Woke on the paddle: the shot is already running, since the wake.
+            // The clock counts from the wake (firmware: `reed::now_ms`), so the
+            // shot began at 0, not when the hub got this far (~1 s later).
+            self.start_shot(now, 0, true, false, out);
             return;
         }
         self.state = State::Wake;

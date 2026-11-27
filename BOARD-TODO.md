@@ -54,6 +54,10 @@ The step-by-step plan with console commands and expected results is
   rate. With the PMU powered off the board still drew 1.3-3.3 mA on USB (charger probing
   for the missing battery), so most of the 1.95 mA is probably the USB input path. Next:
   the battery connector at 3.8 V (pigtail on its way); battery 302025, 150 mAh.
+  Idea (2026-11-28): auto power off after N min asleep (a timer wake that powers off
+  through the PMU; then only PWR wakes it, not the paddle or touch). With 10 min awake a
+  day: at 1.95 mA asleep ~2.4 -> ~8 days, at 0.5 mA ~5 -> ~8.5, at 0.2 mA ~7.5 -> ~9.
+  Decide after the battery measurement; if built, adjustable (off / 10 / 30 / 60 min).
   Awake (same setup, dark ready screen ~102 mA): the powered codec 13 mA (only closing it
   saves that, and a closed ES8311 needs hundreds of ms to play again: closed only when
   muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,

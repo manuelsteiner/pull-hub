@@ -43,14 +43,18 @@ The step-by-step plan with console commands and expected results is
 - [x] Display race before sleep (2026-11-27): the main task switched the panel
   off while the display thread drew ("Cannot acquire bus", once a hang that kept
   the hub awake). Now one SPI user at a time (`s_lcd` in `pull_board.c`).
-- [ ] Sleep current (PPK2, `tools/ppk2/record.py`, CSVs in `backup/power/`). At 5 V into
-  USB-C, no battery (2026-11-27): awake with the screen on ~103 mA, asleep 21 mA with
-  55 mA spikes every few s, then 4.7 mA steady once the codec goes to standby and the
-  amplifier enable (GPIO46) is held low before sleep (e620828). Next: measure on the
-  battery connector (3.8 V; the pigtail is on its way), then find the rest of the
-  4.7 mA: touch controller, PMU rails, expander. Battery 302025, 150 mAh: at 4.7 mA
-  that is about a day asleep, so this needs to get under ~0.5 mA. Whether the touch
-  controller should sleep too (then touch cannot wake).
+- [ ] Sleep current (PPK2, `tools/ppk2/record.py`, CSVs in `backup/power/`; console
+  `powertest` runs bench steps by itself, `firmware/src/powertest.rs`). At 5 V into USB-C,
+  no battery, 2026-11-27: asleep 21 mA -> 1.95 mA, awake with the screen on ~102 mA.
+  Found: codec and amplifier on (-16 mA, e620828); the CST820 came with auto standby off
+  (0xFE = 1), so it scanned at 1.6 mA all through sleep (now 0 before sleep, touch still
+  wakes, -2 mA); every PMU rail on from the factory though only DCDC1 and ALDO1 are
+  connected (-0.7 mA); ALDO1 off asleep (-0.2 mA). No effect: RTC clock output, charger and
+  gauge, PMU ADC, ESP pad isolation, ESP RTC peripherals, display reset line, touch scan
+  rate. With the PMU powered off the board still drew 1.3-3.3 mA on USB (charger probing
+  for the missing battery), so most of the 1.95 mA is probably the USB input path. Next:
+  the battery connector at 3.8 V (pigtail on its way); battery 302025, 150 mAh. Then the
+  awake current (Wi-Fi power save, CPU clock, brightness) and light mode.
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added
       2026-11-25 so shots could be tested before the reed arrived: with the

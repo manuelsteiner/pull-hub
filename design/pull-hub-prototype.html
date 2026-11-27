@@ -281,9 +281,9 @@ function closeSheet(silent){if(!sheetOpen)return;sheetOpen=false;clr(HT);setShee
 function page(id){document.querySelectorAll('.pg').forEach(p=>p.classList.toggle('on',p.id==='p-'+id))}
 let HT=[];
 $('t-setup').onclick=()=>{page('setup');try{const q=qrcode(0,'M');q.addData('WIFI:T:WPA;S:PULL-setup;P:k7m2x9qa;;');q.make();$('qrbox').innerHTML=q.createSvgTag({cellSize:3,margin:0});const sv=$('qrbox').querySelector('svg');sv.setAttribute('width','100%');sv.setAttribute('height','100%')}catch(_){$('qrbox').innerHTML='<span style="color:#000;font-size:11px">QR</span>'}
-$('sstat').innerHTML='<span class="sd" style="background:#C9A97A;animation:breathe 1.6s ease-in-out infinite"></span>Waiting for your phone';$('sstat').style.color='#8C877F';note('Hotspot on. Scan with the phone camera to join');
+$('sstat').innerHTML='<span class="sd" style="background:#C9A97A;animation:breathe 1.6s ease-in-out infinite"></span>Waiting for connection';$('sstat').style.color='#8C877F';note('Hotspot on. Scan with the phone camera to join');
 let left=299;$('cd').textContent='4:59';clr(HT);HT.push(setInterval(()=>{left--;$('cd').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(left<=0)closeSheet()},1000));
-HT.push(setTimeout(()=>{$('sstat').innerHTML='<span class="sd" style="background:#A9C9A4"></span>Phone connected, form open';$('sstat').style.color='#A9C9A4';note('The captive portal opens the settings form on the phone')},4000))};
+HT.push(setTimeout(()=>{$('sstat').innerHTML='<span class="sd" style="background:#A9C9A4"></span>Device connected';$('sstat').style.color='#A9C9A4';note('The captive portal opens the settings form on the phone')},4000))};
 $('stop').onclick=()=>{clr(HT);page('menu');note('Hotspot stopped')};
 $('t-info').onclick=()=>{page('info');
 const dot=(ok)=>'<span class="sd" style="background:'+(ok?'#A9C9A4':'#E3A65B')+'"></span>';

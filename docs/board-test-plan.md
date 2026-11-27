@@ -131,7 +131,7 @@ If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
    "Saved on hub"; `queue` shows it; start PocketBase: "1 shot synced",
    the shot is in the `shots` collection.
 4. System center, Setup: QR code; join with the phone, the form opens (captive
-   portal); "Phone connected, form open"; save: the hub uses the new settings.
+   portal); "Device connected"; save: the hub uses the new settings.
    The network list fills within a few seconds (log `scan: N network(s)`);
    "Scan again" works and the phone stays connected to PULL-setup while the
    hub scans (it leaves its channel briefly). Check the page in both the

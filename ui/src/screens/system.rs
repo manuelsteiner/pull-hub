@@ -967,7 +967,7 @@ impl SystemCenter {
                 }
                 s.phone = info.phone_connected;
                 s.ends_at = now + info.ends_in_s * 1000;
-                let (txt, c) = if s.phone { ("Phone connected, form open", color::GREEN) } else { ("Waiting for your phone", color::MUTED) };
+                let (txt, c) = if s.phone { ("Device connected", color::GREEN) } else { ("Waiting for connection", color::MUTED) };
                 s.status.set_text(txt);
                 s.status.set_color(c);
                 s.status_dot.set_bg(if s.phone { color::GREEN } else { color::CREMA }, 1.0);

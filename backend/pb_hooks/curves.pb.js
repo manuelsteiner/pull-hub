@@ -42,7 +42,12 @@ routerAdd("GET", "/pull/shots", (e) => {
     const d = k * stt - st * st;
     return d > 0 ? (k * stw - st * sw) / d : null;
   };
-  const derived = (s) => {
+  // The curve runs on for the ~3 s drip after the stop (the ShotStopper sends
+  // until FF14): mean and end flow end where the valve closed (`stopDs`, the
+  // shot's duration on the same clock), so the drip does not dilute them.
+  const derived = (all, stopDs) => {
+    const s = stopDs > 0 ? all.filter((x) => x[0] <= stopDs) : all;
+    if (s.length < 2) return null;
     let fd = -1;
     for (let i = 0; i < s.length && fd < 0; i++) {
       if (s[i][1] < 10) continue;
@@ -112,7 +117,7 @@ routerAdd("GET", "/pull/shots", (e) => {
       const s = JSON.parse(curve.getString("samples"));
       const got = curve.getInt("n"), total = curve.getInt("samples_total");
       const lost = total - got;
-      const d = derived(s);
+      const d = derived(s, shot.getInt("duration_ds"));
       const nums = d
         ? `First drops ${(d.first_drops_ds / 10).toFixed(1)} s · mean ${fmt(d.mean_flow, "g/s")} · peak ${fmt(d.peak_flow, "g/s")} · end ${fmt(d.end_flow, "g/s")}`
         : "No first drops";

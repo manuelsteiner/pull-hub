@@ -22,7 +22,7 @@ The step-by-step plan with console commands and expected results is
       calibration test (targets at known spots, tapped one by one) before
       correcting anything in `pull_touch_read`.
 - [x] Wake from deep sleep by touch and by BOOT (top button, right side): works (2026-11-25).
-- [ ] Weight curve (build 26 + the ShotStopper's FF1A release): after a shot the log says
+- [x] Weight curve (2026-11-27: 4 shots, all samples, stopper stops on target) (build 26 + the ShotStopper's FF1A release): after a shot the log says
   "shot curve: x of y samples" and `/pull/shots` on the backend shows the curve with
   "x of y samples". Check a manual (paddle) shot too, and that auto-stop still hits the target.
 - [ ] **Start-up crash about 1.2 s after a wake from deep sleep: cause found, fix in test**

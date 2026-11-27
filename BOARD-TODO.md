@@ -21,12 +21,23 @@ The step-by-step plan with console commands and expected results is
 - [ ] Weight curve (build 26 + the ShotStopper's FF1A release): after a shot the log says
   "shot curve: x of y samples" and `/pull/shots` on the backend shows the curve with
   "x of y samples". Check a manual (paddle) shot too, and that auto-stop still hits the target.
-- [ ] Build 25: wakes without a restart. A few BOOT/touch wakes fine (2026-11-26); still to
-  watch: reed wakes, and over the next days. Build 24
-  crashed in the net thread's Wi-Fi init about 1.2 s after some wakes (2026-11-26); since
-  build 25 BLE is up before Wi-Fi starts. A crashed wake logs "wake: PowerOn" instead of
-  "wake: Boot". Log with `espflash monitor` (not `--no-reset`, which leaves the chip in
-  download mode) or a raw-mode reader; a terminal with echo on feeds the log back as commands.
+- [ ] **Start-up crash about 1.2 s after a wake from deep sleep** (open, 2026-11-27).
+  Same spot in builds 24, 25 and 26: a word on the main task's stack, always at the
+  same depth, is overwritten while the main task is inside a log call (a Double
+  exception, or a LoadProhibited on the garbage). The overwritten words are the
+  callee's own data ("muted", formatting arguments), so it looks like a register
+  window save area being clobbered, not a stray pointer. The hub restarts in ~1 s.
+  Bench numbers (timer wakes, diagnostic build with `firmware/sdkconfig.debug`):
+  with the PC reading the console 1 crash per 36, 120 and 134 wakes; without BLE
+  1 in 3; with no USB traffic at all (`autocycle 150`) 0 in 151. Ruled out: BLE,
+  stack overflow (stack watchpoint, 3 of 16 KB used), heap overruns (poisoning),
+  the LittleFS mount, the USB driver keeping pointers, direct stores into the
+  caller's save area in the disassembly. Crash dumps: `backup/coredump/`. Next: a
+  long `autocycle` run without USB (does it happen in the kitchen?), then JTAG
+  with a watchpoint on the hit address.
+- [x] Display race before sleep (2026-11-27): the main task switched the panel
+  off while the display thread drew ("Cannot acquire bus", once a hang that kept
+  the hub awake). Now one SPI user at a time (`s_lcd` in `pull_board.c`).
 - [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added

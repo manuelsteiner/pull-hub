@@ -8,6 +8,7 @@ mod bags;
 mod ble;
 mod board;
 mod console;
+mod diag;
 mod display;
 mod i2c;
 mod net;
@@ -83,6 +84,7 @@ fn main() {
     esp_idf_svc::log::EspLogger::initialize_default();
 
     let wake = power::wake_cause();
+    diag::on_boot();
     let pending = ota::pending_verify();
     info!("PULL hub {} build {} (wake: {wake:?}{})", ota::version(), ota::build(), if pending { ", new image: self-test" } else { "" });
 
@@ -363,6 +365,10 @@ impl App {
     /// Deep sleep. (An update installs before: the hub downloads it behind
     /// the sleep animation and asks for `InstallUpdate`.)
     fn sleep(&mut self) {
+        self.sleep_for(None);
+    }
+
+    fn sleep_for(&mut self, timer_s: Option<u32>) {
         // Give a BLE write sent just now (disarming a manual shot) time to go out.
         let since = now_ms().saturating_sub(self.ble_write_at);
         if since < 500 {
@@ -370,7 +376,7 @@ impl App {
         }
         self.board.prepare_sleep(MOTION_WIRE);
         thread::sleep(Duration::from_millis(50)); // let the log drain
-        power::deep_sleep(MOTION_WIRE);
+        power::deep_sleep_for(MOTION_WIRE, timer_s);
     }
 
     fn update_queue_count(&mut self) {
@@ -492,7 +498,14 @@ impl App {
         let mut next_tick = now_ms();
         let mut next_pmu = now_ms() + PMU_POLL_MS;
         let mut next_tz = now_ms() + 60_000;
+        let mut diag_checked = false;
         loop {
+            if !diag_checked && now_ms() > 5_000 {
+                diag_checked = true;
+                if diag::take_cycle() {
+                    self.sleep_for(Some(3));
+                }
+            }
             self.check_self_test();
             while let Ok(e) = valve_rx.try_recv() {
                 info!("valve: {e:?}");
@@ -628,6 +641,7 @@ impl App {
             ["imu-off"] => println!("{:?}", self.board.imu.power_down()),
             ["wom"] => println!("{:?}", self.board.imu.wake_on_motion(48)),
             ["sleep"] => self.sleep(),
+            ["sleep", s] if s.parse::<u32>().is_ok() => self.sleep_for(s.parse().ok()),
             ["sleep", "motion"] => {
                 self.board.prepare_sleep(true);
                 power::deep_sleep(true);
@@ -670,6 +684,19 @@ impl App {
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
             ["clock"] => self.clock(),
+            // SAFETY: plain ESP-IDF call.
+            ["boot"] => println!("boot: wake {:?}, reset reason {}, up {} ms; {}", self.wake, unsafe { sys::esp_reset_reason() }, now_ms(), diag::report()),
+            ["autocycle", "stop"] => {
+                diag::stop();
+                println!("{}", diag::report());
+            }
+            ["autocycle", n] => match n.parse() {
+                Ok(n) => {
+                    diag::start(n);
+                    println!("autocycle: {n} cycles (no USB needed); ask with 'boot'");
+                }
+                Err(_) => println!("autocycle <n> | autocycle stop"),
+            },
             ["audio"] => println!("audio: {}", self.audio.status),
             ["sound", name] => match audio::Sound::from_name(name) {
                 Some(s) => self.audio.play(s),

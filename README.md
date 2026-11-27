@@ -88,6 +88,8 @@ espflash writes the app to `ota_0`. Once an update over Wi-Fi has run, the bootl
 
 After changing C code in `firmware/components/` (or `sdkconfig.defaults`), `touch firmware/sdkconfig.defaults`: esp-idf-sys only re-runs the ESP-IDF build when that file changes, otherwise the old object files are linked.
 
+Diagnostic build (memory checks that stop at the corrupting write; never for releases): `ESP_IDF_SDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults;$PWD/sdkconfig.debug" CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --release` (see `firmware/sdkconfig.debug`). Bench wake tests: console `sleep <s>` (wake by timer) and `autocycle <n>` (repeats by itself without USB traffic, `boot` reports the panics).
+
 The partition table is deliberately not set in `sdkconfig.defaults`: esp-idf-sys builds ESP-IDF in a generated project where a relative CSV path does not resolve, and cargo (not ESP-IDF) links the app. espflash applies it at flash time.
 
 ## Board day

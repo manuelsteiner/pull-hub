@@ -55,6 +55,14 @@ static bool s_pending;           /* a color transfer is in flight */
 static uint16_t *s_buf[2];       /* internal DMA buffers; LVGL renders into them */
 static size_t s_dma_pixels;      /* pixels per buffer */
 static esp_lcd_touch_handle_t s_touch;
+/* The display thread draws and sets the brightness; the main task switches the
+ * panel off before deep sleep. One SPI transaction at a time (the driver refuses
+ * a second one while a polling transaction runs). */
+static SemaphoreHandle_t s_lcd;
+/* Set before the panel goes off for deep sleep: draws stop taking the lock, so
+ * the main task gets it (the display thread runs at a higher priority on the
+ * other core and would take it again for the next frame first). */
+static volatile bool s_off;
 
 static bool IRAM_ATTR on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *ctx)
 {
@@ -66,9 +74,10 @@ static bool IRAM_ATTR on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_
 esp_err_t pull_display_init(bool v2, int max_lines)
 {
     s_done = xSemaphoreCreateBinary();
+    s_lcd = xSemaphoreCreateMutex();
     s_dma_pixels = (size_t)LCD_H_RES * (size_t)max_lines;
     for (int i = 0; i < 2; i++) s_buf[i] = heap_caps_malloc(s_dma_pixels * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_done || !s_buf[0] || !s_buf[1]) return ESP_ERR_NO_MEM;
+    if (!s_done || !s_lcd || !s_buf[0] || !s_buf[1]) return ESP_ERR_NO_MEM;
 
     const spi_bus_config_t bus = CO5300_PANEL_BUS_QSPI_CONFIG(LCD_PCLK, LCD_D0, LCD_D1, LCD_D2, LCD_D3, s_dma_pixels * 2);
     ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "spi bus");
@@ -119,9 +128,8 @@ esp_err_t pull_display_wait(void)
     return xSemaphoreTake(s_done, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
-esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixels)
+static esp_err_t display_draw_locked(int x1, int y1, int x2, int y2, const uint16_t *pixels)
 {
-    if (!s_panel) return ESP_ERR_INVALID_STATE;
     const size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
     if (n > s_dma_pixels) return ESP_ERR_INVALID_SIZE;
     /* The previous transfer reads the other buffer (or the copy below): let it finish. */
@@ -134,22 +142,45 @@ esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixe
     return ours ? ESP_OK : pull_display_wait();
 }
 
+esp_err_t pull_display_draw(int x1, int y1, int x2, int y2, const uint16_t *pixels)
+{
+    if (!s_panel) return ESP_ERR_INVALID_STATE;
+    if (s_off) return ESP_OK; /* going to sleep: the frame is not needed */
+    xSemaphoreTake(s_lcd, portMAX_DELAY);
+    const esp_err_t err = display_draw_locked(x1, y1, x2, y2, pixels);
+    xSemaphoreGive(s_lcd);
+    return err;
+}
+
 esp_err_t pull_display_brightness(uint8_t level)
 {
     if (!s_io) return ESP_ERR_INVALID_STATE;
     /* QSPI command framing used by the CO5300 driver: 0x02 << 24 | cmd << 8. */
     const int cmd = (0x02 << 24) | (0x51 << 8);
-    return esp_lcd_panel_io_tx_param(s_io, cmd, &level, 1);
+    xSemaphoreTake(s_lcd, portMAX_DELAY);
+    const esp_err_t err = esp_lcd_panel_io_tx_param(s_io, cmd, &level, 1);
+    xSemaphoreGive(s_lcd);
+    return err;
 }
 
-esp_err_t pull_display_on(bool on)
+static esp_err_t display_on_locked(bool on)
 {
-    if (!s_panel) return ESP_ERR_INVALID_STATE;
     ESP_RETURN_ON_ERROR(pull_display_wait(), TAG, "last draw");
     if (!on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, false), TAG, "off");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(s_panel, !on), TAG, "sleep");
     if (on) ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "on");
     return ESP_OK;
+}
+
+esp_err_t pull_display_on(bool on)
+{
+    if (!s_panel) return ESP_ERR_INVALID_STATE;
+    if (!on) s_off = true;
+    xSemaphoreTake(s_lcd, portMAX_DELAY);
+    const esp_err_t err = display_on_locked(on);
+    xSemaphoreGive(s_lcd);
+    if (on) s_off = false;
+    return err;
 }
 
 esp_err_t pull_touch_init(i2c_master_bus_handle_t bus, bool v2)

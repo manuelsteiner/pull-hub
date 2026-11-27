@@ -18,6 +18,9 @@ commands:
   location <lat,lon>   where the hub is, for Auto (stored)
   imu-off | wom        IMU power down | arm wake on motion (needs the GPIO18 wire)
   sleep [motion]       deep sleep now (motion: also wake on GPIO18)
+  sleep <s>            deep sleep, wake again after <s> seconds (bench wake tests)
+  boot                 wake cause, reset reason (4 = panic), uptime, autocycle counts
+  autocycle <n|stop>   bench: sleep 3 s and wake by itself n times, counting panics (no USB needed)
   off                  power off through the AXP2101
   sim shot <s> | sim flush   inject a shot (valve open for <s> seconds) or a 3 s flush
   sim stopper <0-4>    inject a ShotStopper status

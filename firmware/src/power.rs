@@ -89,12 +89,18 @@ impl BootButton {
 
 /// Enter deep sleep; does not return. Call `Board::prepare_sleep` first.
 pub fn deep_sleep(motion_wire: bool) -> ! {
+    deep_sleep_for(motion_wire, None)
+}
+
+/// Deep sleep that also wakes after `timer_s` seconds (console `sleep <s>`, for
+/// repeating sleep and wake on the bench).
+pub fn deep_sleep_for(motion_wire: bool, timer_s: Option<u32>) -> ! {
     let mut pins = vec![REED_GPIO, TOUCH_INT_GPIO, BOOT_GPIO];
     if motion_wire {
         pins.push(MOTION_GPIO);
     }
     let mask = pins.iter().fold(0u64, |m, p| m | (1u64 << p));
-    info!("deep sleep, wake on GPIO {pins:?} (any low)");
+    info!("deep sleep, wake on GPIO {pins:?} (any low){}", timer_s.map(|s| format!(" or after {s} s")).unwrap_or_default());
     // SAFETY: plain ESP-IDF calls; the pins are RTC-capable on the ESP32-S3.
     unsafe {
         // Keep the RTC pull-ups on during sleep (the reed switch pulls to ground).
@@ -104,6 +110,9 @@ pub fn deep_sleep(motion_wire: bool) -> ! {
             sys::rtc_gpio_pulldown_dis(p);
         }
         sys::esp_sleep_enable_ext1_wakeup_io(mask, sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW);
+        if let Some(s) = timer_s {
+            sys::esp_sleep_enable_timer_wakeup(u64::from(s) * 1_000_000);
+        }
         sys::esp_deep_sleep_start();
     }
 }

@@ -4,6 +4,15 @@
 //! (AXP2101), SensorLib (QMI8658, PCF85063), the TCA9554 datasheet and Waveshare's BSP.
 
 /// TCA9554 I/O expander at 0x20.
+/// CST820 touch controller at 0x15 (the CST816S register sheet applies).
+pub mod cst820 {
+    pub const ADDR: u8 = 0x15;
+    /// Non-zero: never drops to its low-power scan. Ours come with 1: about
+    /// 1.6 mA scanning all through deep sleep; 0 scans at a few µA and still
+    /// wakes the hub on a touch.
+    pub const DIS_AUTO_SLEEP: u8 = 0xFE;
+}
+
 pub mod tca9554 {
     pub const ADDR: u8 = 0x20;
     pub const REG_INPUT: u8 = 0x00;
@@ -34,6 +43,18 @@ pub mod axp2101 {
     /// 1 = restart, 0 = power off (XPowersLib `enableLongPressShutdown`,
     /// `setLongPressRestart`).
     pub const PWROFF_EN: u8 = 0x22;
+    /// Rail switches: DCDC1-5 (bits 0-4); ALDO1-4, BLDO1-2, CPUSLDO, DLDO1
+    /// (bits 0-7); DLDO2 (bit 0).
+    pub const DC_ONOFF: u8 = 0x80;
+    pub const LDO_ONOFF0: u8 = 0x90;
+    pub const LDO_ONOFF1: u8 = 0x91;
+    /// ALDO1: the codec's analog side and the microphone (A3V3).
+    pub const ALDO1: u8 = 1 << 0;
+    /// The rails the Waveshare 1.8 board does not connect (schematic): all
+    /// on from the factory, about 0.7 mA asleep (PPK2, 2026-11-27).
+    pub const UNUSED_DCDCS: u8 = 0b0000_1110;
+    pub const UNUSED_LDOS0: u8 = 0b1111_1110;
+    pub const UNUSED_LDOS1: u8 = 0b0000_0001;
     pub const IRQ_LEVEL_CTRL: u8 = 0x27;
     pub const ADC_CHANNEL_CTRL: u8 = 0x30;
     pub const ADC_BATT_H: u8 = 0x34;

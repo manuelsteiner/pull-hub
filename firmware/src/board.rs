@@ -9,7 +9,7 @@ use std::time::Duration;
 use esp_idf_svc::sys::{self, EspError};
 use log::{info, warn};
 use pull_core::board::{self as facts, BoardRevision};
-use pull_core::regs::{axp2101 as axp, pcf85063 as rtc, qmi8658 as qmi, tca9554 as tca};
+use pull_core::regs::{axp2101 as axp, cst820 as cst, pcf85063 as rtc, qmi8658 as qmi, tca9554 as tca};
 
 use crate::i2c::Bus;
 
@@ -84,6 +84,11 @@ impl Pmu {
         // Hard reset at 6 s: restart (not power off) in hardware.
         bus.update_reg(a, axp::IRQ_LEVEL_CTRL, 0x0C, axp::off_level_code(HARD_RESET_MS) << 2)?;
         bus.update_reg(a, axp::PWROFF_EN, 0x03, 0x03)?;
+        // Rails: the unused ones off for good, ALDO1 (codec, microphone) on;
+        // `prepare_sleep` switches ALDO1 off.
+        bus.update_reg(a, axp::DC_ONOFF, axp::UNUSED_DCDCS, 0)?;
+        bus.update_reg(a, axp::LDO_ONOFF0, axp::UNUSED_LDOS0 | axp::ALDO1, axp::ALDO1)?;
+        bus.update_reg(a, axp::LDO_ONOFF1, axp::UNUSED_LDOS1, 0)?;
         // Interrupts: only the ones we poll; clear anything pending.
         for (i, b) in axp::irq_bytes(axp::IRQ_USED).into_iter().enumerate() {
             bus.write_reg(a, axp::INTEN1 + i as u8, b)?;
@@ -255,10 +260,10 @@ impl Board {
     }
 
     /// Before deep sleep (milestone 3): display off and unpowered, codec and
-    /// amplifier off, IMU down (or armed for wake on motion), pending expander
-    /// interrupt cleared.
-    /// The touch controller stays in its automatic low-power mode: its sleep
-    /// command would stop touch detection, and touch wakes the hub.
+    /// amplifier off and unpowered, IMU down (or armed for wake on motion),
+    /// pending expander interrupt cleared. The touch controller goes to its
+    /// low-power scan (its sleep command would stop touch detection, and touch
+    /// wakes the hub). Sleep current 21 -> about 2 mA at 5 V USB (PPK2).
     pub fn prepare_sleep(&mut self, wake_on_motion: bool) {
         // SAFETY: plain C calls into our board component; harmless if not initialised.
         let _ = unsafe { sys::board::pull_display_on(false) };
@@ -267,6 +272,16 @@ impl Board {
         }
         // SAFETY: plain C call into our board component; harmless without sound.
         let _ = unsafe { sys::board::pull_audio_sleep() };
+        if self.pmu.is_some() {
+            if let Err(e) = self.bus.update_reg(axp::ADDR, axp::LDO_ONOFF0, axp::ALDO1, 0) {
+                warn!("codec rail off failed: {e}");
+            }
+        }
+        if self.is_v2() {
+            if let Err(e) = self.bus.write_reg(cst::ADDR, cst::DIS_AUTO_SLEEP, 0) {
+                warn!("touch low-power scan failed: {e}");
+            }
+        }
         let imu = if wake_on_motion { self.imu.wake_on_motion(48) } else { self.imu.power_down() };
         if let Err(e) = imu {
             warn!("IMU low power failed: {e}");

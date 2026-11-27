@@ -68,6 +68,8 @@ pub const MUTED: &str = "muted";
 /// Test board: 1 = Bluetooth stays off (console `ble off`), so a second hub on
 /// the bench never takes the ShotStopper's connection from the real one.
 pub const BLE_OFF: &str = "ble_off";
+/// Console `powertest`: run the sleep-current steps from the next power-on.
+pub const POWERTEST: &str = "powertest";
 /// Debug: 1 = the ready screen never sleeps on its own (console `awake`).
 pub const STAY_AWAKE: &str = "stay_awake";
 /// The hub's time zone as a POSIX TZ rule from the server (summer time

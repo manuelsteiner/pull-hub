@@ -14,6 +14,7 @@ mod i2c;
 mod net;
 mod ota;
 mod power;
+mod powertest;
 mod reed;
 mod settings;
 mod store;
@@ -508,7 +509,15 @@ impl App {
         let mut next_pmu = now_ms() + PMU_POLL_MS;
         let mut next_tz = now_ms() + 60_000;
         let mut diag_checked = false;
+        let mut powertest_checked = false;
         loop {
+            if !powertest_checked && now_ms() > powertest::AWAKE_MS {
+                powertest_checked = true;
+                if let Some(k) = powertest::next(&mut self.settings, self.wake == Wake::PowerOn) {
+                    powertest::apply(&mut self.board, k);
+                    self.sleep_for(Some(powertest::SLEEP_S));
+                }
+            }
             if !diag_checked && now_ms() > 5_000 {
                 diag_checked = true;
                 if diag::take_cycle() {
@@ -633,6 +642,20 @@ impl App {
                 for a in self.board.bus.scan() {
                     println!("0x{a:02X} {}", pull_core::board::device_name(a).unwrap_or("unknown"));
                 }
+            }
+            ["touch", "regs"] => {
+                let _ = powertest::touch_low_power(&mut self.board, 3, None);
+                println!("{}", powertest::touch_regs(&self.board));
+            }
+            ["touch", "standby"] => println!("{:?}", powertest::touch_standby(&mut self.board)),
+            ["touchlp", win, freq] => match (win.parse(), freq.parse()) {
+                (Ok(w), Ok(f)) => println!("{:?}", powertest::touch_low_power(&mut self.board, w, Some(f))),
+                _ => println!("touchlp <win 0-3> <freq 1-255>"),
+            },
+            ["pmu", "regs"] => println!("{}", powertest::pmu_regs(&self.board)),
+            ["powertest"] => {
+                powertest::arm(&mut self.settings);
+                println!("powertest: runs from the next power-on ({} steps, {} s awake + {} s asleep each)", powertest::STEPS.len(), powertest::AWAKE_MS / 1000, powertest::SLEEP_S);
             }
             ["pmu"] => match self.board.pmu.as_ref().map(|p| p.status()) {
                 Some(Ok(s)) => println!("battery {} mV, {:?} %, VBUS {}, {:?}", s.battery_mv, s.percent, s.vbus, s.charge),

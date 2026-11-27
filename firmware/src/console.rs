@@ -12,6 +12,9 @@ commands:
   status               hub state, links, battery
   scan                 I2C scan
   pmu                  battery voltage/percent, VBUS, charge state
+  pmu regs             PMU rail switches and voltages
+  touchlp <win> <freq>  touch controller low-power scan window (0-3) and interval (1-255), until its next reset
+  powertest            bench: sleep-current steps for the PPK2 from the next power-on (firmware/src/powertest.rs)
   exio                 expander input port (clears its interrupt)
   bright <10-100>      display brightness in percent (not stored)
   theme <dark|light|auto>  appearance (not stored; shows on the ready screen or at the next wake)

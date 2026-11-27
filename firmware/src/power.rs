@@ -158,13 +158,20 @@ pub fn deep_sleep_for(motion_wire: bool, timer_s: Option<u32>) -> ! {
     info!("deep sleep, wake on GPIO {pins:?} (any low){}", timer_s.map(|s| format!(" or after {s} s")).unwrap_or_default());
     // SAFETY: plain ESP-IDF calls; the pins are RTC-capable on the ESP32-S3.
     unsafe {
-        // Keep the RTC pull-ups on during sleep (the reed switch pulls to ground).
-        sys::esp_sleep_pd_config(sys::esp_sleep_pd_domain_t_ESP_PD_DOMAIN_RTC_PERIPH, sys::esp_sleep_pd_option_t_ESP_PD_OPTION_ON);
-        for &p in &pins {
-            sys::rtc_gpio_pullup_en(p);
-            sys::rtc_gpio_pulldown_dis(p);
+        if crate::powertest::ISOLATE.load(Relaxed) {
+            sys::esp_sleep_config_gpio_isolate();
         }
-        sys::esp_sleep_enable_ext1_wakeup_io(mask, sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW);
+        if crate::powertest::NO_RTC_PERIPH.load(Relaxed) && timer_s.is_some() {
+            sys::esp_sleep_pd_config(sys::esp_sleep_pd_domain_t_ESP_PD_DOMAIN_RTC_PERIPH, sys::esp_sleep_pd_option_t_ESP_PD_OPTION_OFF);
+        } else {
+            // Keep the RTC pull-ups on during sleep (the reed switch pulls to ground).
+            sys::esp_sleep_pd_config(sys::esp_sleep_pd_domain_t_ESP_PD_DOMAIN_RTC_PERIPH, sys::esp_sleep_pd_option_t_ESP_PD_OPTION_ON);
+            for &p in &pins {
+                sys::rtc_gpio_pullup_en(p);
+                sys::rtc_gpio_pulldown_dis(p);
+            }
+            sys::esp_sleep_enable_ext1_wakeup_io(mask, sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW);
+        }
         if let Some(s) = timer_s {
             sys::esp_sleep_enable_timer_wakeup(u64::from(s) * 1_000_000);
         }

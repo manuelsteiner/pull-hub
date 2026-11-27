@@ -147,6 +147,18 @@ pub fn deep_sleep(motion_wire: bool) -> ! {
     deep_sleep_for(motion_wire, None)
 }
 
+/// The CPU runs at 240 MHz while there is work and drops to 80 MHz when every
+/// task waits (the UI sleeps most of each frame): about -4 mA awake (PPK2,
+/// 2026-11-27). The drivers hold the clock up while they need it.
+pub fn cpu_scaling() {
+    let c = sys::esp_pm_config_t { max_freq_mhz: 240, min_freq_mhz: 80, light_sleep_enable: false };
+    // SAFETY: plain ESP-IDF call with a valid config that outlives it.
+    let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
+    if rc != sys::ESP_OK {
+        log::warn!("CPU clock scaling: {rc}");
+    }
+}
+
 /// Deep sleep that also wakes after `timer_s` seconds (console `sleep <s>`, for
 /// repeating sleep and wake on the bench).
 pub fn deep_sleep_for(motion_wire: bool, timer_s: Option<u32>) -> ! {

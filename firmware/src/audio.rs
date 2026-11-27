@@ -4,8 +4,8 @@
 //! played through the ES8311 codec on its own thread so the UI never waits.
 //! Touches are taptic thumps, events are water-drop plips.
 
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{channel, Sender};
 
 use esp_idf_svc::sys;
 use log::{info, warn};
@@ -101,12 +101,18 @@ pub fn for_event(e: &UiEvent) -> Option<Sound> {
     }
 }
 
-/// The codec and amplifier draw 18 mA while open (PPK2, 2026-11-27): they
-/// close this long after the last sound.
-const IDLE_AFTER: Duration = Duration::from_secs(2);
+/// What the audio thread does next.
+enum Msg {
+    Play(Sound),
+    /// Muted: close the codec (13 mA awake, PPK2 2026-11-27). The next sound
+    /// opens it again.
+    Close,
+}
 
 pub struct Audio {
-    tx: Option<Sender<Sound>>,
+    tx: Option<Sender<Msg>>,
+    /// Volume 0 (muted): nothing plays and the codec is closed.
+    silent: AtomicBool,
     /// How the start-up went (console `audio`).
     pub status: String,
 }
@@ -119,28 +125,20 @@ impl Audio {
         let rc = unsafe { sys::board::pull_audio_init(bus.cast(), i32::from(volume)) };
         if rc != sys::ESP_OK {
             warn!("audio init failed: {rc}; no sound");
-            return Audio { tx: None, status: format!("init failed: {rc}") };
+            return Audio { tx: None, silent: AtomicBool::new(true), status: format!("init failed: {rc}") };
         }
-        let (tx, rx) = channel::<Sound>();
+        let (tx, rx) = channel::<Msg>();
         let spawned = std::thread::Builder::new().name("audio".into()).stack_size(4096).spawn(move || {
             let mut buf: Vec<i16> = Vec::new();
-            let mut playing = false;
-            loop {
-                // The codec and amplifier stay on IDLE_AFTER past the last
-                // sound (a run of clicks opens them once), then go off.
-                let s = match rx.recv_timeout(IDLE_AFTER) {
-                    Ok(s) => s,
-                    Err(RecvTimeoutError::Timeout) => {
-                        if playing {
-                            playing = false;
-                            // SAFETY: plain C call into our board component.
-                            let _ = unsafe { sys::board::pull_audio_idle() };
-                        }
+            for m in rx {
+                let s = match m {
+                    Msg::Play(s) => s,
+                    Msg::Close => {
+                        // SAFETY: plain C call into our board component.
+                        let _ = unsafe { sys::board::pull_audio_close() };
                         continue;
                     }
-                    Err(RecvTimeoutError::Disconnected) => break,
                 };
-                playing = true;
                 buf.clear();
                 buf.extend(s.pcm().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
                 // SAFETY: `buf` holds `len` samples and outlives the blocking call.
@@ -152,20 +150,30 @@ impl Audio {
         });
         if let Err(e) = spawned {
             warn!("audio thread: {e}");
-            return Audio { tx: None, status: format!("thread: {e}") };
+            return Audio { tx: None, silent: AtomicBool::new(true), status: format!("thread: {e}") };
         }
         info!("audio: taptic+drop, volume {volume}");
-        Audio { tx: Some(tx), status: format!("ready, volume {volume}") }
+        Audio { tx: Some(tx), silent: AtomicBool::new(volume == 0), status: format!("ready, volume {volume}") }
     }
 
     pub fn play(&self, s: Sound) {
+        if self.silent.load(Relaxed) {
+            return;
+        }
         if let Some(tx) = &self.tx {
-            let _ = tx.send(s);
+            let _ = tx.send(Msg::Play(s));
         }
     }
 
+    /// Volume 0 mutes: the codec closes. Above 0, the next sound opens it.
     pub fn set_volume(&self, volume: u8) {
+        self.silent.store(volume == 0, Relaxed);
         // SAFETY: plain C call; harmless before init.
         let _ = unsafe { sys::board::pull_audio_volume(i32::from(volume)) };
+        if volume == 0 {
+            if let Some(tx) = &self.tx {
+                let _ = tx.send(Msg::Close);
+            }
+        }
     }
 }

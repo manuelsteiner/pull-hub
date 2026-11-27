@@ -86,6 +86,7 @@ fn main() {
 
     let wake = power::wake_cause();
     diag::on_boot();
+    power::cpu_scaling();
     if let Some(ms) = power::boot_latency_ms() {
         info!("boot latency: {ms} ms from the wake to the app clock");
     }
@@ -388,28 +389,10 @@ impl App {
             let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
             info!("CPU {max}/{min} MHz: {rc}");
         };
-        let audio_off = |b: &mut Board| {
-            // SAFETY: plain C call into our board component.
-            let _ = unsafe { sys::board::pull_audio_sleep() };
-            let a = pull_core::regs::axp2101::ADDR;
-            let _ = b.bus.update_reg(a, pull_core::regs::axp2101::LDO_ONOFF0, pull_core::regs::axp2101::ALDO1, 0);
-        };
-        let light = |light_sleep_enable: bool| {
-            let c = sys::esp_pm_config_t { max_freq_mhz: 240, min_freq_mhz: 80, light_sleep_enable };
-            // SAFETY: as in `cpu`.
-            let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
-            info!("CPU 240/80 MHz, light sleep {light_sleep_enable}: {rc}");
-        };
-        let _ = cpu;
         match k {
-            1 => audio_off(&mut self.board),
-            2 => light(true),
-            3 => _ = self.board.imu.power_down(),
-            4 => {
-                audio_off(&mut self.board);
-                light(true);
-                pull_ui::MIN_FRAME_MS.store(33, std::sync::atomic::Ordering::Relaxed);
-            }
+            1 => self.audio.set_volume(0),
+            2 => self.input(Input::ThemeMode(ThemeMode::Light)),
+            3 => cpu(80, 80),
             _ => {}
         }
     }

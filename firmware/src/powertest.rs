@@ -44,19 +44,17 @@ const RUNNING: u32 = 0x5057_5254;
 
 /// Awake current, one change per wake (each wake starts clean): it settles
 /// AWAKE_SETTLE_MS, holds the change AWAKE_HOLD_MS, then sleeps 3 s as the
-/// marker. Applied by `App::awake_step` (main.rs). Round 1 (2026-11-27, 5 V
-/// USB, dark ready screen 102.5 mA): brightness 100 % 0, 10 % -1.5, light
-/// theme +39, display off -6, Wi-Fi off -2, UI 30 fps -3, 10 fps -7.5 mA.
-/// Round 2 (103.6 mA): CPU 240/80 -4, 160/80 -7.5, 80 -10.5, 240/80 with UI
-/// 30 fps -8.5, 240/80 light theme +35 mA. Round 3 (cumulative, 103.2 mA):
-/// display unpowered -6, and Wi-Fi off -2, and CPU 80 MHz -9, and UI 1 fps
-/// -6: 80 mA left. Round 4: one change each.
-pub const AWAKE_STEPS: [&str; 5] = [
+/// marker. Applied by `App::awake_step` (main.rs). Found 2026-11-27 (5 V USB,
+/// dark ready screen ~102 mA): the powered codec 13 mA (amplifier 0.6, I2S
+/// stream 0.7: only a closed codec saves it, and a closed codec needs hundreds
+/// of ms to play again, so it closes only when muted); light theme +39;
+/// display unpowered -6; Wi-Fi off -2; CPU 240/80 -4 (now on), fixed 80 -10;
+/// UI 30 fps -3, 10 fps -7.5; automatic light sleep -2.6; brightness and IMU ~0.
+pub const AWAKE_STEPS: [&str; 4] = [
     "the ready screen as it is",
-    "audio off (codec standby, amplifier off, its rail off)",
-    "CPU 240/80 with automatic light sleep",
-    "IMU powered down",
-    "audio off, CPU 240/80 with light sleep, UI 30 frames/s",
+    "muted (codec closed)",
+    "light theme",
+    "CPU 80 MHz",
 ];
 pub const AWAKE_SETTLE_MS: u64 = 10_000;
 pub const AWAKE_HOLD_MS: u64 = 20_000;

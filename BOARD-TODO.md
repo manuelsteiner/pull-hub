@@ -53,8 +53,12 @@ The step-by-step plan with console commands and expected results is
   gauge, PMU ADC, ESP pad isolation, ESP RTC peripherals, display reset line, touch scan
   rate. With the PMU powered off the board still drew 1.3-3.3 mA on USB (charger probing
   for the missing battery), so most of the 1.95 mA is probably the USB input path. Next:
-  the battery connector at 3.8 V (pigtail on its way); battery 302025, 150 mAh. Then the
-  awake current (Wi-Fi power save, CPU clock, brightness) and light mode.
+  the battery connector at 3.8 V (pigtail on its way); battery 302025, 150 mAh.
+  Awake (same setup, dark ready screen ~102 mA): the powered codec 13 mA (only closing it
+  saves that, and a closed ES8311 needs hundreds of ms to play again: closed only when
+  muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,
+  light sleep small. Details in `firmware/src/powertest.rs`. The system center may hesitate
+  a moment with the CPU scaling (80 -> 240 MHz): if it shows, try 160 MHz minimum.
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added
       2026-11-25 so shots could be tested before the reed arrived: with the

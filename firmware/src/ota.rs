@@ -37,8 +37,10 @@ pub static BLE_OK: AtomicBool = AtomicBool::new(false);
 /// The release signing key's public half (`keys/hub-ota.pub.pem`).
 pub const PUBLIC_KEY: &str = include_str!("../../keys/hub-ota.pub.pem");
 
+/// `version` from Cargo.toml; a test build (`ota-release.sh image dev`) sets
+/// `PULL_VERSION` to it plus `-dev`, so the Info page shows which kind it is.
 pub fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    option_env!("PULL_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
 /// `[package.metadata.ota] build` in Cargo.toml: goes up with every release.

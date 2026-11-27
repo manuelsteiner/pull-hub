@@ -17,10 +17,13 @@ a URL with a path is the folder itself. Set the test board to
 `https://updates.example.com/hub/dev` and it fetches `/hub/dev/manifest.json` (setup page, or
 console `updates <url>`). Test builds go into `hub/dev/` first.
 
-A test build has a version with a `-dev.N` suffix (`0.1.26-dev.1`), so the Info page shows it is
-one. `tools/ota-release.sh` builds it with the memory checks of `firmware/sdkconfig.debug`, keeps
-its ELF in `backup/elf/` for decoding crash dumps and prints the upload commands for `hub/dev`.
-Builds count on in one sequence for test and release builds. A test board on the bench can keep
+Versions are plain `x.y.z` and count on in one sequence with the builds in both folders; a test
+build shows `x.y.z-dev` (file `hub-x.y.z-dev.bin`). `tools/ota-release.sh image dev` makes one
+for `hub/dev`: version from Cargo.toml plus `-dev`, built with the memory checks
+of `firmware/sdkconfig.debug`, its ELF kept in `backup/elf/` for decoding crash dumps, and the
+upload commands printed for `hub/dev`. Promoting a tested build to `hub/` means copying its two
+files (the signature covers the file name, not the folder).
+A test board on the bench can keep
 Bluetooth off (console `ble off`), so it never takes the ShotStopper's connection from the hub in
 use. To promote one, copy the same two files into `hub/` (`.bin` first): the
 signature covers the file name, not the folder, so it stays valid.
@@ -86,7 +89,7 @@ is a setting, not a constant: any host or mirror serving signed files works.
 ## Releasing
 
 1. Raise `build` under `[package.metadata.ota]` in `firmware/Cargo.toml` (and `version`), commit.
-2. In `pull-dev`: `tools/ota-release.sh image` (release build, app image without bootloader).
+2. In `pull-dev`: `tools/ota-release.sh image` (release build, app image without bootloader), or `image dev` for a test build.
 3. Where the private key is: `tools/ota-release.sh sign [key.pem]`. It checks that the key
    matches `keys/hub-ota.pub.pem`, signs, verifies the signature with the public key and writes
    `firmware/target/ota/hub/{manifest.json, hub-<version>.bin}` and prints the upload

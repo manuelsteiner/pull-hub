@@ -113,6 +113,10 @@ pub fn deep_sleep_for(motion_wire: bool, timer_s: Option<u32>) -> ! {
         if let Some(s) = timer_s {
             sys::esp_sleep_enable_timer_wakeup(u64::from(s) * 1_000_000);
         }
+        // ESP-IDF requires Wi-Fi stopped before deep sleep: otherwise its task
+        // may be switching the radio off at the same moment (an interrupt
+        // watchdog in esp_phy_disable, 2026-11-27). Harmless when not started.
+        let _ = sys::esp_wifi_stop();
         sys::esp_deep_sleep_start();
     }
 }

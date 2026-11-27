@@ -2,13 +2,14 @@
 # Package the hub firmware for updates over Wi-Fi: signed manifest + image, ready to upload.
 # Same format as the ShotStopper's (AcaiaArduinoBLE FORK.md, "Updates over Wi-Fi").
 #
-#   tools/ota-release.sh image          # 1. in pull-dev: release build + app image
+#   tools/ota-release.sh image [dev]    # 1. in pull-dev: release build + app image
 #   tools/ota-release.sh sign [key.pem] # 2. where the private key is (default below)
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
-# A test build has a version like 0.1.26-dev.1: it is built with the memory checks
-# of firmware/sdkconfig.debug, its ELF is kept in backup/elf/ (to decode crash dumps),
-# and it goes into hub/dev. Builds count on in one sequence for both.
+# Versions are x.y.z (Cargo.toml). `image dev` makes a test build for hub/dev, version
+# x.y.z-dev (file hub-x.y.z-dev.bin): built with the
+# memory checks of firmware/sdkconfig.debug, its ELF kept in backup/elf/ (to decode
+# crash dumps). Builds and versions count on in one sequence for both folders.
 # Output: firmware/target/ota/hub/{manifest.json, hub-<version>.bin}
 # Upload both into /hub/dev/ (test board) or /hub/ on the update host: the .bin first, the manifest last, so a hub
 # never sees a manifest whose image is not there yet. Serve them with a Content-Length
@@ -33,22 +34,27 @@ image)
   # Published images must not carry secrets.rs (Wi-Fi, hub token): build with
   # the empty defaults. This rebuilds the firmware crate; the next plain build
   # (for a cable flash) puts the secrets back.
-  if [[ "$VERSION" == *-dev* ]]; then
+  CHANNEL="${2:-}"
+  [ -z "$CHANNEL" ] || [ "$CHANNEL" = dev ] || { echo "image [dev]" >&2; exit 1; }
+  if [ "$CHANNEL" = dev ]; then
+    VERSION="$VERSION-dev"
+    export PULL_VERSION="$VERSION"   # what the firmware shows (src/ota.rs)
     # Diagnostic build; esp-idf-sys rebuilds ESP-IDF when this changes, both ways.
     export ESP_IDF_SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/sdkconfig.debug"
     export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
   fi
+  [ "$CHANNEL" = dev ] || unset PULL_VERSION
   PULL_NO_SECRETS=1 cargo build --release
   # No function may move the stack pointer without MOVSP (the start-up crash).
   "$ROOT/tools/check-realign.sh" target/xtensa-esp32s3-espidf/release/pull-firmware
   mkdir -p "$STAGE"
-  if [[ "$VERSION" == *-dev* ]]; then
+  if [ "$CHANNEL" = dev ]; then
     mkdir -p "$ROOT/backup/elf"
     cp target/xtensa-esp32s3-espidf/release/pull-firmware "$ROOT/backup/elf/hub-$VERSION.elf"
   fi
   # The app image only (no bootloader or partition table): that is what esp_ota writes.
   espflash save-image --chip esp32s3 target/xtensa-esp32s3-espidf/release/pull-firmware "$STAGE/hub.bin"
-  printf '%s %s\n' "$BUILD" "$VERSION" > "$STAGE/hub.release"
+  printf '%s %s %s\n' "$BUILD" "$VERSION" "$CHANNEL" > "$STAGE/hub.release"
   echo "image for build $BUILD ($VERSION): $STAGE/hub.bin; now: tools/ota-release.sh sign"
   ;;
 sign)
@@ -57,8 +63,10 @@ sign)
   BIN="$STAGE/hub.bin"
   [ -r "$KEY" ] || { echo "no private key at $KEY" >&2; exit 1; }
   [ -r "$BIN" ] && [ -r "$STAGE/hub.release" ] || { echo "no image, run tools/ota-release.sh image in pull-dev first" >&2; exit 1; }
-  read -r BUILD VERSION < "$STAGE/hub.release"
-  [ "$BUILD" = "$(build)" ] && [ "$VERSION" = "$(version)" ] \
+  read -r BUILD VERSION CHANNEL < "$STAGE/hub.release"
+  # The output mirrors the update host: target/ota/hub/ and target/ota/hub/dev/.
+  OUT="$OUT${CHANNEL:+/$CHANNEL}"
+  [ "$BUILD" = "$(build)" ] && [ "${VERSION%-dev}" = "$(version)" ] \
     || { echo "the image is build $BUILD ($VERSION), Cargo.toml says $(build) ($(version)): rebuild" >&2; exit 1; }
   # No credentials in a published image: every non-empty value in secrets.rs
   # (Wi-Fi, server, token) must be absent from it.
@@ -84,7 +92,7 @@ sign)
   # Check it with the public key in the repo, as the hub will
   printf '%s' "$SIGNED" | openssl dgst -sha256 -verify "$PUB" -signature <(printf '%s' "$SIG" | xxd -r -p) >/dev/null
 
-  rm -rf "$OUT"
+  rm -f "$OUT"/*.bin "$OUT"/manifest.json   # files only: hub/dev lives inside hub/
   mkdir -p "$OUT"
   cp "$BIN" "$OUT/$FILE"
   cat > "$OUT/manifest.json" <<EOF
@@ -100,7 +108,7 @@ sign)
 EOF
   echo "build $BUILD ($VERSION), $SIZE bytes, signature verified"
   DEST="root@web.lan:/opt/service-deployment/pull-updates/$PRODUCT"
-  [[ "$VERSION" == *-dev* ]] && DEST="$DEST/dev"
+  DEST="$DEST${CHANNEL:+/$CHANNEL}"
   cat <<EOF
 
 Upload (.bin first, the manifest last via /tmp):

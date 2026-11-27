@@ -34,8 +34,10 @@ The step-by-step plan with console commands and expected results is
   LoadProhibited at the crash sites, all in those functions. Known bug: esp-rs/rust#284,
   espressif/llvm-project#140. Fix: opt-level 2 (no realignment; `tools/check-realign.sh`, run by
   `ota-release.sh image`, finds 0). Bench before: 1 crash per 3 to 134 wakes with USB traffic.
-  To confirm: 0.1.26-dev.3 (build 29) on the test board, 400 wakes with USB traffic. Then a
-  release for the hub. Crash dumps: `backup/coredump/`.
+  Test board: build 29 crashed once in 95 wakes, but differently (interrupt watchdog: Wi-Fi was
+  still switching the radio off while the hub went to sleep); since build 30 Wi-Fi is stopped
+  before deep sleep. To confirm: build 30 on the test board, 400 wakes with USB traffic. Release:
+  0.1.30 (build 31) for hub/, 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
 - [ ] **The hub at the Micra runs a diagnostic build** (0.1.25 build 26 code with the memory
   checks, by cable). Back to a normal release build once the crash fix is confirmed.
 - [x] Display race before sleep (2026-11-27): the main task switched the panel

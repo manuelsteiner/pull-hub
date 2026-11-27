@@ -6,7 +6,7 @@ use pull_core::bag::{BagImage, MAX_H, MAX_W};
 use pull_core::ui::{BeanCard, CarouselPos, Direction, Notice, Problems};
 
 use super::common::{breathe, drag_offset, BottomLine, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
-use super::hold::HoldPill;
+use super::fill::{self, HoldFill};
 use super::status::StatusRow;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
@@ -23,19 +23,10 @@ const BAG_MORPH_MS: u32 = 400;
 /// The bag ends a little smaller as it fades; the grams start a little smaller.
 const BAG_END_SCALE: f32 = 0.86;
 const GRAMS_START_SCALE: f32 = 0.9;
-/// Bottom slot morph (spec "Manual shot"): the pill fades and shrinks to .94
-/// in 300 ms, the text rises in 120 ms later (and the other way round).
+/// A new hint rises into place in this long.
 const MORPH_MS: u32 = 300;
-const MORPH_DELAY_MS: u32 = 120;
 /// A notice ("Move the paddle back first") stays this long.
 const NOTICE_MS: u32 = 4_000;
-
-/// What the bottom slot shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Slot {
-    Pill,
-    Text,
-}
 
 pub fn notice_text(n: Notice) -> &'static str {
     match n {
@@ -70,11 +61,10 @@ pub struct ReadyScreen {
     weight: NumberUnit,
     dots: Vec<Dot>,
     hint: BottomLine,
-    /// "Move paddle or hold to start" (the ShotStopper takes remote starts).
-    pub pill: HoldPill,
+    /// The ShotStopper takes remote starts: holding anywhere fills the
+    /// screen and starts the shot.
+    fill: HoldFill,
     hold: bool,
-    slot: Slot,
-    slot_since: u32,
     notice: Option<(Notice, u32)>,
     /// Baselines (display px) of tag, name, origin; dots row top.
     tag_y: i32,
@@ -115,6 +105,8 @@ fn lh(t: &Text) -> f32 {
 impl ReadyScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> ReadyScreen {
         let mut root = Node::container(parent, 0, 0, W, H);
+        // First, so it lies under everything else.
+        let fill = HoldFill::new(&mut root, fill::START);
         let grab = Node::rect(&mut root, (W - px(26.0)) / 2, px(7.0), px(26.0), px(3.0), px(2.0), color::HAIRLINE);
         let mut tag = Text::new(&mut root, fonts.small, color::MUTED);
         tag.set_letter_space((0.08 * px(11.0) as f32).round() as i32);
@@ -137,10 +129,6 @@ impl ReadyScreen {
         let mut bag = VCanvas::new(&mut root, (W - MAX_W as i32) / 2, bag_y, MAX_W, MAX_H);
         bag.node().set_hidden(true);
         let hint = BottomLine::new(&mut root, fonts.body);
-        let mut pill = HoldPill::new(&mut root, fonts, "Move paddle or hold to start", true, false);
-        // On the hint's line: its box ends 22 px above the bottom.
-        let hint_mid = px(292.0 - 22.0) - fonts.body.line_height / 2;
-        pill.center_at(W / 2, hint_mid);
         let status = StatusRow::new(&mut root, fonts);
         ReadyScreen {
             root,
@@ -151,10 +139,8 @@ impl ReadyScreen {
             weight,
             dots: Vec::new(),
             hint,
-            pill,
+            fill,
             hold: false,
-            slot: Slot::Text,
-            slot_since: 0,
             notice: None,
             tag_y: px(tag_top),
             name_y: px(name_top),
@@ -194,11 +180,10 @@ impl ReadyScreen {
         self.manual = false; // the logic sends `Manual(true)` after `Ready` when armed
         self.hold = false; // and `HoldToStart` after `Ready`
         self.notice = None;
-        self.pill.reset();
+        self.fill.reset();
         self.set_problems(now, problems);
-        // Entering the screen: the slot is already in place, no morph.
-        self.slot_since = now.saturating_sub(MORPH_DELAY_MS + MORPH_MS);
-        self.hint_since = now;
+        // Entering the screen: the hint is already in place, no rise.
+        self.hint_since = now.saturating_sub(MORPH_MS);
         self.place(0.0, 1.0);
     }
 
@@ -244,10 +229,26 @@ impl ReadyScreen {
         self.manual
     }
 
-    /// The ShotStopper takes remote starts: the slot offers the hold pill.
+    /// The ShotStopper takes remote starts: holding anywhere starts a shot.
     pub fn set_hold(&mut self, now: u32, on: bool) {
         self.hold = on;
+        if !on {
+            self.fill.drain(now);
+        }
         self.show_stop(now);
+    }
+
+    /// Finger down at (x, y): starts the fill when holding starts shots.
+    pub fn hold_press(&mut self, now: u32, x: i32, y: i32) {
+        if self.hold {
+            self.fill.press(now, x, y);
+        }
+    }
+
+    /// Finger up or away (a drag). Returns whether the touch was short
+    /// enough to still count as a tap.
+    pub fn hold_release(&mut self, now: u32) -> bool {
+        self.fill.release(now)
     }
 
     pub fn hold(&self) -> bool {
@@ -257,62 +258,44 @@ impl ReadyScreen {
     /// A hub start did not happen: say why for a few seconds.
     pub fn notice(&mut self, now: u32, n: Notice) {
         self.notice = Some((n, now));
+        self.fill.drain(now);
         self.show_stop(now);
     }
 
-    /// Whether a touch at (x, y) is on the hold pill.
-    pub fn pill_hit(&self, x: i32, y: i32) -> bool {
-        self.slot == Slot::Pill && self.pill.hit(x, y)
-    }
-
     fn show_stop(&mut self, now: u32) {
-        let hint = match (self.auto_stop, self.manual) {
-            (false, _) => "No auto-stop: stop with the paddle",
-            (true, true) => "Manual: stop with the paddle",
-            (true, false) => "Move the paddle left to start",
+        let hint = match (self.auto_stop, self.manual, self.hold) {
+            (false, _, _) => "No auto-stop: stop with the paddle",
+            (true, true, _) => "Manual: stop with the paddle",
+            (true, false, true) => "Move paddle or hold to start",
+            (true, false, false) => "Move the paddle left to start",
         };
         let notice = self.notice.filter(|(_, at)| now < at + NOTICE_MS).map(|(n, _)| n);
-        let slot = if self.hold && notice.is_none() { Slot::Pill } else { Slot::Text };
-        self.hint.set(&mut self.root, None, notice.map_or(hint, notice_text));
-        self.hint.text.set_color(if notice.is_some() { color::AMBER } else { color::MUTED });
-        if slot != self.slot {
-            self.slot = slot;
-            self.slot_since = now;
-            self.hint_since = now + MORPH_DELAY_MS;
-            if slot == Slot::Text {
-                self.pill.release(now);
-            }
+        let text = notice.map_or(hint, notice_text);
+        if self.hint.text.text() != text {
+            self.hint.set(&mut self.root, None, text);
+            self.hint_since = now;
         }
+        self.hint.text.set_color(if notice.is_some() { color::AMBER } else { color::MUTED });
         let stops = self.auto_stop && !self.manual;
         self.weight.set_num_color(if stops { color::TEXT } else { color::MUTED });
     }
 
-    /// The bottom slot: the pill or the text, morphing between them.
-    /// Returns true once when the pill filled.
-    fn update_slot(&mut self, now: u32) -> bool {
+    /// The hint (it rises in when it changes, then breathes) and the fill.
+    /// Returns true once when the fill covered the screen.
+    fn update_hint(&mut self, now: u32) -> bool {
         if let Some((_, at)) = self.notice {
             if now >= at + NOTICE_MS {
                 self.notice = None;
                 self.show_stop(now);
             }
         }
-        let t = now.saturating_sub(self.slot_since);
-        let ease = |a: u32| Ease::Ease.apply((t.saturating_sub(a) as f32 / MORPH_MS as f32).min(1.0));
-        let (pill, text) = match self.slot {
-            Slot::Pill => (ease(MORPH_DELAY_MS), 1.0 - ease(0)),
-            Slot::Text => (1.0 - ease(0), ease(MORPH_DELAY_MS)),
-        };
-        let n = self.pill.node();
-        n.set_hidden(pill <= 0.0);
-        n.set_opa(pill);
-        n.set_scale(0.94 + 0.06 * pill);
+        let text = Ease::Ease.apply((now.saturating_sub(self.hint_since) as f32 / MORPH_MS as f32).min(1.0));
         // The text breathes once it is in (a notice holds still).
         // Shifted half a period so the breathing starts at full opacity.
         let b = if self.notice.is_some() { 1.0 } else { breathe(2600, (self.hint_since + MORPH_MS).saturating_sub(1300), now) };
-        let rise = if self.slot == Slot::Text { 6.0 * (1.0 - text) } else { 0.0 };
         self.hint.set_opa(text * if text >= 1.0 { b } else { 1.0 });
-        self.hint.text.node().set_translate(0.0, pxf(rise));
-        self.pill.update(now)
+        self.hint.text.node().set_translate(0.0, pxf(6.0 * (1.0 - text)));
+        self.fill.update(now)
     }
 
     /// Whether a tap at (x, y) is on the target weight (generous: the whole
@@ -414,7 +397,7 @@ impl ReadyScreen {
         }
     }
 
-    /// Returns true once when "hold to start" filled.
+    /// Returns true once when holding covered the screen (hold to start).
     pub fn update(&mut self, now: u32) -> bool {
         let (dx, o) = self.update_slide(now);
         self.update_bag(now, dx, o);
@@ -422,7 +405,7 @@ impl ReadyScreen {
         self.weight.set(&format!("{}", self.grams.at(now).round() as i32));
         self.layout_dots(now);
         let _ = &self.grab;
-        self.update_slot(now)
+        self.update_hint(now)
     }
 
     /// The bag and the grams slide with the card. The bag waits while the

@@ -2,8 +2,8 @@
 
 use pull_core::ui::{ShotMode, ShotPhase};
 
-use super::common::{breathe, centre, BottomLine, IconKind, NumberUnit, Rise};
-use super::hold::HoldPill;
+use super::common::{breathe, centre, BottomLine, IconKind, NumberUnit};
+use super::fill::{self, HoldFill};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, VCanvas};
 use crate::motion::{Ease, Tween};
@@ -104,9 +104,8 @@ pub struct ShotScreen {
     label_color: Tween,
     label_color_from: u32,
     label_color_to: u32,
-    /// Remote shot: "Stopping at 36 g" as a pill; held, it says "Hold to
-    /// stop" and fills, then stops the shot.
-    pub stop: HoldPill,
+    /// Remote shot: holding anywhere fills the screen grey and stops it.
+    pub stop: HoldFill,
     stop_sent: bool,
 }
 
@@ -122,13 +121,13 @@ const SWAP_MS: u32 = 300;
 impl ShotScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> ShotScreen {
         let mut root = Node::container(parent, 0, 0, W, H);
+        // First, so it lies under everything else.
+        let stop = HoldFill::new(&mut root, fill::STOP);
         let paddle = Paddle::new(&mut root);
         let c = centre();
         let fs = px(56.0);
         let clock = NumberUnit::new(&mut root, fonts.big, fs, fonts.unit, "s", c.x.round() as i32, (c.y - fs as f32 / 2.0).round() as i32);
         let label = BottomLine::new(&mut root, fonts.body);
-        let mut stop = HoldPill::with_held(&mut root, fonts, "Stopping at 36 g", "Hold to stop", "Stopping at 999 g", true);
-        stop.center_at(W / 2, px(292.0 - 22.0) - fonts.body.line_height / 2);
         ShotScreen {
             root,
             paddle,
@@ -149,12 +148,12 @@ impl ShotScreen {
         }
     }
 
-    /// Whether a touch at (x, y) is on the stop pill of a remote shot.
-    pub fn stop_hit(&self, x: i32, y: i32) -> bool {
-        self.mode == ShotMode::Remote && !self.stop_sent && self.stop.hit(x, y)
+    /// Whether holding stops the shot (a remote shot, not stopped yet).
+    pub fn stoppable(&self) -> bool {
+        self.mode == ShotMode::Remote && !self.stop_sent
     }
 
-    /// Advance the stop pill; true once when it filled.
+    /// Advance the stop fill; true once when it covered the screen.
     pub fn stop_done(&mut self, now: u32) -> bool {
         if self.mode != ShotMode::Remote {
             return false;
@@ -174,12 +173,6 @@ impl ShotScreen {
         self.swap = None;
         self.stop_sent = false;
         self.stop.reset();
-        self.stop.set_label(&format!("Stopping at {target_g} g"));
-        self.stop.node().set_hidden(mode != ShotMode::Remote);
-        // Not `if .. { 0.0 } else { 1.0 }`: the Xtensa LLVM cannot select that
-        // `[2 x float]` constant pool (see raster.rs); `black_box` keeps it
-        // from turning the conversion back into one.
-        self.label.set_opa(std::hint::black_box(u8::from(mode != ShotMode::Remote)) as f32);
         self.clock.set("0.0");
         self.set_label_color(now, color::MUTED, color::MUTED);
         self.update(now);
@@ -266,8 +259,7 @@ impl ShotScreen {
                 self.paddle.node().set_hidden(true);
                 self.clock.transform(0.0, 1.0);
                 self.clock.node().set_opa(1.0);
-                Rise::new(self.started + 150, 400).apply(self.stop.node(), now);
-                return;
+                self.show_label(now, Label::Stopping);
             }
             ShotMode::Cold | ShotMode::TimingOnly => {
                 // Plain clock, full size; after a wake-up it appears after ~0.4 s.

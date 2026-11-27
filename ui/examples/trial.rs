@@ -559,18 +559,18 @@ fn main() {
         play_hub(&fb, &mut ui, "status-row", 17_500, s);
     }
     if run("hold-start") {
-        // The ShotStopper takes remote starts: hold the pill (0.7 s fills it),
+        // The ShotStopper takes remote starts: hold anywhere (0.9 s fills the screen),
         // the shot runs; holding "Stopping at 36 g" stops it.
         REFUSE.store(0, Ordering::Relaxed);
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
             // Let go early once (it runs back), then hold it full.
-            (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 400 }),
-            (4400, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
-            // Let go of "Stopping at 36 g" early once, then hold it: the shot stops.
-            (8000, Step::Drag { a: (184, 393), b: (184, 393), ms: 350 }),
-            (9000, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+            (3600, Step::Drag { a: (120, 330), b: (120, 330), ms: 450 }),
+            (4400, Step::Drag { a: (120, 330), b: (120, 330), ms: 1100 }),
+            // Let go early once, then hold anywhere: the shot stops (grey).
+            (8000, Step::Drag { a: (240, 250), b: (240, 250), ms: 350 }),
+            (9000, Step::Drag { a: (240, 250), b: (240, 250), ms: 1100 }),
         ]);
         play_hub(&fb, &mut ui, "hold-start", 13_000, s);
     }
@@ -580,7 +580,7 @@ fn main() {
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
-            (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+            (3600, Step::Drag { a: (184, 393), b: (184, 393), ms: 1100 }),
             // Manual next shot: the pill gives way to the text, and back.
             (10000, Step::Tap((184, 290))),
             (12000, Step::Tap((184, 290))),
@@ -599,12 +599,12 @@ fn main() {
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            (4800, Step::Tap((74, 200))),   // Clean tile
+            (4800, Step::Tap((74, 150))),   // Clean tile
             (6300, Step::Tap((184, 271))),  // Backflush with detergent
             (8000, Step::Drag { a: (224, 393), b: (224, 393), ms: 900 }),
             // 8 cycles: done at about 8.9 + 22.5 s.
             (34000, Step::Drag { a: (184, 337), b: (184, 337), ms: 900 }),
-            (38500, Step::Drag { a: (184, 393), b: (184, 393), ms: 900 }),
+            (38500, Step::Drag { a: (184, 300), b: (184, 300), ms: 1100 }),
         ]);
         play_hub(&fb, &mut ui, "clean", 48_000, s);
     }
@@ -613,7 +613,7 @@ fn main() {
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            (4800, Step::Tap((74, 200))),   // Clean tile
+            (4800, Step::Tap((74, 150))),   // Clean tile
             (6300, Step::Tap((184, 127))),  // Flush
         ]);
         play_hub(&fb, &mut ui, "clean-flush", 11_000, s);

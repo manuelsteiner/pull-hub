@@ -77,13 +77,11 @@ enum TouchMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoldTarget {
-    /// "Move paddle or hold to start" on the ready screen.
-    Start,
     /// "Hold to start" on a backflush prep page.
     Prep,
-    /// "Stopping at 36 g" on a remote shot.
+    /// Anywhere on a remote shot (stops it).
     ShotStop,
-    /// "Hold to stop" while cleaning.
+    /// Anywhere while cleaning (stops it).
     CleanStop,
     /// "Hold to backflush with water" after the detergent backflush.
     CleanNext,
@@ -234,8 +232,9 @@ impl Ui {
                 // A finger on the screen below lets go of whatever it held.
                 if on {
                     if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
-                        self.hold(now, h, false);
+                        self.hold(now, h, None);
                     }
+                    self.ready.hold_release(now);
                 }
             }
             UiCommand::Ready { bean, pos, problems } => {
@@ -362,13 +361,15 @@ impl Ui {
                     Some(TouchMode::Sheet { was_open: true })
                 } else if self.current == Screen::Ready && y < PULL_ZONE_PX {
                     Some(TouchMode::Sheet { was_open: false })
-                } else if self.current == Screen::Ready && self.ready.pill_hit(x, y) {
-                    Some(TouchMode::Hold(HoldTarget::Start))
                 } else if matches!(self.current, Screen::Ready | Screen::Done) {
+                    // Hold to start: anywhere on the ready screen (a swipe lets go).
+                    if self.current == Screen::Ready {
+                        self.ready.hold_press(now, x, y);
+                    }
                     Some(TouchMode::Carousel)
-                } else if self.current == Screen::Shot && self.shot.stop_hit(x, y) {
+                } else if self.current == Screen::Shot && self.shot.stoppable() {
                     Some(TouchMode::Hold(HoldTarget::ShotStop))
-                } else if self.current == Screen::Clean && self.clean.stop.hit(x, y) {
+                } else if self.current == Screen::Clean && self.clean.stoppable() {
                     Some(TouchMode::Hold(HoldTarget::CleanStop))
                 } else if self.current == Screen::CleanDone && self.clean_done.offers_next() && self.clean_done.next.hit(x, y) {
                     Some(TouchMode::Hold(HoldTarget::CleanNext))
@@ -376,13 +377,13 @@ impl Ui {
                     None
                 };
                 if let Some(TouchMode::Hold(h)) = self.touch_mode {
-                    self.hold(now, h, true);
+                    self.hold(now, h, Some((x, y)));
                 }
             }
             // A finger that wanders off is not a hold any more.
             Touch::Drag { .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
                 if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
-                    self.hold(now, h, false);
+                    self.hold(now, h, None);
                 }
             }
             Touch::Drag { dx, dy } => match self.touch_mode {
@@ -401,7 +402,10 @@ impl Ui {
                         }
                     }
                 }
-                Some(TouchMode::Carousel) if self.current == Screen::Ready => self.ready.drag(dx),
+                Some(TouchMode::Carousel) if self.current == Screen::Ready => {
+                    self.ready.hold_release(now);
+                    self.ready.drag(dx);
+                }
                 Some(TouchMode::Carousel) if self.current == Screen::Done => {
                     let end = self.carousel_at_end(dx);
                     self.done.drag(dx, end);
@@ -410,7 +414,7 @@ impl Ui {
             },
             Touch::Release { .. } | Touch::Tap { .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
                 if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
-                    self.hold(now, h, false);
+                    self.hold(now, h, None);
                 }
             }
             Touch::Release { dx, dy } => {
@@ -451,7 +455,9 @@ impl Ui {
                 self.touch_mode = None;
             }
             Touch::Tap { x, y } => {
-                if !self.system.is_open() && self.current == Screen::Ready && self.ready.target_hit(x, y) && !self.ready.skip_bag(now) {
+                // A hold that got far enough is not a tap on the target any more.
+                let short = self.current != Screen::Ready || self.ready.hold_release(now);
+                if short && !self.system.is_open() && self.current == Screen::Ready && self.ready.target_hit(x, y) && !self.ready.skip_bag(now) {
                     self.events.push(UiEvent::TargetTapped);
                 }
                 if self.system.is_open() {
@@ -468,20 +474,20 @@ impl Ui {
         }
     }
 
-    /// Press (`down`) or let go of a hold target.
-    fn hold(&mut self, now: u32, h: HoldTarget, down: bool) {
+    /// Press (at the finger) or let go (`None`) of a hold target.
+    fn hold(&mut self, now: u32, h: HoldTarget, at: Option<(i32, i32)>) {
+        let down = at.is_some();
+        let (x, y) = at.unwrap_or_default();
         match (h, down) {
-            (HoldTarget::Start, true) => self.ready.pill.press(now),
-            (HoldTarget::Start, false) => self.ready.pill.release(now),
             (HoldTarget::Prep, d) => {
                 if let Some(p) = self.system.prep_pill() {
                     if d { p.press(now) } else { p.release(now) }
                 }
             }
-            (HoldTarget::ShotStop, true) => self.shot.stop.press(now),
-            (HoldTarget::ShotStop, false) => self.shot.stop.release(now),
-            (HoldTarget::CleanStop, true) => self.clean.stop.press(now),
-            (HoldTarget::CleanStop, false) => self.clean.stop.release(now),
+            (HoldTarget::ShotStop, true) => self.shot.stop.press(now, x, y),
+            (HoldTarget::ShotStop, false) => _ = self.shot.stop.release(now),
+            (HoldTarget::CleanStop, true) => self.clean.stop.press(now, x, y),
+            (HoldTarget::CleanStop, false) => _ = self.clean.stop.release(now),
             (HoldTarget::CleanNext, true) => self.clean_done.next.press(now),
             (HoldTarget::CleanNext, false) => self.clean_done.next.release(now),
         }

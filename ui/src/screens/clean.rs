@@ -5,6 +5,7 @@
 use pull_core::ui::{CleanProgram, UiEvent};
 
 use super::common::{breathe, BottomLine, IconKind, NumberUnit, Paragraph, Rise};
+use super::fill::{self, HoldFill};
 use super::hold::HoldPill;
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
@@ -85,7 +86,8 @@ impl CycleDrop {
 }
 
 /// Running: title, one drop per cycle, the seconds left in the phase, "Water
-/// on" or "Pause", and "Hold to stop" (a flush shows "Flushing" instead).
+/// on" or "Pause", and "Hold to stop": holding anywhere fills the screen grey
+/// and stops the run (a flush shows "Flushing" instead).
 pub struct CleanScreen {
     pub root: Node,
     title: Text,
@@ -94,7 +96,8 @@ pub struct CleanScreen {
     phase: Text,
     phase_color: (u32, u32, Tween),
     flushing: BottomLine,
-    pub stop: HoldPill,
+    hint: BottomLine,
+    pub stop: HoldFill,
     program: CleanProgram,
     cycle: u8,
     on: bool,
@@ -105,14 +108,16 @@ pub struct CleanScreen {
 impl CleanScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> CleanScreen {
         let mut root = Node::container(parent, 0, 0, W, H);
+        // First, so it lies under everything else.
+        let stop = HoldFill::new(&mut root, fill::STOP);
         let title = caps(&mut root, fonts, 40);
         let number = NumberUnit::new(&mut root, fonts.big, px(56.0), fonts.unit, "s", W / 2, 150);
         let mut phase = Text::new(&mut root, fonts.body, color::TEXT);
         phase.node().set_pos(0, 272);
         let mut flushing = BottomLine::new(&mut root, fonts.body);
         flushing.set(&mut root, Some(IconKind::Drop), "Flushing");
-        let mut stop = HoldPill::new(&mut root, fonts, "Hold to stop", false, true);
-        stop.center_at(W / 2, px(292.0 - 22.0) - fonts.body.line_height / 2);
+        let mut hint = BottomLine::new(&mut root, fonts.body);
+        hint.set(&mut root, None, "Hold to stop");
         CleanScreen {
             root,
             title,
@@ -121,6 +126,7 @@ impl CleanScreen {
             phase,
             phase_color: (color::TEXT, color::TEXT, Tween::hold(1.0)),
             flushing,
+            hint,
             stop,
             program: CleanProgram::Flush,
             cycle: 1,
@@ -153,7 +159,7 @@ impl CleanScreen {
             i.node().set_hidden(!flush);
         }
         self.stop.reset();
-        self.stop.node().set_hidden(flush);
+        self.hint.text.node().set_hidden(flush);
         self.phase.node().set_hidden(flush);
         self.set_phase(now, 1, true, u32::from(p.on_s()) * 1000);
         self.update(now);
@@ -172,7 +178,12 @@ impl CleanScreen {
         self.phase.node().set_pos(x, 272);
     }
 
-    /// Returns true once when "Hold to stop" filled.
+    /// Whether holding stops the run (a flush stops with the paddle).
+    pub fn stoppable(&self) -> bool {
+        self.program != CleanProgram::Flush
+    }
+
+    /// Returns true once when holding covered the screen.
     pub fn update(&mut self, now: u32) -> bool {
         let left = self.phase_end.saturating_sub(now);
         let txt = if self.program == CleanProgram::Flush {

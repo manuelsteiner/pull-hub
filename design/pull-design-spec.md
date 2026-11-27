@@ -356,10 +356,10 @@ the firmware glue. Differences from the plan below, decided while building:
   first", "No scale: start with the paddle", "The Stopper is busy, try
   again", "No answer from the Stopper", "No water: is the machine on?". A
   timeout also sends a stop, in case the start arrived after all.
-- A remote shot's bottom line "Stopping at 36 g" is a hold pill (hairline
-  border, no drop): touched, it reads "Hold to stop" and fills muted over
-  0.7 s, then sends the stop; let go early and it runs back. (Replaces
-  "holding the clock stops it": a hidden gesture.) Such a shot is logged
+- A remote shot stops by holding anywhere on the shot screen: a brick red
+  disc fills the screen from the finger (see "Hold to fill" below), then the
+  stop goes out. The bottom line stays "Stopping at 36 g". (Was a hold pill
+  on that line: too small a target.) Such a shot is logged
   with `stopped_by` "hub". Paddle shots cannot be stopped from the hub: the
   fork's stop only ends hub runs.
 - While the ShotStopper is out of reach during a backflush, the hub follows
@@ -421,31 +421,33 @@ ShotStopper changes (fork), checked against the sketch:
 
 Hub:
 
-- Ready screen: the bottom hint becomes a pill button (the `.lnk` pill:
-  hairline border, muted 18 px text) with the small drop icon and "Move paddle
-  or hold to start" (narrower than "Move the paddle or hold to start"; it
-  replaces "Move the paddle left to start"). Hold, not tap: a tap on the target
-  already arms the manual shot, and the screen gets touched while placing the
-  cup. Held for 0.7 s it fills, ease-out; let go early and it runs back in
-  about 0.2 s. The fill (current pick): a crema tint sweeping left to right
-  while the drop icon draws its outline and then its crema curve (the logo's
-  motif). Also mocked: each of those alone, and the border tracing around in
-  crema (`design/mockups/hold-to-start.html`,
-  interactive). When full, the label turns `text`
-  and the screen cross-fades to the shot, like a warm shot without the paddle
-  swing: the clock in the middle, and "Stopping at 36 g" with the breathing
-  drop in the bottom slot, where the pill was. The shot label stays in that
-  slot whoever started the shot (it already does for paddle shots). The pill does not breathe (a breathing button reads as disabled).
-- Manual shot (tap the target): the pill gives way to the text "Manual: stop
-  with the paddle" (pill fades and shrinks to .94 in 300 ms, the text rises in
-  120 ms later), and back on the second tap. A manual shot is paddle only, so
-  there is no hold button then.
-- No auto-stop (Stopper or scale missing): the same morph to "No auto-stop:
+- Ready screen: the bottom hint reads "Move paddle or hold to start" (plain
+  text, breathing like the other hints; it replaces "Move the paddle left to
+  start"), and holding anywhere starts the shot. Hold, not tap: a tap on the
+  target already arms the manual shot, and the screen gets touched while
+  placing the cup. (Was a pill button on the hint line, 2026-11: too small a
+  target; `design/mockups/hold-to-start.html` has those fills.)
+- Hold to fill (`ui/src/screens/fill.rs`): nothing for 0.15 s (taps and the
+  start of a swipe show nothing), then a disc grows from the finger and covers
+  the screen in 0.75 s (ease), under the content. It starts as a faint tint
+  and deepens as it spreads, with a soft edge (two fainter rings ahead of
+  it). Full, it brightens once (90 ms up, 360 ms back) and fires. Let go or
+  move the finger early and it shrinks back in 0.25 s. Start: moka (crema 42 %
+  into the background); stop: brick red (`#D9574A`, 42 %). A refused start
+  drains it and shows the amber notice. A swipe still moves the carousel, and
+  a hold that got past a fifth is no tap on the target. The top pull zone
+  still opens the system center. The shot screen then cross-fades in, like
+  a warm shot without the paddle swing: the clock in the middle, and
+  "Stopping at 36 g" with the breathing drop in the bottom slot.
+- Manual shot (tap the target): the hint changes to "Manual: stop with the
+  paddle" (it rises in), and back on the second tap. A manual shot is paddle
+  only, so holding does nothing then.
+- No auto-stop (Stopper or scale missing): the same change to "No auto-stop:
   stop with the paddle". A hub-started shot needs the scale to end on its own,
   so without one the ShotStopper refuses it and the hub does not offer it.
   Flush and both backflushes still work without a scale (they are timed).
-- During a remote shot, "Stopping at 36 g" is a hold pill that stops it
-  (see the decisions above).
+- During a remote shot, holding anywhere stops it (red fill, see the
+  decisions above).
 - Clean (`design/mockups/clean.html`, interactive): a system center tile
   "Clean", first in the row (Clean, Setup, Info; group-head icon; the three
   tiles shrink to 98 × 104 px), or,
@@ -464,7 +466,7 @@ Hub:
 - Running: small caps title, one small drop per cycle (filled crema when done,
   the current one breathing), the seconds left in the phase as the big number,
   and "Water on" (text) or "Pause" (muted) under it. Bottom slot: "Hold to
-  stop", the same pill with a muted fill. A stop is worth it for backflushes
+  stop" (text); holding anywhere fills the screen red and stops the run. A stop is worth it for backflushes
   (1.5 to 2.5 min, and the wrong basket or forgotten detergent happen); a 2 s
   flush has none and shows the breathing drop with "Flushing" instead. (A
   paddle flush is usually quicker: 1 to 2 s, never latched by the ShotStopper,

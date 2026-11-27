@@ -28,6 +28,46 @@ routerAdd("GET", "/pull/shots", (e) => {
     return out;
   };
 
+  // pull-web's derived values, algorithm 1 (crates/pull-domain/src/curve.rs).
+  const slope = (s, from, to) => {
+    let k = 0, st = 0, sw = 0, stt = 0, stw = 0, t0 = null, t1 = null;
+    for (let i = 0; i < s.length; i++) {
+      const t = s[i][0], w = s[i][1];
+      if (t < from || t > to) continue;
+      k++; st += t / 10; sw += w / 10; stt += (t / 10) * (t / 10); stw += (t / 10) * (w / 10);
+      if (t0 === null) t0 = t;
+      t1 = t;
+    }
+    if (k < 3 || t1 - t0 < 3) return null;
+    const d = k * stt - st * st;
+    return d > 0 ? (k * stw - st * sw) / d : null;
+  };
+  const derived = (s) => {
+    let fd = -1;
+    for (let i = 0; i < s.length && fd < 0; i++) {
+      if (s[i][1] < 10) continue;
+      let ok = true;
+      for (let j = i + 1; j < s.length && s[j][0] - s[i][0] <= 10; j++) if (s[j][1] < 10) { ok = false; break; }
+      if (ok) fd = i;
+    }
+    if (fd < 0) return null;
+    const last = s[s.length - 1], first = s[fd];
+    const r2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
+    const span = (last[0] - first[0]) / 10;
+    let peak = null;
+    for (let i = fd; i < s.length; i++) {
+      const f = slope(s, s[i][0] - 10, s[i][0] + 10);
+      if (f !== null && (peak === null || f > peak)) peak = f;
+    }
+    return {
+      first_drops_ds: first[0],
+      mean_flow: span >= 1 ? r2((last[1] - first[1]) / 10 / span) : null,
+      peak_flow: r2(peak),
+      end_flow: r2(slope(s, last[0] - 20, last[0])),
+    };
+  };
+  const fmt = (v, unit) => (v === null ? "–" : `${v.toFixed(1)} ${unit}`);
+
   const chart = (s) => {
     const W = 560, H = 200, P = 28;
     const tMax = Math.max(10, s[s.length - 1][0] / 10);
@@ -69,10 +109,14 @@ routerAdd("GET", "/pull/shots", (e) => {
     ].join(" · ");
     let body = `<p class="m">no curve</p>`;
     if (curve) {
-      const s = JSON.parse(JSON.stringify(curve.get("samples")));
+      const s = JSON.parse(curve.getString("samples"));
       const got = curve.getInt("n"), total = curve.getInt("samples_total");
       const lost = total - got;
-      body = chart(s) + `<p class="m${lost > 0 ? " warn" : ""}">${got} of ${total} samples${lost > 0 ? `, ${lost} lost` : ""}</p>`;
+      const d = derived(s);
+      const nums = d
+        ? `First drops ${(d.first_drops_ds / 10).toFixed(1)} s · mean ${fmt(d.mean_flow, "g/s")} · peak ${fmt(d.peak_flow, "g/s")} · end ${fmt(d.end_flow, "g/s")}`
+        : "No first drops";
+      body = chart(s) + `<p class="m">${nums}</p><p class="m${lost > 0 ? " warn" : ""}">${got} of ${total} samples${lost > 0 ? `, ${lost} lost` : ""}</p>`;
     }
     rows += `<section><h2>${facts}</h2>${body}</section>`;
   }

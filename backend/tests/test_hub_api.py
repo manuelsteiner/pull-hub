@@ -53,7 +53,7 @@ class Server:
         self.pb("hub-tz", "office", "EST5EDT,M3.2.0,M11.1.0")
         cmd = [PB, "serve", "--http", f"127.0.0.1:{self.port}", "--dir", f"{self.dir}/data",
                "--migrationsDir", str(APP / "pb_migrations"), "--hooksDir", str(APP / "pb_hooks")]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=open(os.environ.get("PB_TEST_LOG", os.devnull), "w"))
         for _ in range(100):
             try:
                 request.urlopen(self.base + "/api/health", timeout=1)
@@ -333,14 +333,29 @@ class Shots(unittest.TestCase):
         # A repeat replaces it (the hub retries after a lost answer).
         S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": samples, "samples_total": 281})
         status, page = S.req("GET", "/pull/shots")
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 200, page)
         self.assertIn(b"279 of 281 samples, 2 lost", page)
         self.assertEqual(page.count(b"279 of 281"), 1)
+        self.assertIn(b"<polyline", page)
+        self.assertNotIn(b"NaN", page)
+        # w = 2 * (t - 40) dg: 1 g at t = 45, 2 g/s throughout.
+        self.assertIn(b"First drops 4.5 s \xc2\xb7 mean 2.0 g/s \xc2\xb7 peak 2.0 g/s \xc2\xb7 end 2.0 g/s", page)
+
+    def test_a_curve_on_the_post_and_a_short_total(self):
+        s = shot(samples=[[0, 0], [10, 20]], samples_total=2)
+        status, body = S.req("POST", "/hub/shots", self.tok, s)
+        self.assertEqual((status, body["samples_ignored"]), (201, False))
+        status, body = S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": [[0, 0], [1, 0]], "samples_total": 1})
+        self.assertEqual((status, body["samples_ignored"]), (200, True))
+        status, body = S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"yield_dg": 360})
+        self.assertNotIn("samples_ignored", body)
 
     def test_a_bad_curve_is_ignored_not_refused(self):
         s = shot()
         S.req("POST", "/hub/shots", self.tok, s)
-        for bad in ([], [[1, 2, 3]], [[5, 0], [4, 0]], [[1, "x"]], "nope"):
+        too_late = [[0, 0], [286 + 101, 0]]  # past duration_ds + 10 s
+        for bad in ([], [[1, 0]], [[1, 2, 3], [2, 0]], [[5, 0], [4, 0]], [[1, "x"], [2, 0]], "nope", too_late,
+                    [[1, 0], [2, 20001]]):
             status, body = S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": bad})
             self.assertEqual(status, 200, bad)
             self.assertTrue(body["samples_ignored"], bad)

@@ -45,7 +45,9 @@ routerAdd("POST", "/hub/shots", (e) => {
   const beanKnown = lib.setBean(rec, b.bean_id);
   lib.applyBeanDefaults(rec);
   $app.save(rec);
-  return e.json(201, { id: b.id, created: true, bean_missing: !beanKnown });
+  const res = { id: b.id, created: true, bean_missing: !beanKnown };
+  if ("samples" in b) res.samples_ignored = !lib.saveCurve(rec, b.samples, b.samples_total);
+  return e.json(201, res);
 });
 
 // Corrections: bean picked after the shot, final yield and weight curve from the ShotStopper.
@@ -71,7 +73,7 @@ routerAdd("PATCH", "/hub/shots/{id}", (e) => {
   // The weight curve: a bad one is ignored, never a reason to refuse (the
   // hub would drop the operation).
   const res = { id, bean_missing: !beanKnown };
-  if ("samples" in b) res.samples_ignored = !lib.saveCurve(id, b.samples, b.samples_total);
+  if ("samples" in b) res.samples_ignored = !lib.saveCurve(rec, b.samples, b.samples_total);
   return e.json(200, res);
 });
 

@@ -7,7 +7,8 @@ The step-by-step plan with console commands and expected results is
 - [x] Board revision: V2 (CO5300, CST820).
 - [x] Second board (2026-11-27): same chip (ESP32-S3 v0.2, 16 MB), MAC 44:bd:8d:78:ab:cc,
   Waveshare demo; factory backup `backup/board2-factory-2026-11-27.bin` (read twice, identical).
-  Display revision (V1/V2) shows on the first boot of our firmware (asks before flashing).
+  V2 like the hub. Runs test builds (0.1.26-dev.1 by cable, 2026-11-27) with Bluetooth off
+  (`ble off`) and the update folder `hub/dev` (`updates https://…/hub/dev`).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.

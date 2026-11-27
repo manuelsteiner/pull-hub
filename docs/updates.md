@@ -14,8 +14,15 @@ There is no channel folder: `manifest.json` always points to the one current ima
 
 A test board gets its own folder through the update setting: a bare host means `<host>/hub/`,
 a URL with a path is the folder itself. Set the test board to
-`https://updates.example.com/hub/dev` and it fetches `/hub/dev/manifest.json`. Test builds go
-into `hub/dev/` first. To promote one, copy the same two files into `hub/` (`.bin` first): the
+`https://updates.example.com/hub/dev` and it fetches `/hub/dev/manifest.json` (setup page, or
+console `updates <url>`). Test builds go into `hub/dev/` first.
+
+A test build has a version with a `-dev.N` suffix (`0.1.26-dev.1`), so the Info page shows it is
+one. `tools/ota-release.sh` builds it with the memory checks of `firmware/sdkconfig.debug`, keeps
+its ELF in `backup/elf/` for decoding crash dumps and prints the upload commands for `hub/dev`.
+Builds count on in one sequence for test and release builds. A test board on the bench can keep
+Bluetooth off (console `ble off`), so it never takes the ShotStopper's connection from the hub in
+use. To promote one, copy the same two files into `hub/` (`.bin` first): the
 signature covers the file name, not the folder, so it stays valid.
 
 ## Manifest

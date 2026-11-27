@@ -123,7 +123,13 @@ fn main() {
     let (console_tx, console_rx) = channel();
     console::start(console_tx);
     let (input_tx, input_rx) = channel();
-    let ble = ble::start(input_tx);
+    let ble = if settings.get_u32(settings::BLE_OFF) == Some(1) {
+        warn!("Bluetooth off (console: ble on)");
+        std::mem::forget(input_tx); // keeps the hub's input channel open
+        channel().0
+    } else {
+        ble::start(input_tx)
+    };
     log_ram("BLE");
     let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), cancel: AtomicBool::new(false) });
     let (net_tx, net_rx) = channel();
@@ -683,6 +689,14 @@ impl App {
                 println!("queue: {} operation(s), {} shot(s) not uploaded", q.0, q.1);
             }
             ["ble"] => println!("{}", self.hub.system_info().rows.iter().filter(|r| r.label == "Stopper" || r.label == "Scale").map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join(", ")),
+            ["ble", v @ ("on" | "off")] => {
+                self.settings.set_u32(settings::BLE_OFF, u32::from(*v == "off"));
+                println!("Bluetooth {v} from the next wake (stored)");
+            }
+            ["updates", url] if url.starts_with("http://") || url.starts_with("https://") => {
+                self.settings.set_str(net::KEY_UPDATES, url.trim_end_matches('/'));
+                println!("update host {url} from the next wake (stored)");
+            }
             ["clock"] => self.clock(),
             // SAFETY: plain ESP-IDF call.
             ["boot"] => println!("boot: wake {:?}, reset reason {}, up {} ms; {}", self.wake, unsafe { sys::esp_reset_reason() }, now_ms(), diag::report()),

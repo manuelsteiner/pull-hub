@@ -6,6 +6,9 @@
 #   tools/ota-release.sh sign [key.pem] # 2. where the private key is (default below)
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
+# A test build has a version like 0.1.26-dev.1: it is built with the memory checks
+# of firmware/sdkconfig.debug, its ELF is kept in backup/elf/ (to decode crash dumps),
+# and it goes into hub/dev. Builds count on in one sequence for both.
 # Output: firmware/target/ota/hub/{manifest.json, hub-<version>.bin}
 # Upload both into /hub/dev/ (test board) or /hub/ on the update host: the .bin first, the manifest last, so a hub
 # never sees a manifest whose image is not there yet. Serve them with a Content-Length
@@ -30,8 +33,17 @@ image)
   # Published images must not carry secrets.rs (Wi-Fi, hub token): build with
   # the empty defaults. This rebuilds the firmware crate; the next plain build
   # (for a cable flash) puts the secrets back.
+  if [[ "$VERSION" == *-dev* ]]; then
+    # Diagnostic build; esp-idf-sys rebuilds ESP-IDF when this changes, both ways.
+    export ESP_IDF_SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/sdkconfig.debug"
+    export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+  fi
   PULL_NO_SECRETS=1 cargo build --release
   mkdir -p "$STAGE"
+  if [[ "$VERSION" == *-dev* ]]; then
+    mkdir -p "$ROOT/backup/elf"
+    cp target/xtensa-esp32s3-espidf/release/pull-firmware "$ROOT/backup/elf/hub-$VERSION.elf"
+  fi
   # The app image only (no bootloader or partition table): that is what esp_ota writes.
   espflash save-image --chip esp32s3 target/xtensa-esp32s3-espidf/release/pull-firmware "$STAGE/hub.bin"
   printf '%s %s\n' "$BUILD" "$VERSION" > "$STAGE/hub.release"
@@ -86,9 +98,10 @@ sign)
 EOF
   echo "build $BUILD ($VERSION), $SIZE bytes, signature verified"
   DEST="root@web.lan:/opt/service-deployment/pull-updates/$PRODUCT"
+  [[ "$VERSION" == *-dev* ]] && DEST="$DEST/dev"
   cat <<EOF
 
-Upload (.bin first, the manifest last via /tmp; for the test board use $PRODUCT/dev):
+Upload (.bin first, the manifest last via /tmp):
   cd $OUT
   scp $FILE ${DEST}/
   scp manifest.json ${DEST%%:*}:/tmp/manifest.json

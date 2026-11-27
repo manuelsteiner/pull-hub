@@ -19,6 +19,8 @@ commands:
   imu-off | wom        IMU power down | arm wake on motion (needs the GPIO18 wire)
   sleep [motion]       deep sleep now (motion: also wake on GPIO18)
   sleep <s>            deep sleep, wake again after <s> seconds (bench wake tests)
+  ble <on|off>         Bluetooth on or off from the next wake (stored; off for a bench board)
+  updates <url>        update host or folder, e.g. https://host/hub/dev (stored, from the next wake)
   boot                 wake cause, reset reason (4 = panic), uptime, autocycle counts
   autocycle <n|stop>   bench: sleep 3 s and wake by itself n times, counting panics (no USB needed)
   off                  power off through the AXP2101

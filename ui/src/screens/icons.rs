@@ -43,7 +43,7 @@ pub enum IconKind {
     SpeakerMuted,
     /// Power symbol on the power-off slider's knob, 20 x 20, dark on the light knob.
     Power,
-    /// Machine tile: the Micra from the front (body, group, portafilter), 24 x 24.
+    /// Machine tile: the Micra from the front (rounded body, group with handle, a cup and its stream), 24 x 24.
     Machine,
     /// Status row: the Micra's tank is empty (amber), 12 x 14.
     ProblemWater,
@@ -143,10 +143,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 3 V11.5", BG, 2.2),
         ]),
         IconKind::Machine => ((24.0, 24.0), (24.0, 24.0), vec![
-            stroke("M5 4 H19 V18.5 H5 Z", TEXT, 1.5),
-            stroke("M5 7.5 H19", TEXT, 1.5),
-            stroke("M9 10.5 H15 V12.5 H9 Z M10.5 12.5 V14 H13.5 V12.5 M15 11.5 H20.5", TEXT, 1.5),
-            stroke("M7 18.5 V20.5 M17 18.5 V20.5", TEXT, 1.5),
+            stroke("M7 4 H17 A2 2 0 0 1 19 6 V18 A2 2 0 0 1 17 20 H7 A2 2 0 0 1 5 18 V6 A2 2 0 0 1 7 4 Z", TEXT, 1.5),
+            stroke("M9.5 7.5 H14.5 V9 H9.5 Z M14.5 8.25 H20.5", TEXT, 1.5),
+            stroke("M12 10.3 V12.4", TEXT, 1.5),
+            stroke("M10 13.8 H14 V16.3 A1.5 1.5 0 0 1 12.5 17.8 H11.5 A1.5 1.5 0 0 1 10 16.3 Z", TEXT, 1.5),
         ]),
         IconKind::ProblemWater => ((24.0, 28.0), (12.0, 14.0), vec![
             stroke("M5 4 H19 A1.5 1.5 0 0 1 20.5 5.5 V23.5 A1.5 1.5 0 0 1 19 25 H5 A1.5 1.5 0 0 1 3.5 23.5 V5.5 A1.5 1.5 0 0 1 5 4 Z", AMBER, 2.2),

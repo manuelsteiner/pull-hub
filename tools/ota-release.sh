@@ -6,7 +6,7 @@
 #   tools/ota-release.sh sign [key.pem] # 2. where the private key is (default below)
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
-# Output: firmware/target/ota/hub/{manifest.json, hub-<build>.bin}
+# Output: firmware/target/ota/hub/{manifest.json, hub-<version>.bin}
 # Upload both into /hub/dev/ (test board) or /hub/ on the update host: the .bin first, the manifest last, so a hub
 # never sees a manifest whose image is not there yet. Serve them with a Content-Length
 # (plain static files do).
@@ -61,7 +61,7 @@ sign)
   cmp -s <(openssl ec -in "$KEY" -pubout 2>/dev/null) "$PUB" \
     || { echo "$KEY does not match keys/hub-ota.pub.pem" >&2; exit 1; }
 
-  FILE="$PRODUCT-$BUILD.bin"
+  FILE="$PRODUCT-$VERSION.bin"
   SIZE="$(stat -c %s "$BIN")"
   SHA="$(sha256sum "$BIN" | cut -d' ' -f1)"
   # Exactly what the firmware verifies: product|build|version|file|size|sha256
@@ -85,7 +85,15 @@ sign)
 }
 EOF
   echo "build $BUILD ($VERSION), $SIZE bytes, signature verified"
-  echo "upload: $OUT/$FILE, then $OUT/manifest.json  ->  <update host>/hub/dev/ (test board) or /hub/"
+  DEST="root@web.lan:/opt/service-deployment/pull-updates/$PRODUCT"
+  cat <<EOF
+
+Upload (.bin first, the manifest last via /tmp; for the test board use $PRODUCT/dev):
+  cd $OUT
+  scp $FILE ${DEST}/
+  scp manifest.json ${DEST%%:*}:/tmp/manifest.json
+  ssh ${DEST%%:*} 'mv /tmp/manifest.json ${DEST#*:}/manifest.json'
+EOF
   ;;
 *)
   sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'

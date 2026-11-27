@@ -6,7 +6,7 @@ host is separate from the API server: it only serves files.
 
 ```
 <update host>/hub/manifest.json
-<update host>/hub/hub-<build>.bin
+<update host>/hub/hub-<version>.bin
 <update host>/shotstopper/...
 ```
 
@@ -25,7 +25,7 @@ signature covers the file name, not the folder, so it stays valid.
   "product": "hub",
   "version": "0.3.2",
   "build": 7,
-  "file": "hub-7.bin",
+  "file": "hub-0.3.2.bin",
   "size": 1234567,
   "sha256": "<64 hex, lowercase>",
   "sig": "<hex of the DER ECDSA signature>",
@@ -82,7 +82,8 @@ is a setting, not a constant: any host or mirror serving signed files works.
 2. In `pull-dev`: `tools/ota-release.sh image` (release build, app image without bootloader).
 3. Where the private key is: `tools/ota-release.sh sign [key.pem]`. It checks that the key
    matches `keys/hub-ota.pub.pem`, signs, verifies the signature with the public key and writes
-   `firmware/target/ota/hub/{manifest.json, hub-<build>.bin}`.
+   `firmware/target/ota/hub/{manifest.json, hub-<version>.bin}` and prints the upload
+   commands.
 4. Upload the `.bin` first and `manifest.json` last, into `/hub/` on the update host. The server
    must send a `Content-Length` (plain static files do).
 
@@ -100,9 +101,3 @@ openssl ec -in ~/.config/pull-ota/hub-ota.key.pem -pubout -out keys/hub-ota.pub.
 The ShotStopper updates itself at power-on, without the hub. The hub reads its status (FF19)
 and shows it in the Info page's Stopper row: its build, "build 13 at power-on" once a new build
 is staged, "downloading 40%", or what went wrong ("Wi-Fi failed", "no server", ...).
-
-## Later
-
-- Name the image files after the version (`hub-0.1.18.bin`) instead of the build number, for
-  the hub and the ShotStopper alike. The manifest's `file` already carries the name, so the
-  devices need no change; only `tools/ota-release.sh` (both repos) and the docs.

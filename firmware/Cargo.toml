@@ -1,6 +1,6 @@
 [package]
 name = "pull-firmware"
-version = "0.1.26-dev.2"
+version = "0.1.26-dev.3"
 edition = "2021"
 resolver = "2"
 rust-version = "1.82"
@@ -9,14 +9,20 @@ license = "MIT OR Apache-2.0"
 # Every release for updates over Wi-Fi raises `build` by at least 1 (the hub
 # installs only a higher build); `version` is for display. tools/ota-release.sh.
 [package.metadata.ota]
-build = 28
+build = 29
 
 [[bin]]
 name = "pull-firmware"
 harness = false # no cargo test harness on the device
 
 [profile.release]
-opt-level = "s"
+# Not "s"/"z": at those levels the Xtensa LLVM backend realigns the stack for
+# over-aligned locals (std::sync::mpsc channels) with a plain `add a1` instead of
+# MOVSP; an interrupt spilling register windows at that moment corrupts the
+# stack (the start-up crash after wakes, BOARD-TODO). At 2 the constructors are
+# inlined and no realignment is emitted; tools/check-realign.sh checks the ELF.
+# esp-rs/rust#284, espressif/llvm-project#140.
+opt-level = 2
 
 
 

@@ -39,6 +39,8 @@ image)
     export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
   fi
   PULL_NO_SECRETS=1 cargo build --release
+  # No function may move the stack pointer without MOVSP (the start-up crash).
+  "$ROOT/tools/check-realign.sh" target/xtensa-esp32s3-espidf/release/pull-firmware
   mkdir -p "$STAGE"
   if [[ "$VERSION" == *-dev* ]]; then
     mkdir -p "$ROOT/backup/elf"

@@ -25,20 +25,19 @@ The step-by-step plan with console commands and expected results is
 - [ ] Weight curve (build 26 + the ShotStopper's FF1A release): after a shot the log says
   "shot curve: x of y samples" and `/pull/shots` on the backend shows the curve with
   "x of y samples". Check a manual (paddle) shot too, and that auto-stop still hits the target.
-- [ ] **Start-up crash about 1.2 s after a wake from deep sleep** (open, 2026-11-27).
-  Same spot in builds 24, 25 and 26: a word on the main task's stack, always at the
-  same depth, is overwritten while the main task is inside a log call (a Double
-  exception, or a LoadProhibited on the garbage). The overwritten words are the
-  callee's own data ("muted", formatting arguments), so it looks like a register
-  window save area being clobbered, not a stray pointer. The hub restarts in ~1 s.
-  Bench numbers (timer wakes, diagnostic build with `firmware/sdkconfig.debug`):
-  with the PC reading the console 1 crash per 36, 120 and 134 wakes; without BLE
-  1 in 3; with no USB traffic at all (`autocycle 150`) 0 in 151. Ruled out: BLE,
-  stack overflow (stack watchpoint, 3 of 16 KB used), heap overruns (poisoning),
-  the LittleFS mount, the USB driver keeping pointers, direct stores into the
-  caller's save area in the disassembly. Crash dumps: `backup/coredump/`. Next: a
-  long `autocycle` run without USB (does it happen in the kitchen?), then JTAG
-  with a watchpoint on the hit address.
+- [ ] **Start-up crash about 1.2 s after a wake from deep sleep: cause found, fix in test**
+  (2026-11-27). Builds 24 to 28 at opt-level "s": the Xtensa LLVM backend realigns the stack
+  pointer for over-aligned locals (the cache-padded parts of `std::sync::mpsc` channels) with a
+  plain `add a1` instead of MOVSP, in 12 functions (`main`, `net::start`, `ble::start`,
+  `Audio::start`, `mpsc::channel<…>`, ...). An interrupt that spills register windows right then
+  writes register values over live stack data or reloads garbage: Double exception or
+  LoadProhibited at the crash sites, all in those functions. Known bug: esp-rs/rust#284,
+  espressif/llvm-project#140. Fix: opt-level 2 (no realignment; `tools/check-realign.sh`, run by
+  `ota-release.sh image`, finds 0). Bench before: 1 crash per 3 to 134 wakes with USB traffic.
+  To confirm: 0.1.26-dev.3 (build 29) on the test board, 400 wakes with USB traffic. Then a
+  release for the hub. Crash dumps: `backup/coredump/`.
+- [ ] **The hub at the Micra runs a diagnostic build** (0.1.25 build 26 code with the memory
+  checks, by cable). Back to a normal release build once the crash fix is confirmed.
 - [x] Display race before sleep (2026-11-27): the main task switched the panel
   off while the display thread drew ("Cannot acquire bus", once a hang that kept
   the hub awake). Now one SPI user at a time (`s_lcd` in `pull_board.c`).

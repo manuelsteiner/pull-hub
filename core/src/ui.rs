@@ -44,6 +44,8 @@ pub struct Problems {
     pub stopper_missing: bool,
     pub scale_missing: bool,
     pub server_offline: bool,
+    /// The Micra reports an empty tank (it will not brew).
+    pub no_water: bool,
 }
 
 impl Problems {
@@ -170,6 +172,28 @@ pub struct SystemInfo {
     pub rows: Vec<InfoRow>,
     /// Show the Clean tile (the ShotStopper takes remote runs).
     pub clean: bool,
+    /// A Micra is set up (the server sent its token): the first tile is
+    /// Machine, whose page also leads to cleaning.
+    pub machine: bool,
+}
+
+/// The Micra as the Machine page shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MachineView {
+    pub link: crate::micra::LinkState,
+    pub status: crate::micra::MicraStatus,
+}
+
+/// The Micra in the status row (not a problem, so not amber; "No water" is
+/// a problem and lives in [`Problems`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MachineLine {
+    /// Coffee boiler below its target: "Heating 47 → 93 °C" (whole °C), crema.
+    Heating { current: u16, target: u16 },
+    /// Just reached its target: a moment of green "Ready", then it folds away.
+    Ready,
+    /// In standby: muted "Micra in standby".
+    Standby,
 }
 
 /// The Wi-Fi setup hotspot (Setup page).
@@ -245,6 +269,10 @@ pub enum UiCommand {
     CleanDone { program: CleanProgram, stopped: bool },
     /// Open the system center on the Clean page (after a flush).
     ShowClean,
+    /// The Micra's state for the Machine page (on every change).
+    Machine(MachineView),
+    /// The Micra in the status row; `None`: nothing to say.
+    MachineLine(Option<MachineLine>),
 }
 
 /// View -> logic. Raw gestures are interpreted by the view; meaning by the logic.
@@ -255,6 +283,8 @@ pub enum UiEvent {
     SystemCenterOpened,
     SystemCenterClosed,
     TileTapped(Tile),
+    /// A control on the Machine page (sent when it should go to the Micra).
+    Machine(crate::micra::MicraCmd),
     /// The "Install now" button in the system center.
     InstallUpdateTapped,
     StopHotspotTapped,
@@ -345,6 +375,7 @@ impl ThemeMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tile {
     Clean,
+    Machine,
     Setup,
     Info,
 }

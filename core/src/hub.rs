@@ -30,9 +30,14 @@ use crate::curve::{Curve, CurveData};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
 use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState, UpdateStatus};
-use crate::ui::{CleanProgram, Notice};
+use crate::micra::{LinkState, MicraCmd, MicraStatus};
+use crate::ui::{CleanProgram, MachineLine, MachineView, Notice};
 /// How often Auto looks at the sun (a switch lands within this of sunrise/sunset).
 const THEME_CHECK_MS: Ms = 30_000;
+/// "Ready" stays this long in the status row once the Micra has heated up.
+const MICRA_READY_MS: Ms = 3_500;
+/// The coffee boiler counts as heating while this far (°C) below its target.
+const MICRA_HEATING_MARGIN: f32 = 1.5;
 
 use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, HotspotInfo, InfoRow, Problems, SaveState, ShotMode, ShotPhase, SystemInfo, UiCommand, UiEvent};
 
@@ -132,7 +137,7 @@ pub struct Links {
 
 impl Links {
     fn problems(&self) -> Problems {
-        Problems { stopper_missing: !self.stopper, scale_missing: !self.scale, server_offline: !self.server }
+        Problems { stopper_missing: !self.stopper, scale_missing: !self.scale, server_offline: !self.server, no_water: false }
     }
 }
 
@@ -224,6 +229,10 @@ pub enum Input {
     StopperRun(RunState),
     /// FF19: the ShotStopper's own update (`None`: disconnected or not there).
     StopperUpdate(Option<UpdateStatus>),
+    /// A visit read the Micra (`docs/micra.md`).
+    Micra(MicraStatus),
+    /// How the link to the Micra stands (sent when it changes).
+    MicraLink(LinkState),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -249,6 +258,8 @@ pub enum Action {
     SetStopperManual(bool),
     /// Send a command to the ShotStopper (FF17).
     Remote(RemoteCmd),
+    /// Send a command to the Micra (its next visit, at once).
+    Micra(MicraCmd),
     StartHotspot,
     StopHotspot,
     /// Download the available update now (the sleep animation waits on its
@@ -388,6 +399,11 @@ pub struct Hub {
     now: Ms,
     /// The last saved shot, until the next one starts (for the late yield).
     last_shot: Option<ShotId>,
+    /// The Micra as the last visit (and the commands since) left it.
+    micra: MachineView,
+    /// What the status row says about it, and when "Ready" folds away.
+    micra_line: Option<MachineLine>,
+    micra_ready_until: Option<Ms>,
 }
 
 impl Hub {
@@ -431,6 +447,9 @@ impl Hub {
             rng: u64::from_le_bytes(seed) | 1,
             now: 0,
             last_shot: None,
+            micra: MachineView::default(),
+            micra_line: None,
+            micra_ready_until: None,
         }
     }
 
@@ -524,6 +543,20 @@ impl Hub {
             Input::StopperUpdate(u) => {
                 self.stopper_update = u;
                 self.push_system_info(&mut out);
+            }
+            Input::Micra(s) => {
+                self.micra.status = s;
+                self.micra.link = LinkState::Ok;
+                self.micra_changed(now, &mut out);
+            }
+            Input::MicraLink(l) => {
+                if l != self.micra.link {
+                    self.micra.link = l;
+                    if l != LinkState::Ok {
+                        self.micra.status = MicraStatus::default();
+                    }
+                    self.micra_changed(now, &mut out);
+                }
             }
             Input::RemoteReply(r) => self.remote_reply(now, r, &mut out),
             Input::StopperRun(r) => self.stopper_run(now, r, &mut out),
@@ -836,11 +869,56 @@ impl Hub {
         }
     }
 
+    /// The Micra's state or link changed: the Machine page, the status row
+    /// (no water, heating) and the Info row follow.
+    fn micra_changed(&mut self, now: Ms, out: &mut Vec<Action>) {
+        out.push(Action::Ui(UiCommand::Machine(self.micra)));
+        self.update_shown(now, out);
+        let line = self.machine_line();
+        match (self.micra_line, line) {
+            // Heated up: a moment of "Ready", then nothing.
+            (Some(MachineLine::Heating { .. }), None) if self.micra.status.on == Some(true) => {
+                self.micra_ready_until = Some(now + MICRA_READY_MS);
+                self.set_micra_line(Some(MachineLine::Ready), out);
+            }
+            (Some(MachineLine::Ready), None) => {}
+            _ => {
+                self.micra_ready_until = None;
+                self.set_micra_line(line, out);
+            }
+        }
+        self.push_system_info(out);
+    }
+
+    /// Heating or standby (Ready is a moment after heating, see `micra_changed`).
+    fn machine_line(&self) -> Option<MachineLine> {
+        if self.micra.link != LinkState::Ok {
+            return None;
+        }
+        let s = &self.micra.status;
+        match (s.on, s.coffee) {
+            (Some(false), _) => Some(MachineLine::Standby),
+            (Some(true), Some(c)) if c.current + MICRA_HEATING_MARGIN < c.target => {
+                Some(MachineLine::Heating { current: c.current.round() as u16, target: c.target.round() as u16 })
+            }
+            _ => None,
+        }
+    }
+
+    fn set_micra_line(&mut self, line: Option<MachineLine>, out: &mut Vec<Action>) {
+        if line != self.micra_line {
+            self.micra_line = line;
+            out.push(Action::Ui(UiCommand::MachineLine(line)));
+        }
+    }
+
     /// The problems to show: a link that has not reported since the boot is
     /// unknown, not missing, until the grace period ends (no "Server
     /// offline" flash at every wake while Wi-Fi connects).
     fn problems_at(&self, now: Ms) -> Problems {
         let mut p = self.links.problems();
+        // TO CHECK which way round tankStatus is (docs/micra.md).
+        p.no_water = self.micra.link == LinkState::Ok && self.micra.status.water == Some(false);
         if now < self.grace_until {
             p.stopper_missing &= self.reported.stopper;
             p.scale_missing &= self.reported.scale;
@@ -929,11 +1007,29 @@ impl Hub {
                 server,
                 row("Stopper", stopper, Some(self.links.stopper)),
                 row("Scale", if self.links.scale { "connected".into() } else { "not found".into() }, Some(self.links.scale)),
+                row("Micra", self.micra_text(), (self.micra.link != LinkState::NoToken).then_some(self.micra.link == LinkState::Ok)),
                 row("Battery", battery, None),
                 row("Queued shots", st.queued_shots.to_string(), None),
                 row("Address", st.address.clone().unwrap_or_else(|| "none".into()), None),
             ],
             clean: self.remote_available,
+            machine: self.micra.link != LinkState::NoToken,
+        }
+    }
+
+    /// The Info page's Micra line.
+    fn micra_text(&self) -> String {
+        let s = &self.micra.status;
+        match self.micra.link {
+            LinkState::NoToken => "not set up".into(),
+            LinkState::NotFound => "not found".into(),
+            LinkState::TokenRejected => "token rejected".into(),
+            LinkState::PairingMode => "pairing mode: restart it".into(),
+            LinkState::Ok => match (s.on, s.coffee) {
+                (Some(false), _) => "standby".into(),
+                (_, Some(c)) => format!("on, {} \u{2192} {} \u{b0}C", c.current.round(), c.target.round()),
+                _ => "connected".into(),
+            },
         }
     }
 
@@ -1076,6 +1172,10 @@ impl Hub {
         if self.power_confirm_until.is_some_and(|t| now >= t) {
             self.cancel_power_confirm(out);
         }
+        if self.micra_ready_until.is_some_and(|t| now >= t) {
+            self.micra_ready_until = None;
+            self.set_micra_line(None, out);
+        }
         // The grace period may just have ended: unknown links become problems.
         self.update_shown(now, out);
         // A download that never answers: give up, sleep anyway.
@@ -1158,6 +1258,31 @@ impl Hub {
                 out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
             }
             (_, UiEvent::PowerOffCancelled) => self.cancel_power_confirm(out),
+            (_, UiEvent::Machine(cmd)) => {
+                out.push(Action::Micra(cmd));
+                // Shown at once; the next visit confirms (or corrects) it.
+                let st = &mut self.micra.status;
+                match cmd {
+                    MicraCmd::Power(on) => st.on = Some(on),
+                    MicraCmd::Coffee(t) => {
+                        if let Some(b) = &mut st.coffee {
+                            b.target = f32::from(crate::micra::coffee_target(t)) / 10.0;
+                        }
+                    }
+                    MicraCmd::Steam(on) => {
+                        if let Some(b) = &mut st.steam {
+                            b.enabled = on;
+                        }
+                    }
+                    MicraCmd::SteamLevel(l) => {
+                        if let Some(b) = &mut st.steam {
+                            b.target = f32::from(crate::micra::STEAM_LEVELS[usize::from(l.clamp(1, 3) - 1)]);
+                        }
+                    }
+                    MicraCmd::SmartStandby(sb) => st.standby = Some(sb),
+                }
+                self.micra_changed(now, out);
+            }
             (State::Wake, UiEvent::WakeFinished) => self.enter_ready(now, out),
             (&State::Sleeping { after }, UiEvent::SleepFinished) => {
                 let (action, state) = match after {

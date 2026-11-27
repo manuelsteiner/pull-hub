@@ -1002,3 +1002,90 @@ mod weight_curve {
         assert!(!a.iter().any(|a| matches!(a, Action::SetShotYield { .. })), "the shot keeps its yield: {a:?}");
     }
 }
+
+mod micra {
+    use super::*;
+    use pull_core::micra::{Boiler, LinkState, MicraCmd, MicraStatus};
+    use pull_core::ui::MachineLine;
+
+    fn status(on: bool, coffee: f32, water: bool) -> MicraStatus {
+        MicraStatus {
+            on: Some(on),
+            coffee: Some(Boiler { current: coffee, target: 93.0, enabled: true }),
+            steam: Some(Boiler { current: 120.0, target: 128.0, enabled: true }),
+            water: Some(water),
+            standby: None,
+        }
+    }
+
+    fn lines(s: &Sim) -> Vec<Option<MachineLine>> {
+        s.ui().into_iter().filter_map(|c| if let UiCommand::MachineLine(l) = c { Some(l) } else { None }).collect()
+    }
+
+    #[test]
+    fn heating_then_a_moment_of_ready_then_nothing() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Micra(status(true, 47.0, true)));
+        s.run(s.t + 10_000, false);
+        s.send(Input::Micra(status(true, 92.0, true)));
+        s.run(s.t + 3_000, false);
+        s.send(Input::Micra(status(true, 93.0, true)));
+        let l = lines(&s);
+        assert_eq!(l[0], Some(MachineLine::Heating { current: 47, target: 93 }));
+        assert_eq!(*l.last().unwrap(), Some(MachineLine::Ready));
+        s.run(s.t + 4_000, false);
+        assert_eq!(*lines(&s).last().unwrap(), None);
+    }
+
+    #[test]
+    fn already_hot_says_nothing_and_standby_says_so() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Micra(status(true, 93.0, true)));
+        assert!(lines(&s).is_empty());
+        s.send(Input::Micra(status(false, 60.0, true)));
+        assert_eq!(lines(&s), vec![Some(MachineLine::Standby)]);
+        // Out of reach: nothing to say any more.
+        s.send(Input::MicraLink(LinkState::NotFound));
+        assert_eq!(*lines(&s).last().unwrap(), None);
+    }
+
+    #[test]
+    fn an_empty_tank_is_a_problem() {
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Micra(status(true, 93.0, false)));
+        assert!(s.ui().iter().any(|c| matches!(c, UiCommand::Problems(p) if p.no_water)));
+        s.send(Input::Micra(status(true, 93.0, true)));
+        assert!(matches!(s.ui().iter().rev().find(|c| matches!(c, UiCommand::Problems(_))), Some(UiCommand::Problems(p)) if !p.no_water));
+    }
+
+    #[test]
+    fn machine_page_commands_go_out_and_show_at_once() {
+        let mut s = Sim::ready();
+        s.send(Input::Micra(status(false, 60.0, true)));
+        s.clear();
+        s.send(Input::Ui(UiEvent::Machine(MicraCmd::Power(true))));
+        s.send(Input::Ui(UiEvent::Machine(MicraCmd::Coffee(945))));
+        assert_eq!(s.actions(), vec![Action::Micra(MicraCmd::Power(true)), Action::Micra(MicraCmd::Coffee(945))]);
+        let last = s.ui().into_iter().rev().find_map(|c| if let UiCommand::Machine(v) = c { Some(v) } else { None }).unwrap();
+        assert_eq!(last.status.on, Some(true));
+        assert_eq!(last.status.coffee.map(|c| c.target), Some(94.5));
+    }
+
+    #[test]
+    fn the_info_page_and_the_machine_tile_follow_the_link() {
+        let mut s = Sim::ready();
+        let info = s.hub.system_info();
+        assert!(!info.machine);
+        assert!(info.rows.iter().any(|r| r.label == "Micra" && r.value == "not set up" && r.ok.is_none()));
+        s.send(Input::MicraLink(LinkState::TokenRejected));
+        let info = s.hub.system_info();
+        assert!(info.machine);
+        assert!(info.rows.iter().any(|r| r.label == "Micra" && r.value == "token rejected" && r.ok == Some(false)));
+        s.send(Input::Micra(status(true, 47.0, true)));
+        let info = s.hub.system_info();
+        assert!(info.rows.iter().any(|r| r.label == "Micra" && r.value == "on, 47 \u{2192} 93 \u{b0}C" && r.ok == Some(true)));
+    }
+}

@@ -8,6 +8,7 @@ pub mod board;
 pub mod button;
 pub mod curve;
 pub mod hub;
+pub mod micra;
 pub mod no_reed;
 pub mod queue;
 pub mod reed;

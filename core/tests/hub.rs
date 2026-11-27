@@ -972,4 +972,20 @@ mod weight_curve {
         s.send(Input::StopperYield(Some(360)));
         assert_eq!(curve_of(&s).map(|c| c.total), Some(250));
     }
+
+    #[test]
+    fn a_paddle_flush_after_a_shot_leaves_that_shot_alone() {
+        // The ShotStopper sends a curve and a yield for a paddle flush too.
+        let mut s = Sim::ready();
+        shot(&mut s, 25_000, &[]);
+        s.send(Input::StopperYield(Some(360)));
+        let t = s.t + 5_000;
+        s.run(t, false);
+        s.clear();
+        shot(&mut s, 3_000, &[]);
+        s.send(Input::StopperYield(Some(15)));
+        let a = s.actions();
+        assert!(curve_of(&s).is_none(), "no curve for the flush");
+        assert!(!a.iter().any(|a| matches!(a, Action::SetShotYield { .. })), "the shot keeps its yield: {a:?}");
+    }
 }

@@ -254,8 +254,9 @@ impl Board {
         self.revision == Some(BoardRevision::V2)
     }
 
-    /// Before deep sleep (milestone 3): display off and unpowered, IMU down
-    /// (or armed for wake on motion), pending expander interrupt cleared.
+    /// Before deep sleep (milestone 3): display off and unpowered, codec and
+    /// amplifier off, IMU down (or armed for wake on motion), pending expander
+    /// interrupt cleared.
     /// The touch controller stays in its automatic low-power mode: its sleep
     /// command would stop touch detection, and touch wakes the hub.
     pub fn prepare_sleep(&mut self, wake_on_motion: bool) {
@@ -264,6 +265,8 @@ impl Board {
         if let Err(e) = self.expander.set(tca::DSI_PWR_EN, false) {
             warn!("display power off failed: {e}");
         }
+        // SAFETY: plain C call into our board component; harmless without sound.
+        let _ = unsafe { sys::board::pull_audio_sleep() };
         let imu = if wake_on_motion { self.imu.wake_on_motion(48) } else { self.imu.power_down() };
         if let Err(e) = imu {
             warn!("IMU low power failed: {e}");

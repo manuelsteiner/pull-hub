@@ -49,6 +49,8 @@ esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume);
 esp_err_t pull_audio_volume(int volume);
 /* Play signed 16-bit mono samples; blocks until they are queued to I2S. */
 esp_err_t pull_audio_play(const int16_t *samples, size_t count);
+/* Before deep sleep: codec to standby, amplifier enable held low. */
+esp_err_t pull_audio_sleep(void);
 
 /* Mount LittleFS from partition `label` at `base` (formatted if blank). */
 esp_err_t pull_fs_mount(const char *base, const char *label);

@@ -11,6 +11,7 @@
 #include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "driver/i2s_std.h"
+#include "driver/gpio.h"
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_littlefs.h"
@@ -240,6 +241,7 @@ static esp_codec_dev_handle_t s_speaker;
 
 esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
 {
+    gpio_hold_dis(AUDIO_PA); /* held low through the last deep sleep */
     i2s_chan_handle_t tx = NULL;
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan.auto_clear = true; /* silence, not the last samples, when the queue runs dry */
@@ -295,6 +297,16 @@ esp_err_t pull_audio_play(const int16_t *samples, size_t count)
 {
     if (!s_speaker) return ESP_ERR_INVALID_STATE;
     return esp_codec_dev_write(s_speaker, (void *)samples, (int)(count * 2)) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t pull_audio_sleep(void)
+{
+    if (s_speaker) esp_codec_dev_close(s_speaker); /* ES8311 to standby, amplifier off */
+    gpio_set_direction(AUDIO_PA, GPIO_MODE_OUTPUT);
+    gpio_set_level(AUDIO_PA, 0);
+    gpio_hold_en(AUDIO_PA);
+    gpio_deep_sleep_hold_en(); /* keep the amplifier off while asleep */
+    return ESP_OK;
 }
 
 esp_err_t pull_fs_mount(const char *base, const char *label)

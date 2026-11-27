@@ -38,12 +38,19 @@ The step-by-step plan with console commands and expected results is
   still switching the radio off while the hub went to sleep); since build 30 Wi-Fi is stopped
   before deep sleep. Confirmed: release 0.1.30 (build 31) on the test board, 400 wakes with USB
   traffic, 0 crashes (2026-11-27). 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
-- [ ] **The hub at the Micra runs a diagnostic build** (0.1.25 build 26 code with the memory
-  checks, by cable). Back to a normal release build once the crash fix is confirmed.
+- [x] **The hub at the Micra runs a diagnostic build**: back on release builds since 0.1.30
+  (0.1.31 released 2026-11-27 after 300 wake cycles on the dev board).
 - [x] Display race before sleep (2026-11-27): the main task switched the panel
   off while the display thread drew ("Cannot acquire bus", once a hang that kept
   the hub awake). Now one SPI user at a time (`s_lcd` in `pull_board.c`).
-- [ ] Sleep current; whether the touch controller should sleep too (then touch cannot wake).
+- [ ] Sleep current (PPK2, `tools/ppk2/record.py`, CSVs in `backup/power/`). At 5 V into
+  USB-C, no battery (2026-11-27): awake with the screen on ~103 mA, asleep 21 mA with
+  55 mA spikes every few s, then 4.7 mA steady once the codec goes to standby and the
+  amplifier enable (GPIO46) is held low before sleep (e620828). Next: measure on the
+  battery connector (3.8 V; the pigtail is on its way), then find the rest of the
+  4.7 mA: touch controller, PMU rails, expander. Battery 302025, 150 mAh: at 4.7 mA
+  that is about a day asleep, so this needs to get under ~0.5 mA. Whether the touch
+  controller should sleep too (then touch cannot wake).
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **Remove the no-reed fallback once the reed switch is fitted.** Added
       2026-11-25 so shots could be tested before the reed arrived: with the
@@ -62,8 +69,8 @@ The step-by-step plan with console commands and expected results is
 - [ ] BLE against the simulator, then the real ShotStopper.
 - [ ] Remote runs (hold to start, Clean): simulator first, then the
       ShotStopper on the `ota` firmware (contains `remote-start`; a reflash: ask first).
-- [ ] Hold pill and cleaning screen frame rate (the pill redraws its canvas
-      every frame while held).
+- [ ] Hold to fill frame rate on the panel (ready, remote shot, cleaning: a
+      screen-sized disc with two feather rings redraws every frame while held).
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
 - [ ] OTA install, self-test and rollback; signed manifest from the update
       host, HTTPS with the certificate bundle and the HTTP fallback, the

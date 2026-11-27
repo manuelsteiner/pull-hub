@@ -901,3 +901,75 @@ mod bag_images {
         }
     }
 }
+
+mod weight_curve {
+    use super::*;
+
+    fn curve_of(s: &Sim) -> Option<pull_core::curve::CurveData> {
+        s.actions().into_iter().find_map(|a| if let Action::SetShotCurve { curve, .. } = a { Some(curve) } else { None })
+    }
+
+    /// A shot with FF1A samples every 100 ms (the first one still the cup).
+    fn shot(s: &mut Sim, ms: Ms, lost: &[u16]) {
+        let start = s.t;
+        s.send(Input::StopperSample { seq: 0, t: 0, w: 3260 });
+        let mut seq = 1;
+        while s.t < start + ms {
+            let t = s.t + 100;
+            s.run(t, true);
+            if !lost.contains(&seq) {
+                s.send(Input::StopperSample { seq, t: seq, w: (seq as i16).saturating_sub(40).max(0) });
+            }
+            seq += 1;
+        }
+        let t = s.t + 200;
+        s.run(t, false);
+    }
+
+    #[test]
+    fn the_curve_follows_the_yield_and_counts_what_was_lost() {
+        let mut s = Sim::ready();
+        s.clear();
+        shot(&mut s, 28_000, &[50, 51]);
+        let id = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r.id) } else { None }).unwrap();
+        assert!(curve_of(&s).is_none(), "not before the yield");
+        s.send(Input::StopperSample { seq: 281, t: 281, w: 370 }); // the drip
+        s.send(Input::StopperYield(Some(372)));
+        let a = s.actions();
+        let (cid, c) = a.iter().find_map(|a| if let Action::SetShotCurve { id, curve } = a { Some((id.clone(), curve.clone())) } else { None }).unwrap();
+        assert_eq!(cid, id);
+        assert_eq!(c.samples.first(), Some(&(1, 0)), "the pre-tare sample is dropped");
+        assert_eq!(c.total, 281);
+        assert_eq!(c.samples.len(), 279);
+    }
+
+    #[test]
+    fn a_yield_before_the_save_attaches_at_the_save() {
+        let mut s = Sim::ready();
+        s.clear();
+        let start = s.t;
+        s.send(Input::StopperSample { seq: 0, t: 0, w: 0 });
+        s.run(start + 20_000, true);
+        s.send(Input::StopperSample { seq: 1, t: 1, w: 5 });
+        s.send(Input::StopperYield(Some(360)));
+        assert!(curve_of(&s).is_none());
+        s.run(start + 20_200, false);
+        assert_eq!(curve_of(&s).map(|c| c.samples.len()), Some(2));
+    }
+
+    #[test]
+    fn a_flush_has_no_curve() {
+        let mut s = Sim::ready();
+        s.clear();
+        shot(&mut s, 4_000, &[]);
+        s.send(Input::StopperYield(Some(20)));
+        assert!(curve_of(&s).is_none());
+        // ... and its samples don't end up on the next shot.
+        s.clear();
+        let t = s.t + 2_000;
+        s.run(t, false);
+        shot(&mut s, 25_000, &[]);
+        s.send(Input::StopperYield(Some(360)));
+        assert_eq!(curve_of(&s).map(|c| c.total), Some(250));
+    }
+}

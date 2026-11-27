@@ -29,6 +29,8 @@ incus exec pull-pb -- sudo -u pb pocketbase hub-tz kitchen "CET-1CEST,M3.5.0,M10
 
 The second command prints the hub token once; it goes into the firmware's
 git-ignored `secrets.rs` (milestone 7). Admin UI: `http://<pull-pb IP>:8090/_/`.
+Shots with their weight curves: `http://<pull-pb IP>:8090/pull/shots` (plain page, no login;
+`pb_hooks/curves.pb.js`).
 
 Beans can also be added from the shell (dose in grams in, roast date optional):
 

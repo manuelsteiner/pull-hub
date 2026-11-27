@@ -48,7 +48,7 @@ routerAdd("POST", "/hub/shots", (e) => {
   return e.json(201, { id: b.id, created: true, bean_missing: !beanKnown });
 });
 
-// Corrections: bean picked after the shot, final yield from the ShotStopper.
+// Corrections: bean picked after the shot, final yield and weight curve from the ShotStopper.
 routerAdd("PATCH", "/hub/shots/{id}", (e) => {
   const lib = require(`${__hooks}/lib/hub.js`);
   const hub = lib.authHub(e);
@@ -68,7 +68,11 @@ routerAdd("PATCH", "/hub/shots/{id}", (e) => {
   }
   if ("yield_dg" in b) rec.set("yield_dg", lib.intField(b, "yield_dg"));
   $app.save(rec);
-  return e.json(200, { id, bean_missing: !beanKnown });
+  // The weight curve: a bad one is ignored, never a reason to refuse (the
+  // hub would drop the operation).
+  const res = { id, bean_missing: !beanKnown };
+  if ("samples" in b) res.samples_ignored = !lib.saveCurve(id, b.samples, b.samples_total);
+  return e.json(200, res);
 });
 
 // Server-sent events: `event: state` with the state version whenever beans,

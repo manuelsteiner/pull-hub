@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
+use crate::curve::{Curve, CurveData};
 use crate::queue::{ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
 use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState, UpdateStatus};
@@ -177,6 +178,8 @@ pub enum Input {
     Stopper(StopperStatus),
     /// Yield from the ShotStopper (0.1 g; `None` for 0xFFFF).
     StopperYield(Option<u16>),
+    /// FF1A: one weight sample of the running shot (see `crate::curve`).
+    StopperSample { seq: u16, t: u16, w: i16 },
     Links(Links),
     /// BLE link to the ShotStopper and whether it can stop at weight
     /// (from [`crate::stopper::StopperClient`]).
@@ -232,6 +235,8 @@ pub enum Action {
     SetShotBean { id: ShotId, bean_id: Option<String> },
     /// The final yield of a saved shot arrived.
     SetShotYield { id: ShotId, yield_dg: u16 },
+    /// A saved shot's weight curve is complete (it ends with the final yield).
+    SetShotCurve { id: ShotId, curve: CurveData },
     /// Write the target to the ShotStopper (0xFF11, whole grams).
     SetStopperGoal(u8),
     /// Store the measured latch time in NVS.
@@ -350,6 +355,10 @@ pub struct Hub {
     index: usize,
     latch_ms: u32,
     yield_dg: Option<u16>,
+    /// The ShotStopper's weight curve of the current or last shot.
+    curve: Curve,
+    /// The yield (the curve's end) came before the shot was saved.
+    curve_ready: bool,
     battery: Option<u8>,
     /// (monotonic ms, Unix s) pair and time zone, once known.
     wall: Option<(Ms, Unix, i64)>,
@@ -401,6 +410,8 @@ impl Hub {
             index: 0,
             latch_ms,
             yield_dg: None,
+            curve: Curve::new(),
+            curve_ready: false,
             battery: None,
             wall: None,
             last_activity: 0,
@@ -463,6 +474,7 @@ impl Hub {
             }
             Input::Stopper(s) => self.stopper(now, s, &mut out),
             Input::StopperYield(y) => self.stopper_yield(y, &mut out),
+            Input::StopperSample { seq, t, w } => self.curve.push(seq, t, w),
             Input::Links(l) => {
                 self.reported = Links { stopper: true, scale: true, server: true };
                 self.set_links(now, l, &mut out);
@@ -928,7 +940,14 @@ impl Hub {
     fn stopper_yield(&mut self, y: Option<u16>, out: &mut Vec<Action>) {
         if let State::Shot(_) = self.state {
             self.yield_dg = y;
+            self.curve_ready = true; // attached once the shot is saved
             return;
+        }
+        // The curve ends with the yield: attach it to the saved shot (a flush
+        // has none, so its curve is dropped).
+        match (self.last_shot.clone(), self.curve.take()) {
+            (Some(id), Some(curve)) => out.push(Action::SetShotCurve { id, curve }),
+            _ => {}
         }
         if let (Some(id), Some(y)) = (self.last_shot.clone(), y) {
             out.push(Action::SetShotYield { id, yield_dg: y });
@@ -985,6 +1004,7 @@ impl Hub {
             remote: remote.then_some(RemoteShot { sent_at: now, accepted: false, valve_seen: false, stopped: false }),
         };
         self.yield_dg = None;
+        self.curve_ready = false;
         self.last_shot = None;
         self.state = State::Shot(shot);
         // A remote shot shows once the ShotStopper accepted it (the ready
@@ -1032,6 +1052,11 @@ impl Hub {
             }
         }
         out.push(Action::SaveShot(record));
+        if std::mem::take(&mut self.curve_ready) {
+            if let Some(curve) = self.curve.take() {
+                out.push(Action::SetShotCurve { id: id.clone(), curve });
+            }
+        }
         self.last_shot = Some(id.clone());
         let bean_name = self.selected().map_or_else(String::new, |b| b.name.clone());
         let saved = if self.links.server { SaveState::Server } else { SaveState::HubOnly };

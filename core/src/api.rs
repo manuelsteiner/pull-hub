@@ -129,6 +129,13 @@ pub fn request(op: &Op) -> Request {
             path: format!("/hub/shots/{id}"),
             body: serde_json::json!({ "yield_dg": yield_dg }).to_string(),
         },
+        // `samples_total`: how many the ShotStopper sent, so the server can
+        // show "x of y" (lost over Bluetooth otherwise).
+        Op::SetCurve { id, curve } => Request {
+            method: Method::Patch,
+            path: format!("/hub/shots/{id}"),
+            body: serde_json::json!({ "samples": curve.samples, "samples_total": curve.total }).to_string(),
+        },
     }
 }
 
@@ -242,6 +249,8 @@ mod tests {
         assert_eq!(v["stopped_by"], "stopper");
         let p = request(&Op::SetYield { id: id.clone(), yield_dg: 362 });
         assert_eq!((p.method, p.path.as_str(), p.body.as_str()), (Method::Patch, "/hub/shots/abcdefghij12345", r#"{"yield_dg":362}"#));
+        let p = request(&Op::SetCurve { id: id.clone(), curve: crate::curve::CurveData { samples: vec![(1, 0), (2, -3)], total: 3 } });
+        assert_eq!(p.body, r#"{"samples":[[1,0],[2,-3]],"samples_total":3}"#);
         let p = request(&Op::SetBean { id, bean_id: None });
         assert_eq!(p.body, r#"{"bean_id":null}"#);
     }

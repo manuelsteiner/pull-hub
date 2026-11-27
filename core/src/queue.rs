@@ -10,6 +10,7 @@
 
 use std::fmt;
 
+use crate::curve::CurveData;
 use crate::reed::Ms;
 
 /// Client-generated shot id: 15 characters `[a-z0-9]` (the PocketBase id format).
@@ -80,13 +81,15 @@ pub enum Op {
     SetBean { id: ShotId, bean_id: Option<String> },
     /// The final yield arrived after the shot was saved.
     SetYield { id: ShotId, yield_dg: u16 },
+    /// The shot's weight curve (sent after the shot, see `crate::curve`).
+    SetCurve { id: ShotId, curve: CurveData },
 }
 
 impl Op {
     pub fn shot_id(&self) -> &ShotId {
         match self {
             Op::Create(r) => &r.id,
-            Op::SetBean { id, .. } | Op::SetYield { id, .. } => id,
+            Op::SetBean { id, .. } | Op::SetYield { id, .. } | Op::SetCurve { id, .. } => id,
         }
     }
 }
@@ -173,6 +176,21 @@ impl Queue {
         self.push(Op::SetYield { id: id.clone(), yield_dg });
     }
 
+    /// Most curves kept unsent: the whole queue is rewritten on every change,
+    /// and a curve is ~1 KB. Past this the oldest curve goes, never a shot.
+    pub const MAX_CURVES: usize = 20;
+
+    /// Queue a shot's weight curve (after its `Create`).
+    pub fn set_curve(&mut self, id: &ShotId, curve: CurveData) {
+        let curves = self.ops.iter().filter(|o| matches!(o, Op::SetCurve { .. })).count();
+        if curves >= Self::MAX_CURVES {
+            if let Some(i) = self.ops.iter().position(|o| matches!(o, Op::SetCurve { .. })) {
+                self.ops.remove(i);
+            }
+        }
+        self.push(Op::SetCurve { id: id.clone(), curve });
+    }
+
     fn push(&mut self, op: Op) {
         if self.ops.len() >= Self::CAPACITY {
             self.ops.remove(0);
@@ -248,6 +266,16 @@ impl Queue {
                     w.str(id.as_str());
                     w.u16(*yield_dg);
                 }
+                Op::SetCurve { id, curve } => {
+                    w.u8(4);
+                    w.str(id.as_str());
+                    w.u16(curve.total);
+                    w.u16(curve.samples.len() as u16);
+                    for &(t, wt) in &curve.samples {
+                        w.u16(t);
+                        w.u16(wt as u16);
+                    }
+                }
             }
         }
         w.0
@@ -280,6 +308,19 @@ impl Queue {
                 }),
                 2 => Op::SetBean { id: r.id()?, bean_id: r.opt_str()? },
                 3 => Op::SetYield { id: r.id()?, yield_dg: r.u16()? },
+                4 => {
+                    let id = r.id()?;
+                    let total = r.u16()?;
+                    let n = r.u16()? as usize;
+                    if n > crate::curve::MAX_SAMPLES {
+                        return Err(DecodeError::Invalid);
+                    }
+                    let mut samples = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        samples.push((r.u16()?, r.u16()? as i16));
+                    }
+                    Op::SetCurve { id, curve: CurveData { samples, total } }
+                }
                 _ => return Err(DecodeError::Invalid),
             };
             ops.push(op);
@@ -412,6 +453,21 @@ mod tests {
 
     fn id(n: u8) -> ShotId {
         ShotId::from_random([n; 16])
+    }
+
+    #[test]
+    fn curves_round_trip_and_never_crowd_out_shots() {
+        let mut q = Queue::new();
+        q.push_shot(shot(1, None));
+        let c = CurveData { samples: vec![(1, 0), (2, -3), (3, 12)], total: 4 };
+        q.set_curve(&id(1), c.clone());
+        let d = Queue::decode(&q.encode()).unwrap();
+        assert_eq!(d.ops, q.ops);
+        for n in 0..(Queue::MAX_CURVES as u8 + 5) {
+            q.set_curve(&id(n), c.clone());
+        }
+        assert_eq!(q.ops.iter().filter(|o| matches!(o, Op::SetCurve { .. })).count(), Queue::MAX_CURVES);
+        assert_eq!(q.queued_shots(), 1, "the shot stays");
     }
 
     fn shot(n: u8, bean: Option<&str>) -> ShotRecord {

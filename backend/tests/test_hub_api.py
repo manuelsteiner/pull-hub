@@ -323,6 +323,28 @@ class Shots(unittest.TestCase):
         S.req("POST", "/hub/shots", self.tok, nxt)
         self.assertEqual(S.su_get("shots", nxt["id"])["grind"], "2.0")
 
+    def test_weight_curve_is_stored_and_shown(self):
+        s = shot()
+        S.req("POST", "/hub/shots", self.tok, s)
+        samples = [[t, max(0, t - 40) * 2] for t in range(1, 280)]
+        status, body = S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": samples, "samples_total": 281})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["samples_ignored"])
+        # A repeat replaces it (the hub retries after a lost answer).
+        S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": samples, "samples_total": 281})
+        status, page = S.req("GET", "/pull/shots")
+        self.assertEqual(status, 200)
+        self.assertIn(b"279 of 281 samples, 2 lost", page)
+        self.assertEqual(page.count(b"279 of 281"), 1)
+
+    def test_a_bad_curve_is_ignored_not_refused(self):
+        s = shot()
+        S.req("POST", "/hub/shots", self.tok, s)
+        for bad in ([], [[1, 2, 3]], [[5, 0], [4, 0]], [[1, "x"]], "nope"):
+            status, body = S.req("PATCH", f"/hub/shots/{s['id']}", self.tok, {"samples": bad})
+            self.assertEqual(status, 200, bad)
+            self.assertTrue(body["samples_ignored"], bad)
+
     def test_patch_is_limited_to_own_shots(self):
         s = shot()
         S.req("POST", "/hub/shots", self.tok, s)

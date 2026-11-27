@@ -87,6 +87,22 @@ when a PATCH changes the bean). The hub never sends them.
 `{"bean_id": "…" | null}` and/or `{"yield_dg": 362}`. 200, 400 or 404 (not
 this hub's shot). Same queue mapping as above.
 
+The weight curve comes the same way, as its own queued operation once the final
+yield is in:
+
+```json
+{"samples": [[1, 0], [2, 1], [3, 4]], "samples_total": 281}
+```
+
+`samples` are `[t, w]`: `t` the ShotStopper's shot clock in 0.1 s (non-decreasing),
+`w` the weight in 0.1 g, signed, at about 10 Hz (FF1A, `core/src/curve.rs`); the
+samples from before the tare are already dropped. `samples_total` is how many the
+ShotStopper produced from the first kept one, so `samples_total - len(samples)` were
+lost over Bluetooth. At most 3000 samples. A repeat replaces the curve. A curve the
+server can't use never fails the request: the answer is 200 with
+`"samples_ignored": true`. Stored in `shot_curves`; the test backend shows them on
+`GET /pull/shots` (no login, LAN only).
+
 ## GET /hub/events
 
 Server-sent events. `event: state` with `{"version": "…"}` when the state

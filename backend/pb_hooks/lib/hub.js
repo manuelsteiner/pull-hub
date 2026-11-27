@@ -116,4 +116,40 @@ function intField(b, name, { optional = false } = {}) {
   return v;
 }
 
-module.exports = { HUB_IMAGE_THUMB, ID_RE, authHub, state, setBean, applyBeanDefaults, intField, isoOf };
+// Weight curve limits: 300 s at 10 Hz; t up to the shot plus the drip; w as signed tenths.
+const CURVE_MAX = 3000;
+
+// Validate a curve from the hub; null if it is not usable (the shot is kept anyway).
+function parseCurve(samples, total) {
+  if (!Array.isArray(samples) || samples.length === 0 || samples.length > CURVE_MAX) return null;
+  let last = -1;
+  for (const s of samples) {
+    if (!Array.isArray(s) || s.length !== 2) return null;
+    const [t, w] = s;
+    if (!Number.isInteger(t) || !Number.isInteger(w) || t < last || t > 65535 || w < -10000 || w > 30000) return null;
+    last = t;
+  }
+  const n = samples.length;
+  const tot = Number.isInteger(total) && total >= n ? total : n;
+  return { samples, n, total: tot };
+}
+
+// Store (or replace) a shot's curve; returns false when the curve was ignored.
+function saveCurve(shotId, samples, total) {
+  const c = parseCurve(samples, total);
+  if (!c) return false;
+  let rec;
+  try {
+    rec = $app.findFirstRecordByData("shot_curves", "shot", shotId);
+  } catch (_) {
+    rec = new Record($app.findCollectionByNameOrId("shot_curves"));
+    rec.set("shot", shotId);
+  }
+  rec.set("samples", c.samples);
+  rec.set("n", c.n);
+  rec.set("samples_total", c.total);
+  $app.save(rec);
+  return true;
+}
+
+module.exports = { HUB_IMAGE_THUMB, ID_RE, authHub, state, setBean, applyBeanDefaults, intField, isoOf, saveCurve };

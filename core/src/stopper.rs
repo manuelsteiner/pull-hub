@@ -14,6 +14,7 @@
 //! | FF17   | 4 bytes    | Remote command `op, a, b, c` (write only), see [`RemoteCmd`] |
 //! | FF18   | 7 bytes    | Run state (read/notify), see [`RunState`] |
 //! | FF19   | 18 bytes   | Its own update over Wi-Fi (read/notify), see [`UpdateStatus`] |
+//! | FF1A   | 6 bytes    | Weight sample during a shot (notify): `seq` u16, `t` u16 0.1 s, `w` i16 0.1 g, see `crate::curve` |
 //!
 //! FF16 (fork commit 2655697) is read when a shot starts, RAM only, and goes
 //! back to 0 (notified) when a manual shot ends. Older firmware lacks it: then
@@ -83,17 +84,19 @@ pub enum Char {
     Run,
     /// FF19.
     Update,
+    /// FF1A: weight samples during a shot (notify only).
+    Sample,
 }
 
 impl Char {
-    pub const ALL: [Char; 9] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Command, Char::Run, Char::Update];
+    pub const ALL: [Char; 10] = [Char::Goal, Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Command, Char::Run, Char::Update, Char::Sample];
     /// Read after every connect, in this order (status last, so a shot in
     /// progress is reported with the link state already known).
     pub const READ_ON_CONNECT: [Char; 7] = [Char::Goal, Char::Link, Char::Manual, Char::Run, Char::Update, Char::Yield, Char::Status];
-    pub const NOTIFY: [Char; 7] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Run, Char::Update];
+    pub const NOTIFY: [Char; 8] = [Char::Status, Char::Time, Char::Yield, Char::Link, Char::Manual, Char::Run, Char::Update, Char::Sample];
     /// Characteristics older firmware may not have (not an error when missing).
     pub fn optional(self) -> bool {
-        matches!(self, Char::Manual | Char::Command | Char::Run | Char::Update)
+        matches!(self, Char::Manual | Char::Command | Char::Run | Char::Update | Char::Sample)
     }
 
     pub fn id(self) -> u16 {
@@ -107,6 +110,7 @@ impl Char {
             Char::Command => 0xFF17,
             Char::Run => 0xFF18,
             Char::Update => 0xFF19,
+            Char::Sample => 0xFF1A,
         }
     }
 
@@ -248,6 +252,8 @@ pub enum Value {
     Manual(bool),
     Run(RunState),
     Update(UpdateStatus),
+    /// FF1A: sample number, time (0.1 s), weight (0.1 g).
+    Sample { seq: u16, t: u16, w: i16 },
 }
 
 /// FF19 byte 6.
@@ -421,6 +427,14 @@ pub fn decode(c: Char, data: &[u8]) -> Result<Value, DecodeError> {
         Char::Manual => Value::Manual(byte(data)? == 1),
         Char::Run => Value::Run(decode_run(data)?),
         Char::Update => Value::Update(decode_update(data)?),
+        Char::Sample => match data {
+            [a, b, c, d, e, f] => Value::Sample {
+                seq: u16::from_le_bytes([*a, *b]),
+                t: u16::from_le_bytes([*c, *d]),
+                w: i16::from_le_bytes([*e, *f]),
+            },
+            _ => return Err(DecodeError::Length { expected: 6, got: data.len() }),
+        },
         // Write only: never read or notified.
         Char::Command => return Err(DecodeError::Length { expected: 0, got: data.len() }),
     })
@@ -633,6 +647,7 @@ impl StopperClient {
                     out.inputs.push(Input::StopperUpdate(Some(u)));
                 }
             }
+            Value::Sample { seq, t, w } => out.inputs.push(Input::StopperSample { seq, t, w }),
         }
         Ok(out)
     }
@@ -661,6 +676,17 @@ mod tests {
         assert_eq!(decode(Char::Status, &[9]), Err(DecodeError::UnknownStatus(9)));
         assert_eq!(decode(Char::Link, &[3]), Ok(Value::Link(LinkBits { scale: true, ready: true })));
         assert_eq!(decode(Char::Time, &[1]), Err(DecodeError::Length { expected: 2, got: 1 }));
+    }
+
+    #[test]
+    fn decodes_a_weight_sample() {
+        let d = [7, 0, 0x2C, 0x01, 0xF6, 0xFF];
+        assert_eq!(decode(Char::Sample, &d), Ok(Value::Sample { seq: 7, t: 300, w: -10 }));
+        assert_eq!(decode(Char::Sample, &d[..4]), Err(DecodeError::Length { expected: 6, got: 4 }));
+        let mut c = StopperClient::new();
+        c.connected();
+        let o = c.value(&uuid128(0xFF1A), &d).unwrap();
+        assert_eq!(o.inputs, vec![Input::StopperSample { seq: 7, t: 300, w: -10 }]);
     }
 
     #[test]

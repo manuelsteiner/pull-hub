@@ -301,6 +301,10 @@ impl App {
             }
             Action::SetShotBean { id, bean_id } => store::with(&self.shared.queue, |q| q.set_bean(&id, bean_id)),
             Action::SetShotYield { id, yield_dg } => store::with(&self.shared.queue, |q| q.set_yield(&id, yield_dg)),
+            Action::SetShotCurve { id, curve } => {
+                info!("shot curve: {} of {} samples", curve.samples.len(), curve.total);
+                store::with(&self.shared.queue, |q| q.set_curve(&id, curve));
+            }
             Action::SetStopperGoal(g) => {
                 let _ = self.ble.send(ble::BleCmd::SetGoal(g));
             }

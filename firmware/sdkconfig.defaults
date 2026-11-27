@@ -66,8 +66,8 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 
 # --- Wake speed: a paddle wake (reed) only starts the shot clock once the app
 # runs (~1 s after the wake, measured with timer wakes, console `sleep <s>`).
-# The 8 MB PSRAM test costs ~0.3 s on every boot; the bootloader's full image
-# check is skipped on deep-sleep wakes only (a cold start or a new image after
-# an update is still checked).
+# The 8 MB PSRAM test costs ~0.3 s on every boot. Not used:
+# CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP (983 -> 63 ms), the chip then
+# hung in a ROM double exception on some deep-sleep wakes (2026-11-27), and
+# updates never replace the bootloader anyway.
 CONFIG_SPIRAM_MEMTEST=n
-CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y

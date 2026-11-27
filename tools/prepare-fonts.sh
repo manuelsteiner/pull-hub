@@ -12,7 +12,7 @@ out="$(cd "$(dirname "$0")/.." && pwd)/ui/assets/fonts"
 venv="${XDG_CACHE_HOME:-$HOME/.cache}/pull-font-venv"
 [ -x "$venv/bin/pyftsubset" ] || { python3 -m venv "$venv"; "$venv/bin/pip" -q install fonttools==4.60.1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-unicodes="U+0020-007E,U+00A0-00FF,U+0100-017F,U+2013-2014,U+2018-201D,U+2026,U+00B7,U+2212,U+2009,U+202F"
+unicodes="U+0020-007E,U+00A0-00FF,U+0100-017F,U+2013-2014,U+2018-201D,U+2026,U+00B7,U+2192,U+2212,U+2009,U+202F"
 for w in Regular Medium; do
   "$venv/bin/python" - "$src/extras/ttf/Inter-$w.ttf" "$tmp/Inter-$w.ttf" <<'PY'
 import sys

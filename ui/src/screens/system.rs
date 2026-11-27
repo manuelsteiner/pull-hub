@@ -22,6 +22,7 @@ use crate::theme::color::theme;
 use super::clean::{caps, set_caps, title};
 use super::common::{breathe, IconKind, Paragraph};
 use super::hold::HoldPill;
+use super::machine::{MachinePage, Tap as MachineTap};
 use super::icons::Icon;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
@@ -56,9 +57,10 @@ pub enum Page {
     Info,
     Clean,
     Prep,
+    Machine,
 }
 
-const PAGES: [Page; 5] = [Page::Menu, Page::Setup, Page::Info, Page::Clean, Page::Prep];
+const PAGES: [Page; 6] = [Page::Menu, Page::Setup, Page::Info, Page::Clean, Page::Prep, Page::Machine];
 
 #[derive(Debug, Clone, Copy)]
 struct Rect {
@@ -209,11 +211,13 @@ impl Slider {
 struct Menu {
     page: Node,
     clean: TileView,
+    /// Instead of Clean once a Micra is set up (its page leads to cleaning).
+    machine: TileView,
     setup: TileView,
     info: TileView,
-    /// Top of the tile row and whether the Clean tile shows.
+    /// Top of the tile row and which first tile shows (Clean, Machine or none).
     tiles_top: i32,
-    clean_shown: Option<bool>,
+    clean_shown: Option<Option<Tile>>,
     slider: Slider,
     _appearance: Node,
     /// One icon per setting (LVGL holds their pixels); only the current one shows.
@@ -349,9 +353,10 @@ pub struct SystemCenter {
     info: InfoPage,
     clean: CleanPage,
     prep: PrepPage,
+    machine: MachinePage,
     fonts: Fonts,
     page: Page,
-    page_fade: [Tween; 5],
+    page_fade: [Tween; 6],
     /// Sheet position 0 (closed) .. 1 (open).
     pos: Tween,
     open: bool,
@@ -387,6 +392,7 @@ impl SystemCenter {
         let gap = px(14.0);
         let x0 = (W - 2 * tiles - gap) / 2;
         let clean = tile(&mut page, fonts, x0, tiles_top, IconKind::Clean, "Clean");
+        let machine = tile(&mut page, fonts, x0, tiles_top, IconKind::Machine, "Machine");
         let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
         // Slider row: the slider, then the round appearance button at the right end
@@ -432,6 +438,7 @@ impl SystemCenter {
         let menu = Menu {
             page,
             clean,
+            machine,
             setup,
             info,
             tiles_top,
@@ -556,6 +563,10 @@ impl SystemCenter {
         let back_rect = back_pill(&mut page, fonts, x0 + back_w / 2);
         start.center_at(x0 + back_w + gap + start.width() / 2, bottom_mid(fonts));
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
+        let machine = MachinePage::new(&mut sheet, fonts, |page| {
+            let r = back_pill(page, fonts, W / 2);
+            super::machine::Rect { x: r.x, y: r.y, w: r.w, h: r.h }
+        });
         let mut sc = SystemCenter {
             sheet,
             grab,
@@ -564,9 +575,10 @@ impl SystemCenter {
             info,
             clean,
             prep,
+            machine,
             fonts: *fonts,
             page: Page::Menu,
-            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
+            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
             pos: Tween::hold(0.0),
             open: false,
             dragging: None,
@@ -574,7 +586,7 @@ impl SystemCenter {
             hotspot: None,
             close_to_ready: false,
         };
-        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![], clean: false });
+        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![], clean: false, machine: false });
         sc.set_theme_mode(ThemeMode::Dark);
         sc
     }
@@ -766,10 +778,25 @@ impl SystemCenter {
                 self.slide(now, SliderKind::Volume, x);
                 Some(UiEvent::VolumeSet(self.menu.volume.percent))
             }
-            Page::Menu if self.menu.clean_shown == Some(true) && self.menu.clean.rect.contains(x, y) => {
+            Page::Menu if self.menu.clean_shown == Some(Some(Tile::Clean)) && self.menu.clean.rect.contains(x, y) => {
                 self.show_page(now, Page::Clean, false);
                 Some(UiEvent::TileTapped(Tile::Clean))
             }
+            Page::Menu if self.menu.clean_shown == Some(Some(Tile::Machine)) && self.menu.machine.rect.contains(x, y) => {
+                self.show_page(now, Page::Machine, false);
+                Some(UiEvent::TileTapped(Tile::Machine))
+            }
+            Page::Machine => match self.machine.tap(now, x, y)? {
+                MachineTap::Cmd(c) => Some(UiEvent::Machine(c)),
+                MachineTap::Cleaning => {
+                    self.show_page(now, Page::Clean, false);
+                    None
+                }
+                MachineTap::Back => {
+                    self.show_page(now, Page::Menu, false);
+                    None
+                }
+            },
             Page::Menu if self.menu.setup.rect.contains(x, y) => {
                 if self.hotspot.is_none() {
                     self.setup_starting(now);
@@ -791,7 +818,9 @@ impl SystemCenter {
                 None
             }
             Page::Clean if self.clean.back_rect.contains(x, y) => {
-                self.show_page(now, Page::Menu, false);
+                // Back where it came from: the Machine page leads here once a Micra is set up.
+                let from = if self.menu.clean_shown == Some(Some(Tile::Machine)) { Page::Machine } else { Page::Menu };
+                self.show_page(now, from, false);
                 None
             }
             Page::Clean => match self.clean.rows.iter().position(|r| r.contains(x, y)).map(|i| CLEAN_ROWS[i].0) {
@@ -811,8 +840,21 @@ impl SystemCenter {
         }
     }
 
+    /// The Micra's state for the Machine page.
+    pub fn set_machine(&mut self, view: pull_core::ui::MachineView) {
+        self.machine.set_view(view);
+    }
+
     pub fn set_info(&mut self, info: &SystemInfo) {
-        self.layout_tiles(info.clean);
+        let first = if info.machine {
+            Some(Tile::Machine)
+        } else if info.clean {
+            Some(Tile::Clean)
+        } else {
+            None
+        };
+        self.layout_tiles(first);
+        self.machine.set_cleaning(info.clean);
         let m = &mut self.menu;
         let lh = self.fonts.small.line_height;
         // Battery line: icon only when low; no line without a battery.
@@ -855,21 +897,23 @@ impl SystemCenter {
         self.set_rows(info);
     }
 
-    /// Two square tiles (Setup, Info), or three narrower ones with Clean
-    /// first (mockup: 98 x 104 px, 12 apart), in the same row band.
-    fn layout_tiles(&mut self, clean: bool) {
+    /// Two square tiles (Setup, Info), or three narrower ones with Clean or
+    /// Machine first (mockup: 98 x 104 px, 12 apart), in the same row band.
+    fn layout_tiles(&mut self, first: Option<Tile>) {
         let m = &mut self.menu;
-        if m.clean_shown == Some(clean) {
+        if m.clean_shown == Some(first) {
             return;
         }
-        m.clean_shown = Some(clean);
+        m.clean_shown = Some(first);
         let band = px(84.0);
-        m.clean.node.set_hidden(!clean);
-        if clean {
+        m.clean.node.set_hidden(first != Some(Tile::Clean));
+        m.machine.node.set_hidden(first != Some(Tile::Machine));
+        if let Some(f) = first {
             let (w, h, gap) = (98, 104, 12);
             let x0 = (W - 3 * w - 2 * gap) / 2;
             let y = m.tiles_top + (band - h) / 2;
-            for (i, t) in [&mut m.clean, &mut m.setup, &mut m.info].into_iter().enumerate() {
+            let lead = if f == Tile::Machine { &mut m.machine } else { &mut m.clean };
+            for (i, t) in [lead, &mut m.setup, &mut m.info].into_iter().enumerate() {
                 t.layout(x0 + i as i32 * (w + gap), y, w, h, 24);
             }
         } else {
@@ -1000,7 +1044,10 @@ impl SystemCenter {
         let p = self.progress(now);
         self.sheet.set_hidden(p <= 0.0);
         self.sheet.set_translate(0.0, (p - 1.0) * H as f32);
-        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page].into_iter().enumerate() {
+        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page, &mut self.machine.page]
+            .into_iter()
+            .enumerate()
+        {
             let o = self.page_fade[i].at(now);
             page.set_hidden(o <= 0.0);
             page.set_opa(o);
@@ -1023,6 +1070,10 @@ impl SystemCenter {
         } else if self.page == Page::Setup {
             let s = &mut self.setup;
             s.starting.node().set_opa(breathe(1600, s.starting_since, now));
+        }
+        // The coffee temperature goes out once the taps stop.
+        if let Some(c) = self.machine.update(now) {
+            return Some(UiEvent::Machine(c));
         }
         // The prep page's "Hold to start" filled: the logic starts the program.
         if self.prep.start.update(now) && self.open && self.page == Page::Prep {

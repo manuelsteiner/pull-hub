@@ -43,6 +43,16 @@ pub enum IconKind {
     SpeakerMuted,
     /// Power symbol on the power-off slider's knob, 20 x 20, dark on the light knob.
     Power,
+    /// Machine tile: the Micra from the front (body, group, portafilter), 24 x 24.
+    Machine,
+    /// Status row: the Micra's tank is empty (amber), 12 x 14.
+    ProblemWater,
+    /// Status row: the Micra heating up (crema thermometer), 8 x 14.
+    MachineHeating,
+    /// Status row: the Micra just got to temperature (green check), 12 x 12.
+    MachineReady,
+    /// Status row: the Micra in standby (muted power symbol), 12 x 12.
+    MachineStandby,
 }
 
 struct Shape {
@@ -131,6 +141,26 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::Power => ((24.0, 24.0), (20.0, 20.0), vec![
             stroke("M7.4 6.6 A7.5 7.5 0 1 0 16.6 6.6", BG, 2.2),
             stroke("M12 3 V11.5", BG, 2.2),
+        ]),
+        IconKind::Machine => ((24.0, 24.0), (24.0, 24.0), vec![
+            stroke("M5 4 H19 V18.5 H5 Z", TEXT, 1.5),
+            stroke("M5 7.5 H19", TEXT, 1.5),
+            stroke("M9 10.5 H15 V12.5 H9 Z M10.5 12.5 V14 H13.5 V12.5 M15 11.5 H20.5", TEXT, 1.5),
+            stroke("M7 18.5 V20.5 M17 18.5 V20.5", TEXT, 1.5),
+        ]),
+        IconKind::ProblemWater => ((24.0, 28.0), (12.0, 14.0), vec![
+            stroke("M5 4 H19 A1.5 1.5 0 0 1 20.5 5.5 V23.5 A1.5 1.5 0 0 1 19 25 H5 A1.5 1.5 0 0 1 3.5 23.5 V5.5 A1.5 1.5 0 0 1 5 4 Z", AMBER, 2.2),
+            stroke("M7 20.5 Q9.5 18.8 12 20.5 Q14.5 22.2 17 20.5", AMBER, 2.0),
+        ]),
+        IconKind::MachineHeating => ((16.0, 28.0), (8.0, 14.0), vec![
+            stroke("M5.5 17.3 V5 A2.5 2.5 0 0 1 10.5 5 V17.3 A5 5 0 1 1 5.5 17.3 Z", CREMA, 2.0),
+            fill("M8 18.2 A3 3 0 1 1 8 24.2 A3 3 0 1 1 8 18.2 Z", CREMA),
+            stroke("M8 10 V19", CREMA, 2.0),
+        ]),
+        IconKind::MachineReady => ((16.0, 16.0), (12.0, 12.0), vec![stroke(paths::CHECK, GREEN, 1.8)]),
+        IconKind::MachineStandby => ((24.0, 24.0), (12.0, 12.0), vec![
+            stroke("M7.4 6.6 A7.5 7.5 0 1 0 16.6 6.6", MUTED, 2.4),
+            stroke("M12 3 V11.5", MUTED, 2.4),
         ]),
         IconKind::ProblemStopper => ((24.0, 28.0), (12.0, 14.0), vec![
             stroke("M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z", AMBER, 2.2),

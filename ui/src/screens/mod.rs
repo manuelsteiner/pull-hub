@@ -6,6 +6,7 @@ pub mod flush;
 pub mod hold;
 pub mod icons;
 pub mod logo;
+pub mod machine;
 pub mod power;
 pub mod ready;
 pub mod shot;

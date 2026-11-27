@@ -1,9 +1,12 @@
 //! Status row (spec "Problems"): amber icons for a missing Stopper, scale or
-//! server, each announced with its word, plus the "N shots synced" toast.
+//! server and the Micra's empty tank, each announced with its word, plus the
+//! "N shots synced" toast. After them the Micra's line (`docs/micra.md`):
+//! "Heating 47 → 93 °C" in crema (stays open while it heats), a moment of
+//! green "Ready", or muted "Micra in standby".
 //! When the words do not all fit on the screen, the icons stand alone and one
 //! shared word follows them ("Connection issues").
 
-use pull_core::ui::Problems;
+use pull_core::ui::{MachineLine, Problems};
 
 use super::icons::{Icon, IconKind};
 use crate::fonts::Fonts;
@@ -29,6 +32,8 @@ struct Chip {
     word_box: Node,
     word: Text,
     present: bool,
+    /// The word stays open while present (heating), instead of folding after 3 s.
+    sticky: bool,
     opa: Tween,
     unfold: Tween,
     word_opa: Tween,
@@ -37,11 +42,15 @@ struct Chip {
 
 impl Chip {
     fn new(parent: &mut Node, fonts: &Fonts, kind: IconKind, word: &str) -> Chip {
+        Self::colored(parent, fonts, kind, word, color::AMBER)
+    }
+
+    fn colored(parent: &mut Node, fonts: &Fonts, kind: IconKind, word: &str, c: u32) -> Chip {
         let h = px(16.0);
         let mut node = Node::container(parent, 0, 0, 1, h);
         let icon = Icon::new(&mut node, kind);
         let mut word_box = Node::container(&mut node, 0, 0, 0, h);
-        let mut text = Text::new(&mut word_box, fonts.small, color::AMBER);
+        let mut text = Text::new(&mut word_box, fonts.small, c);
         text.set_text(word);
         let lh = text.font.line_height;
         text.node().set_pos(0, (h - lh) / 2);
@@ -53,11 +62,17 @@ impl Chip {
             word_box,
             word: text,
             present: false,
+            sticky: false,
             opa: Tween::hold(0.0),
             unfold: Tween::hold(0.0),
             word_opa: Tween::hold(0.0),
             announced: 0,
         }
+    }
+
+    /// Amber problems (they share "Connection issues" when crowded).
+    fn problem(&self) -> bool {
+        matches!(self.kind, IconKind::ProblemStopper | IconKind::ProblemScale | IconKind::ProblemServer | IconKind::ProblemWater)
     }
 
     fn announce(&mut self, now: u32) {
@@ -95,7 +110,7 @@ impl Chip {
 
     /// The word's opacity at `now`: in while announced, out after 3 s.
     fn word_opa_at(&self, now: u32) -> f32 {
-        if now >= self.announced + WORD_MS {
+        if now >= self.announced + WORD_MS && !self.sticky {
             Tween::new(self.announced + WORD_MS, 300, 1.0, 0.0, Ease::Ease).at(now)
         } else {
             self.word_opa.at(now)
@@ -103,7 +118,7 @@ impl Chip {
     }
 
     fn fold(&self, now: u32) -> f32 {
-        if now >= self.announced + WORD_MS {
+        if now >= self.announced + WORD_MS && !self.sticky {
             // Fold away after 3 s.
             Tween::new(self.announced + WORD_MS, FADE_MS, 1.0, 0.0, Ease::Out).at(now).min(self.unfold.at(now))
         } else {
@@ -169,6 +184,10 @@ impl StatusRow {
             Chip::new(&mut row, fonts, IconKind::ProblemStopper, "Stopper not found"),
             Chip::new(&mut row, fonts, IconKind::ProblemScale, "Scale not found"),
             Chip::new(&mut row, fonts, IconKind::ProblemServer, "Server offline"),
+            Chip::new(&mut row, fonts, IconKind::ProblemWater, "No water"),
+            Chip::colored(&mut row, fonts, IconKind::MachineHeating, "Heating", color::CREMA),
+            Chip::colored(&mut row, fonts, IconKind::MachineReady, "Ready", color::GREEN),
+            Chip::colored(&mut row, fonts, IconKind::MachineStandby, "Micra in standby", color::MUTED),
         ];
         let h = px(16.0);
         let mut summary_box = Node::container(&mut row, 0, 0, 0, h);
@@ -189,9 +208,32 @@ impl StatusRow {
             let missing = match c.kind {
                 IconKind::ProblemStopper => p.stopper_missing,
                 IconKind::ProblemScale => p.scale_missing,
-                _ => p.server_offline,
+                IconKind::ProblemServer => p.server_offline,
+                IconKind::ProblemWater => p.no_water,
+                _ => continue,
             };
             c.set_present(now, missing);
+        }
+    }
+
+    /// The Micra's line after the problems.
+    pub fn set_machine(&mut self, now: u32, line: Option<MachineLine>) {
+        for c in &mut self.chips {
+            let on = match (c.kind, line) {
+                (IconKind::MachineHeating, Some(MachineLine::Heating { current, target })) => {
+                    c.word.set_text(&format!("Heating {current} \u{2192} {target} \u{b0}C"));
+                    c.sticky = true;
+                    true
+                }
+                (IconKind::MachineReady, Some(MachineLine::Ready)) => true,
+                (IconKind::MachineStandby, Some(MachineLine::Standby)) => true,
+                (IconKind::MachineHeating | IconKind::MachineReady | IconKind::MachineStandby, _) => false,
+                _ => continue,
+            };
+            if !on && c.kind == IconKind::MachineHeating {
+                c.sticky = false;
+            }
+            c.set_present(now, on);
         }
     }
 
@@ -215,8 +257,9 @@ impl StatusRow {
     }
 
     /// The single words do not all fit (all of them open at once, as on a wake).
+    /// Only the problems share a word; the Micra's line always speaks for itself.
     fn crowded(&self) -> bool {
-        let present: Vec<&Chip> = self.chips.iter().filter(|c| c.present).collect();
+        let present: Vec<&Chip> = self.chips.iter().filter(|c| c.present && c.problem()).collect();
         let words: i32 = present.iter().map(|c| c.full_width()).sum();
         let gaps = px(12.0) * present.len().saturating_sub(1) as i32;
         words + gaps > W - 2 * EDGE
@@ -226,26 +269,35 @@ impl StatusRow {
         let quiet = self.crowded();
         let gap = pxf(12.0);
         // The shared word opens and folds with the latest announcement.
-        let lead = self.chips.iter().filter(|c| c.present).max_by_key(|c| c.announced);
+        let lead = self.chips.iter().filter(|c| c.present && c.problem()).max_by_key(|c| c.announced);
         let (sf, so) = match (quiet, lead) {
             (true, Some(c)) => (c.fold(now), c.word_opa_at(now)),
             _ => (0.0, 0.0),
         };
         let summary_w = if sf > 0.0 { sf * (pxf(6.0) + self.summary.width() as f32) } else { 0.0 };
-        let widths: Vec<f32> = self.chips.iter().map(|c| c.width(now, quiet)).collect();
+        let widths: Vec<f32> = self.chips.iter().map(|c| c.width(now, quiet && c.problem())).collect();
         let n = widths.iter().filter(|w| **w > 0.0).count();
         let total_w: f32 = widths.iter().sum::<f32>() + summary_w;
         let mut x = (W as f32 - total_w - gap * n.saturating_sub(1) as f32) / 2.0;
+        let h = px(16.0);
+        // The problems, their shared word after the last of them (x has one
+        // gap too many there), then the Micra's line.
+        let mut summary_placed = false;
         for (c, w) in self.chips.iter_mut().zip(widths) {
-            c.update(now, x, quiet);
+            if !c.problem() && !summary_placed {
+                summary_placed = true;
+                self.summary_box.set_pos((x - gap + pxf(6.0)).round() as i32, 0);
+                if summary_w > 0.0 {
+                    x += summary_w;
+                }
+            }
+            let q = quiet && c.problem();
+            c.update(now, x, q);
             if w > 0.0 {
                 x += w + gap;
             }
         }
-        // After the last icon (x has one gap too many).
-        let h = px(16.0);
         self.summary_box.set_hidden(summary_w <= 0.0);
-        self.summary_box.set_pos((x - gap + pxf(6.0)).round() as i32, 0);
         self.summary_box.set_size((sf * self.summary.width() as f32).round() as i32, h);
         self.summary.node().set_opa(so);
         // Toast: the row fades out (.4s), the pill drops in (.4s opacity, .5s move), and back after 2.6 s.

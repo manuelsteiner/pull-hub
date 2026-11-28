@@ -75,13 +75,13 @@ pub fn for_command(c: &UiCommand, problems: &mut Problems) -> Option<Sound> {
         UiCommand::ShowBean { .. } => Some(Sound::Tap),
         UiCommand::Manual(on) => Some(if *on { Sound::On } else { Sound::Off }),
         UiCommand::Problems(p) => {
-            let count = |p: &Problems| [p.stopper_missing, p.scale_missing, p.server_offline].iter().filter(|b| **b).count();
+            let count = |p: &Problems| [p.stopper_missing, p.scale_missing, p.server_offline, p.no_water].iter().filter(|b| **b).count();
             let (before, now) = (count(problems), count(p));
             *problems = *p;
             if now > before {
                 Some(Sound::Problem)
             } else if now < before {
-                // A connection came back (others may still be missing).
+                // A connection came back or the tank is back (others may remain).
                 Some(Sound::Resolved)
             } else {
                 None

@@ -379,7 +379,8 @@ impl MachinePage {
         let mid = px(292.0 - 22.0) - fonts.body.line_height / 2;
         let back_rect = Rect { x: (W - bw) / 2, y: mid - bh / 2, w: bw, h: bh };
         back.set_pos(back_rect.x, back_rect.y);
-        let back_rect = Rect { x: back_rect.x - 10, y: back_rect.y - 10, w: back_rect.w + 20, h: back_rect.h + 20 };
+        // Generous, and down to the screen's edge: taps near the bottom land low.
+        let back_rect = Rect { x: back_rect.x - 30, y: back_rect.y - 16, w: back_rect.w + 60, h: H - (back_rect.y - 16) };
 
         let mut p = MachinePage {
             page,

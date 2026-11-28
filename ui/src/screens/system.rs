@@ -348,7 +348,9 @@ fn back_pill(page: &mut Node, fonts: &Fonts, cx: i32) -> Rect {
     let (bw, bh) = back.size();
     let r = Rect { x: cx - bw / 2, y: bottom_mid(fonts) - bh / 2, w: bw, h: bh };
     back.node.set_pos(r.x, r.y);
-    r.hit()
+    // Down to the screen's edge: taps near the bottom land low.
+    let h = r.hit();
+    Rect { h: H - h.y, ..h }
 }
 
 /// The middle of the bottom slot (the ready screen's hint line).

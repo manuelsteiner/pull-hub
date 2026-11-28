@@ -23,6 +23,13 @@ The step-by-step plan with console commands and expected results is
   free, internal RAM above the hotspot's need (~30 KB), no downward trend. ~30 sessions a
   "day" (~20 min); 3 days per release, overnight for big changes. The real paddle and the Micra
   stay a short manual check.
+  - Run 1 (2026-11-28, dev board, 0.1.37 cable build, battery + USB, BLE on, Micra off):
+    PASSED, 30 sessions (21 shots, 10 theme switches, 0 hotspots), 32 boots, 0 panics,
+    3 other resets (1 was the console reading the report), 35 warnings; internal RAM low
+    30 KB (largest block 23 KB), PSRAM low 5490 KB, UI stack free low 20104 B, main 8744 B,
+    slowest wake 731 ms, trend 33 -> 32 KB. Open: internal RAM right at the limit, the two
+    unexplained resets, the warnings' text. The report now names the reset reasons, the first
+    warnings and the session with the least RAM; every 15th session opens the hotspot.
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.

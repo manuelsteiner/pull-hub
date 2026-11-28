@@ -17,7 +17,7 @@
 //! The simulated shots are saved like real ones (the dev board is on
 //! staging). The theme it switches is put back at the end.
 
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering::Relaxed};
 
 use esp_idf_svc::sys;
 
@@ -75,6 +75,50 @@ static HOTSPOTS: AtomicU32 = AtomicU32::new(0);
 /// Internal RAM low-water mark (KB) per session, for the trend.
 #[link_section = ".rtc_noinit"]
 static TREND: [AtomicU16; TREND_LEN] = [const { AtomicU16::new(0) }; TREND_LEN];
+/// What each session did besides swipes and the shot (`KIND_*`).
+#[link_section = ".rtc_noinit"]
+static KIND: [AtomicU8; TREND_LEN] = [const { AtomicU8::new(0) }; TREND_LEN];
+/// The reset reasons of the other resets (ESP-IDF codes), the first few.
+#[link_section = ".rtc_noinit"]
+static RESETS: [AtomicU8; 8] = [const { AtomicU8::new(0) }; 8];
+/// The first few warnings and errors, as text (zero-padded).
+#[link_section = ".rtc_noinit"]
+static WARNING_TEXT: [[AtomicU8; WARNING_LEN]; WARNINGS_KEPT] =
+    [const { [const { AtomicU8::new(0) }; WARNING_LEN] }; WARNINGS_KEPT];
+const WARNINGS_KEPT: usize = 6;
+const WARNING_LEN: usize = 72;
+
+const KIND_NONE: u8 = 0;
+const KIND_SETTINGS: u8 = 1;
+const KIND_MACHINE: u8 = 2;
+const KIND_INFO: u8 = 3;
+const KIND_HOTSPOT: u8 = 4;
+/// Every this many sessions one opens the hotspot, whatever the dice say.
+const HOTSPOT_EVERY: u32 = 15;
+
+fn kind_name(k: u8) -> &'static str {
+    match k {
+        KIND_SETTINGS => "Settings, theme",
+        KIND_MACHINE => "Machine",
+        KIND_INFO => "Info",
+        KIND_HOTSPOT => "hotspot",
+        _ => "swipes and shot only",
+    }
+}
+
+fn reset_name(r: u8) -> String {
+    let r = u32::from(r);
+    let name = match r {
+        x if x == sys::esp_reset_reason_t_ESP_RST_POWERON => "power-on",
+        x if x == sys::esp_reset_reason_t_ESP_RST_SW => "software",
+        x if x == sys::esp_reset_reason_t_ESP_RST_BROWNOUT => "brownout",
+        x if x == sys::esp_reset_reason_t_ESP_RST_USB => "USB (console)",
+        x if x == sys::esp_reset_reason_t_ESP_RST_EXT => "external pin",
+        x if x == sys::esp_reset_reason_t_ESP_RST_JTAG => "JTAG",
+        _ => "",
+    };
+    if name.is_empty() { format!("reason {r}") } else { name.into() }
+}
 
 pub fn armed() -> bool {
     ARMED.load(Relaxed) == MAGIC
@@ -90,6 +134,9 @@ pub fn start(days: u32, seed: u32, theme_before: u32) {
     }
     for t in &TREND {
         t.store(0, Relaxed);
+    }
+    for k in KIND.iter().chain(&RESETS).chain(WARNING_TEXT.iter().flatten()) {
+        k.store(0, Relaxed);
     }
     LEFT.store(days.max(1) * SESSIONS_PER_DAY, Relaxed);
     REPORTED.store(0, Relaxed);
@@ -113,14 +160,25 @@ pub fn on_boot() {
     if crate::logs::after_crash() {
         PANICS.fetch_add(1, Relaxed);
     } else if r != sys::esp_reset_reason_t_ESP_RST_DEEPSLEEP {
-        OTHER.fetch_add(1, Relaxed);
+        let n = OTHER.fetch_add(1, Relaxed) as usize;
+        if let Some(slot) = RESETS.get(n) {
+            slot.store(r as u8, Relaxed);
+        }
     }
 }
 
-/// A warning or error was logged (the hub's own logger).
-pub fn note_warning() {
-    if armed() && LEFT.load(Relaxed) > 0 {
-        WARNINGS.fetch_add(1, Relaxed);
+/// A warning or error was logged (the hub's own logger); the first few are
+/// kept as text for the report.
+pub fn note_warning(r: &log::Record) {
+    if !(armed() && LEFT.load(Relaxed) > 0) {
+        return;
+    }
+    let n = WARNINGS.fetch_add(1, Relaxed) as usize;
+    if let Some(slot) = WARNING_TEXT.get(n) {
+        let text = format!("{} {}: {}", r.level(), r.target(), r.args());
+        for (i, b) in slot.iter().enumerate() {
+            b.store(text.as_bytes().get(i).copied().unwrap_or(0), Relaxed);
+        }
     }
 }
 
@@ -205,7 +263,17 @@ pub fn session() -> Vec<(u64, Step)> {
         // The shot, the done screen with its countdown, back to ready.
         add(&mut s, &mut t, Step::Shot(secs), secs * 1000 + 16_000);
     }
-    let part = r.range(0, 99);
+    let part = if n % HOTSPOT_EVERY == HOTSPOT_EVERY / 2 { 60 } else { r.range(0, 99) };
+    let kind = match part {
+        0..=24 => KIND_SETTINGS,
+        25..=44 => KIND_MACHINE,
+        45..=59 => KIND_INFO,
+        60..=65 => KIND_HOTSPOT,
+        _ => KIND_NONE,
+    };
+    if let Some(slot) = KIND.get(n as usize) {
+        slot.store(kind, Relaxed);
+    }
     if part < 25 {
         // Settings, the theme tile once or twice (each a full rebuild).
         THEMES.fetch_add(1, Relaxed);
@@ -330,7 +398,7 @@ pub fn report() -> String {
         "soak: {verdict}\n\
          sessions {done} done, {left} left ({} shots, {} theme switches, {} hotspots); {} boots, {panics} panics, {other} other resets, {} warnings/errors logged\n\
          internal RAM low {} KB, largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
-         internal RAM trend (first vs last sessions): {}",
+         internal RAM trend (first vs last sessions): {}{}{}{}",
         SHOTS.load(Relaxed),
         THEMES.load(Relaxed),
         HOTSPOTS.load(Relaxed),
@@ -343,5 +411,45 @@ pub fn report() -> String {
         stack(&MIN_MAIN_STACK),
         MAX_WAKE_MS.load(Relaxed),
         trend.map_or("too few sessions".into(), |(a, b)| format!("{a} -> {b} KB")),
+        lowest_session(),
+        resets(other),
+        warnings(),
     )
+}
+
+/// The session with the least internal RAM, and what it did.
+fn lowest_session() -> String {
+    let n = (DONE.load(Relaxed) as usize).min(TREND_LEN);
+    (0..n)
+        .min_by_key(|&i| TREND[i].load(Relaxed))
+        .map(|i| {
+            format!(
+                "\nlowest internal RAM: session {} ({} KB, {})",
+                i + 1,
+                TREND[i].load(Relaxed),
+                kind_name(KIND[i].load(Relaxed))
+            )
+        })
+        .unwrap_or_default()
+}
+
+fn resets(other: u32) -> String {
+    if other == 0 {
+        return String::new();
+    }
+    let names: Vec<String> = RESETS.iter().take(other as usize).map(|r| reset_name(r.load(Relaxed))).collect();
+    format!("\nother resets: {}", names.join(", "))
+}
+
+fn warnings() -> String {
+    let mut out = String::new();
+    for slot in &WARNING_TEXT {
+        let bytes: Vec<u8> = slot.iter().map(|b| b.load(Relaxed)).take_while(|&b| b != 0).collect();
+        if bytes.is_empty() {
+            break;
+        }
+        out.push_str("\n  ");
+        out.push_str(&String::from_utf8_lossy(&bytes));
+    }
+    if out.is_empty() { out } else { format!("\nfirst warnings:{out}") }
 }

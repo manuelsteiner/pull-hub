@@ -311,10 +311,12 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 16, the battery line, centred. The update
-        // pill sits apart in the bottom slot (where Back and the ready
-        // screen's hints are).
-        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small;
+        // Column: "PULL", 16, tiles, 16, the battery line, placed as when the
+        // update pill sat under it (10 + the pill's height kept), so it stays
+        // where it always was. The pill itself sits apart at the bottom, above
+        // the handle.
+        let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
+        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);

@@ -679,6 +679,10 @@ const BEHIND_SHRINK: f32 = 0.0;
 /// The UI loop's frame period (LVGL's refresh period, `LV_DEF_REFR_PERIOD`).
 const FRAME_MS: u32 = 16;
 
+/// Bench: log the next this many frames that take 25 ms or more (where the
+/// time goes); console `uislow N`.
+pub static SLOW_LOG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Bench (awake current): a longer frame period than LVGL asks for; 0 = off.
 pub static MIN_FRAME_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -713,6 +717,12 @@ pub fn run(
         let next = lv_timer_handler();
         platform::UPDATE_US.fetch_add((t1 - t0).as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
         platform::HANDLER_US.fetch_add(t1.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
+        let total = t0.elapsed().as_micros() as u32;
+        if total >= 25_000 && SLOW_LOG.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            SLOW_LOG.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            let (px, flush_us) = platform::frame_area();
+            log::info!("UI slow frame: {} ms (update {} ms, LVGL {} ms, {} px, flush {} ms)", total / 1000, (t1 - t0).as_millis(), t1.elapsed().as_millis(), px, flush_us / 1000);
+        }
         // One loop per 16 ms frame: sleep only what is left of it (LVGL may
         // ask for less). At least 1 ms, so lower-priority tasks get the CPU.
         let wait = match next {

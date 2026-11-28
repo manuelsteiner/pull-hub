@@ -755,6 +755,11 @@ impl App {
             ["sim", "flush"] => self.sim_valve(3),
             // Bench without a ShotStopper: offer hold to start (the start
             // then gets no answer, as with Bluetooth off).
+            ["uislow", rest @ ..] => {
+                let n: u32 = rest.first().and_then(|n| n.parse().ok()).unwrap_or(20);
+                pull_ui::SLOW_LOG.store(n, Ordering::Relaxed);
+                println!("logging the next {n} frames of 25 ms or more");
+            }
             ["sim", "remote"] => {
                 self.input(Input::StopperLink { connected: true, scale: true });
                 self.input(Input::StopperRemote { available: true });

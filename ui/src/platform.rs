@@ -16,6 +16,15 @@ use crate::{theme, Ui, UiCommand, UiEvent};
 /// flush), summed by `run` for the frame-rate log.
 pub(crate) static UPDATE_US: AtomicU32 = AtomicU32::new(0);
 pub(crate) static HANDLER_US: AtomicU32 = AtomicU32::new(0);
+/// The last frame's flushed pixels and flush time (bench, `SLOW_LOG`).
+static FRAME_PX: AtomicU32 = AtomicU32::new(0);
+static FRAME_FLUSH_US: AtomicU32 = AtomicU32::new(0);
+static FRAME_DONE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
+
+/// Pixels flushed and flush time of the last whole frame.
+pub(crate) fn frame_area() -> (u32, u32) {
+    (FRAME_PX.load(Ordering::Relaxed), FRAME_FLUSH_US.load(Ordering::Relaxed))
+}
 
 /// Log this many of the next invalidated areas (a debugging aid: what
 /// makes LVGL redraw when nothing should change).
@@ -63,6 +72,13 @@ impl Stats {
     }
 
     fn record(&mut self, area: Rect, flush_us: u64, last: bool) {
+        // Per frame (for slow-frame logs): restart the sums after a last area.
+        if FRAME_DONE.swap(last, Ordering::Relaxed) {
+            FRAME_PX.store(0, Ordering::Relaxed);
+            FRAME_FLUSH_US.store(0, Ordering::Relaxed);
+        }
+        FRAME_PX.fetch_add(area.w * area.h, Ordering::Relaxed);
+        FRAME_FLUSH_US.fetch_add(flush_us as u32, Ordering::Relaxed);
         self.pixels += u64::from(area.w) * u64::from(area.h);
         self.flush_us += flush_us;
         if !self.on || !last {

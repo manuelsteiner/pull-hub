@@ -367,7 +367,7 @@ impl Ui {
             Touch::Down { x, y } => {
                 self.touch_mode = if let Some(which) = self.system.slider_hit(x, y) {
                     Some(TouchMode::Slider { which, x0: x, engaged: false })
-                } else if self.system.prep_pill_hit(x, y) {
+                } else if self.system.prep_hold_hit(x, y) {
                     Some(TouchMode::Hold(HoldTarget::Prep))
                 } else if self.system.list_hit(x, y) {
                     Some(TouchMode::List)
@@ -386,7 +386,7 @@ impl Ui {
                     Some(TouchMode::Hold(HoldTarget::ShotStop))
                 } else if self.current == Screen::Clean && self.clean.stoppable() {
                     Some(TouchMode::Hold(HoldTarget::CleanStop))
-                } else if self.current == Screen::CleanDone && self.clean_done.offers_next() && self.clean_done.next.hit(x, y) {
+                } else if self.current == Screen::CleanDone && self.clean_done.offers_next() {
                     Some(TouchMode::Hold(HoldTarget::CleanNext))
                 } else {
                     None
@@ -396,9 +396,14 @@ impl Ui {
                 }
             }
             // A finger that wanders off is not a hold any more.
-            Touch::Drag { .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
-                if let Some(TouchMode::Hold(h)) = self.touch_mode.take() {
-                    self.hold(now, h, None);
+            Touch::Drag { dy, .. } if matches!(self.touch_mode, Some(TouchMode::Hold(_))) => {
+                if let Some(TouchMode::Hold(target)) = self.touch_mode.take() {
+                    self.hold(now, target, None);
+                    // On the prep page the drag pushes the system center, as on the other pages.
+                    if target == HoldTarget::Prep {
+                        self.touch_mode = Some(TouchMode::Sheet { was_open: true });
+                        self.system.drag(now, 1.0 + dy.min(0) as f32 / h);
+                    }
                 }
             }
             Touch::Drag { dy, .. } if self.touch_mode == Some(TouchMode::List) => {
@@ -503,16 +508,20 @@ impl Ui {
         let (x, y) = at.unwrap_or_default();
         match (h, down) {
             (HoldTarget::Prep, d) => {
-                if let Some(p) = self.system.prep_pill() {
-                    if d { p.press(now) } else { p.release(now) }
+                if let Some(f) = self.system.prep_hold() {
+                    if d {
+                        f.press(now, x, y);
+                    } else {
+                        f.release(now);
+                    }
                 }
             }
             (HoldTarget::ShotStop, true) => self.shot.stop.press(now, x, y),
             (HoldTarget::ShotStop, false) => _ = self.shot.stop.release(now),
             (HoldTarget::CleanStop, true) => self.clean.stop.press(now, x, y),
             (HoldTarget::CleanStop, false) => _ = self.clean.stop.release(now),
-            (HoldTarget::CleanNext, true) => self.clean_done.next.press(now),
-            (HoldTarget::CleanNext, false) => self.clean_done.next.release(now),
+            (HoldTarget::CleanNext, true) => self.clean_done.next.press(now, x, y),
+            (HoldTarget::CleanNext, false) => _ = self.clean_done.next.release(now),
         }
     }
 

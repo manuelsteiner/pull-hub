@@ -21,7 +21,7 @@ use crate::theme::color::theme;
 
 use super::clean::{caps, set_caps, title};
 use super::common::{breathe, IconKind, Paragraph};
-use super::hold::HoldPill;
+use super::fill::{self, HoldFill};
 use super::machine::{MachinePage, Tap as MachineTap};
 use super::icons::Icon;
 use crate::fonts::Fonts;
@@ -298,7 +298,8 @@ struct PrepPage {
     text: Paragraph,
     sub: Text,
     back_rect: Rect,
-    start: HoldPill,
+    /// Holding anywhere (but Back) fills the page and starts the program.
+    start: HoldFill,
     program: CleanProgram,
 }
 
@@ -559,18 +560,19 @@ impl SystemCenter {
 
         // ---- prep
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
+        // First, so it lies under everything else.
+        let start = HoldFill::new(&mut page, fill::START);
         let ptitle = caps(&mut page, fonts, 40);
         let mut art = VCanvas::new(&mut page, (W - 104) / 2, 96, 104, 104);
         draw_basket(&mut art, true);
         let text = Paragraph::new(fonts.body13, color::TEXT, 214, W - 60, 27);
         let sub = Text::new(&mut page, fonts.small, color::DIM);
-        let mut start = HoldPill::new(&mut page, fonts, "Hold to start", true, false);
-        let back_w = crate::lvx::text_width(fonts.body, "Back", 0) + 2 * px(10.0) + 2; // `Pill::size`
-        let gap = 10;
-        let total = back_w + gap + start.width();
-        let x0 = (W - total) / 2;
-        let back_rect = back_pill(&mut page, fonts, x0 + back_w / 2);
-        start.center_at(x0 + back_w + gap + start.width() / 2, bottom_mid(fonts));
+        let mut hint = Text::new(&mut page, fonts.body, color::TEXT);
+        hint.set_text("Hold to start");
+        let (hw, lh) = (hint.width(), hint.font.line_height);
+        hint.node().set_pos((W - hw) / 2, bottom_mid(fonts) - px(30.0) - lh / 2);
+        std::mem::forget(hint);
+        let back_rect = back_pill(&mut page, fonts, W / 2);
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
         let machine = MachinePage::new(&mut sheet, fonts, |page| {
             let r = back_pill(page, fonts, W / 2);
@@ -753,13 +755,14 @@ impl SystemCenter {
         self.show_page(now, page, true);
     }
 
-    /// The prep page's "Hold to start", when that page shows.
-    pub fn prep_pill(&mut self) -> Option<&mut HoldPill> {
+    /// The prep page's hold to start, when that page shows.
+    pub fn prep_hold(&mut self) -> Option<&mut HoldFill> {
         (self.open && self.page == Page::Prep).then_some(&mut self.prep.start)
     }
 
-    pub fn prep_pill_hit(&self, x: i32, y: i32) -> bool {
-        self.open && self.page == Page::Prep && self.prep.start.hit(x, y)
+    /// A touch on the prep page that holds (anywhere but Back).
+    pub fn prep_hold_hit(&self, x: i32, y: i32) -> bool {
+        self.open && self.page == Page::Prep && !self.prep.back_rect.contains(x, y)
     }
 
     fn show_prep(&mut self, now: u32, p: CleanProgram) {

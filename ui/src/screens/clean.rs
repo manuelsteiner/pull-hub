@@ -6,7 +6,6 @@ use pull_core::ui::{CleanProgram, UiEvent};
 
 use super::common::{breathe, BottomLine, IconKind, NumberUnit, Paragraph, Rise};
 use super::fill::{self, HoldFill};
-use super::hold::HoldPill;
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
@@ -217,7 +216,10 @@ pub struct CleanDoneScreen {
     check_path: Path,
     title: Text,
     sub: Paragraph,
-    pub next: HoldPill,
+    /// After the detergent backflush: holding anywhere fills the screen and
+    /// starts the water backflush; "Hold to backflush with water" says so.
+    pub next: HoldFill,
+    next_hint: Text,
     drop: Logo,
     program: CleanProgram,
     offer: bool,
@@ -238,13 +240,17 @@ const END_AT: f32 = 7100.0;
 impl CleanDoneScreen {
     pub fn new(parent: &mut Node, fonts: &Fonts) -> CleanDoneScreen {
         let mut root = Node::container(parent, 0, 0, W, H);
+        // First, so it lies under everything else.
+        let next = HoldFill::new(&mut root, fill::START);
         let check = VCanvas::new(&mut root, (W - 56) / 2, 130, 56, 56);
         let check_path = Path::parse("M14 29 L23 38 L42 18");
         let title = Text::new(&mut root, fonts.title, color::TEXT);
         // Three lines at most (24 px apart from 248), the pill under them.
         let sub = Paragraph::new(fonts.small, color::MUTED, 248, W - 56, 24);
-        let mut next = HoldPill::new(&mut root, fonts, "Hold to backflush with water", true, false);
-        next.place_top(334);
+        let mut next_hint = Text::new(&mut root, fonts.body, color::TEXT);
+        next_hint.set_text("Hold to backflush with water");
+        let w = next_hint.width();
+        next_hint.node().set_pos((W - w) / 2, 340);
         let dw = pxf(16.0);
         let mut drop = Logo::new(&mut root, Renderer::Vector, (W as f32 - dw) / 2.0, pxf(292.0 - 14.0 - 18.0), dw, 6.0);
         drop.outline_color = color::MUTED;
@@ -257,6 +263,7 @@ impl CleanDoneScreen {
             title,
             sub,
             next,
+            next_hint,
             drop,
             program: CleanProgram::Backflush,
             offer: false,
@@ -280,7 +287,7 @@ impl CleanDoneScreen {
         self.title.node().set_pos(x, 206);
         self.sub.set(&mut self.root, s);
         self.next.reset();
-        self.next.node().set_hidden(!self.offer);
+        self.next_hint.node().set_hidden(!self.offer);
         self.started = now;
         self.elapsed = 0.0;
         self.last = now;
@@ -304,7 +311,7 @@ impl CleanDoneScreen {
         Rise::new(t0 + 250, 500).apply(self.title.node(), now);
         let r = Rise::new(t0 + 400, 500);
         self.sub.apply(|n| r.apply(n, now));
-        Rise::new(t0 + 550, 500).apply(self.next.node(), now);
+        Rise::new(t0 + 550, 500).apply(self.next_hint.node(), now);
         let fired = self.offer && self.next.update(now);
         // The countdown: 6x slower when the water backflush is offered, paused while it is held.
         let mult = if self.offer { 6.0 } else { 1.0 };

@@ -80,6 +80,11 @@ impl HoldFill {
         tap
     }
 
+    /// The finger is down on it.
+    pub fn holding(&self) -> bool {
+        self.holding
+    }
+
     /// Shrink back from wherever it is (a refused start, no remote starts).
     pub fn drain(&mut self, now: u32) {
         self.full_at = None;

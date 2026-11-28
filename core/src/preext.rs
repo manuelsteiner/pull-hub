@@ -59,13 +59,18 @@ impl PreError {
         }
     }
 
+    /// Not a problem: the machine is just switched off (shown calmly).
+    pub fn is_off(self) -> bool {
+        self == PreError::Offline
+    }
+
     /// One short line for the Machine page.
     pub fn text(self) -> &'static str {
         match self {
             PreError::SignIn => "La Marzocco sign-in failed",
             PreError::Policy => "Accept La Marzocco's privacy policy",
             PreError::Unreachable => "La Marzocco cloud not reachable",
-            PreError::Offline => "The Micra is offline for La Marzocco",
+            PreError::Offline => "Micra is off",
             PreError::Rejected => "Not taken, try again",
             PreError::Server => "Server not reachable",
         }

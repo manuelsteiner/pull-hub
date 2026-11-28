@@ -538,32 +538,34 @@ impl MachinePage {
         let mut pre_rows = 0;
         if let Some(p) = self.view.pre {
             let mode = p.mode;
+            // Switched off: the last values, dimmed, nothing to change.
+            let live = !p.error.is_some_and(|e| e.is_off());
             let modes = p.modes();
             let three = modes.len() == 3;
             self.pre_seg.frame.set_hidden(!three);
             self.pre_seg2.frame.set_hidden(three);
             let seg = if three { &mut self.pre_seg } else { &mut self.pre_seg2 };
-            seg.set(mode.and_then(|m| modes.iter().position(|x| *x == m)), true);
+            seg.set(mode.and_then(|m| modes.iter().position(|x| *x == m)), live);
             let (a, b, c) = self.pre_times();
             let fmt = |s: Secs| format!("{}.{} s", s.value / 10, s.value % 10);
             match mode {
                 Some(PreMode::PreBrewing) => {
                     if let (Some(a), Some(b)) = (a, b) {
-                        self.pre_rows[0].set(&fmt(a), "water", true);
-                        self.pre_rows[1].set(&fmt(b), "pause", true);
+                        self.pre_rows[0].set(&fmt(a), "water", live);
+                        self.pre_rows[1].set(&fmt(b), "pause", live);
                         pre_rows = 2;
                     }
                 }
                 Some(PreMode::PreInfusion) => {
                     if let Some(c) = c {
-                        self.pre_rows[0].set(&fmt(c), "soak", true);
+                        self.pre_rows[0].set(&fmt(c), "soak", live);
                         pre_rows = 1;
                     }
                 }
                 _ => {}
             }
             match p.error {
-                Some(e) => self.pre.set_note(e.text(), color::AMBER),
+                Some(e) => self.pre.set_note(e.text(), if e.is_off() { color::MUTED } else { color::AMBER }),
                 None => self.pre.set_note("", color::MUTED),
             }
         }
@@ -749,6 +751,9 @@ impl MachinePage {
         if let (Some(t), Some(p)) = (self.y_pre, self.view.pre) {
             let rows = self.pre_rows_shown;
             if let Some(cy) = within(t, self.pre_h(rows)) {
+                if p.error.is_some_and(|e| e.is_off()) {
+                    return None;
+                }
                 let modes = p.modes();
                 let seg = if modes.len() == 3 { &self.pre_seg } else { &self.pre_seg2 };
                 if let Some(i) = seg.hit(tx, cy) {

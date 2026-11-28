@@ -4,6 +4,13 @@
 #
 #   tools/ota-release.sh image [dev]    # 1. in pull-dev: release build + app image
 #   tools/ota-release.sh sign [key.pem] # 2. where the private key is (default below)
+#   tools/ota-release.sh upload [channel] [server]  # 3. to pull-web (stores it; serves it
+#                                       #    from /hub/ or /hub/<channel>/, e.g. dev)
+#   tools/ota-release.sh serve <channel|main> <build> [server]  # serve an uploaded build
+#
+# upload/serve use a pull-web firmware upload key (Settings, Firmware, Upload keys):
+# $PULL_FIRMWARE_KEY, else ~/.config/pull-ota/pull-web-<host>-<port>.key (never in the repo).
+# Server default: production, http://192.168.100.11:8091 (staging: :8092).
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
 # Versions are x.y.z (Cargo.toml). `image dev` makes a test build for hub/dev, version
@@ -118,8 +125,29 @@ Upload (.bin first, the manifest last via /tmp):
   ssh ${DEST%%:*} 'mv /tmp/manifest.json ${DEST#*:}/manifest.json'
 EOF
   ;;
+upload|serve)
+  if [ "$1" = upload ]; then CH="${2:-}"; SERVER="${3:-http://192.168.100.11:8091}"; else CH="${2:?channel (main or dev)}"; B="${3:?build}"; SERVER="${4:-http://192.168.100.11:8091}"; fi
+  HOST="${SERVER#*://}"; HOST="${HOST%%/*}"
+  KEYFILE="$HOME/.config/pull-ota/pull-web-${HOST/:/-}.key"
+  KEY="${PULL_FIRMWARE_KEY:-$( [ -r "$KEYFILE" ] && tr -d '\r\n' < "$KEYFILE" || true )}"
+  [ -n "$KEY" ] || { echo "no firmware upload key: set PULL_FIRMWARE_KEY or put it in $KEYFILE" >&2; exit 1; }
+  # The key goes through a header file, not the command line (ps would show it).
+  HDR="$(mktemp)"; trap 'rm -f "$HDR"' EXIT; chmod 600 "$HDR"
+  printf 'Authorization: Bearer %s\n' "$KEY" > "$HDR"
+  if [ "$1" = upload ]; then
+    [ -r "$OUT/manifest.json" ] || { echo "nothing signed in $OUT: run sign first" >&2; exit 1; }
+    FILE="$(sed -n 's/.*"file": "\(.*\)".*/\1/p' "$OUT/manifest.json")"
+    Q=""; [ "$CH" = main ] && CH=""
+    [ -n "$CH" ] && Q="?channel=$PRODUCT/$CH"
+    [ -z "$CH" ] && [ -n "${2:-}" ] && Q="?channel=$PRODUCT"
+    curl -sS -H @"$HDR" -F manifest=@"$OUT/manifest.json" -F image=@"$OUT/$FILE" "$SERVER/api/v1/firmware$Q" -w '\nHTTP %{http_code}\n'
+  else
+    C="$PRODUCT"; [ "$CH" != main ] && C="$PRODUCT/$CH"
+    curl -sS -H @"$HDR" -H 'Content-Type: application/json' -d "{\"channel\": \"$C\", \"build\": $B}" "$SERVER/api/v1/firmware/serve" -w '\nHTTP %{http_code}\n'
+  fi
+  ;;
 *)
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac

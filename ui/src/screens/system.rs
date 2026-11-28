@@ -1,21 +1,13 @@
 //! System center (spec "System center"): a sheet pulled down from the top of
-//! the ready screen with the menu (Setup, Info tiles, battery and update
-//! lines), the Wi-Fi setup page (QR code, hotspot countdown) and the
-//! read-only Info page. With the ShotStopper's remote firmware a third tile,
-//! Clean, comes first: the Clean page lists Flush and both backflushes, and
-//! the backflushes have a prep page with "Hold to start" (spec "Clean").
-//!
-//! Addition to the spec: a brightness slider under the tiles (small sun,
-//! track, large sun). Drag or tap; the view applies it at once and reports
-//! the final value with `BrightnessSet` when the finger lifts. Next to it a
-//! round button cycles the appearance: Dark (moon), Light (sun), Auto (half
-//! circle: light from sunrise to sunset).
-//!
-//! EXPERIMENT (sound, spec option A): a volume slider under it (small
-//! speaker), with a round mute button under the appearance button; mute keeps
-//! the level. The update is one pill, "Install update 0.3.2".
+//! the ready screen with the menu (Machine, Settings and Info tiles, battery
+//! and update lines), the Machine page (the Micra, and the way to cleaning:
+//! the Clean page lists Flush and both backflushes, the backflushes have a
+//! prep page with "Hold to start"), the Settings page (appearance, sound,
+//! brightness, volume, and the way to Wi-Fi setup: QR code, hotspot
+//! countdown) and the read-only Info page. The update is one pill,
+//! "Install update 0.3.2".
 
-use pull_core::ui::{CleanProgram, HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent, BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN};
+use pull_core::ui::{CleanProgram, HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent};
 
 use crate::theme::color::theme;
 
@@ -23,20 +15,13 @@ use super::clean::{caps, set_caps, title};
 use super::common::{breathe, IconKind, Paragraph};
 use super::fill::{self, HoldFill};
 use super::machine::{MachinePage, Tap as MachineTap};
+use super::settings::{SettingsPage, Tap as SettingsTap};
 use super::icons::Icon;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
 use crate::motion::{Ease, Tween};
 use crate::path::Pt;
 use crate::theme::{color, px, H, W};
-
-/// The two slider rows of the menu page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SliderKind {
-    Brightness,
-    /// EXPERIMENT (sound).
-    Volume,
-}
 
 /// Pull distance that opens or closes the sheet (prototype: 70 px).
 pub const SNAP_PX: i32 = 107; // 70 * 1.53
@@ -53,6 +38,7 @@ use crate::theme::color::{ROW_LINE, TILE_BORDER, TILE_FILL};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Menu,
+    Settings,
     Setup,
     Info,
     Clean,
@@ -60,7 +46,7 @@ pub enum Page {
     Machine,
 }
 
-const PAGES: [Page; 6] = [Page::Menu, Page::Setup, Page::Info, Page::Clean, Page::Prep, Page::Machine];
+const PAGES: [Page; 7] = [Page::Menu, Page::Settings, Page::Setup, Page::Info, Page::Clean, Page::Prep, Page::Machine];
 
 #[derive(Debug, Clone, Copy)]
 struct Rect {
@@ -155,84 +141,16 @@ fn small_caps(parent: &mut Node, fonts: &Fonts, text: &str, top: i32) -> Text {
 }
 
 /// A slider row on the menu page: brightness (from `BRIGHTNESS_MIN`) or volume (from 0).
-struct Slider {
-    _low: Icon,
-    _track: Node,
-    fill: Node,
-    knob: Node,
-    /// Track span in display px (x of 0 % and 100 %) and its centre line.
-    x0: i32,
-    x1: i32,
-    cy: i32,
-    /// Touch area (the whole row, generous vertically).
-    rect: Rect,
-    percent: u8,
-    min: u8,
-}
-
-impl Slider {
-    fn new(parent: &mut Node, x: i32, y: i32, w: i32, low: IconKind, min: u8, initial: u8) -> Slider {
-        let mut low = Icon::new(parent, low);
-        let row_h = px(15.0);
-        let cy = y + row_h / 2;
-        low.place(x, cy - low.h / 2);
-        let gap = px(10.0);
-        let (x0, x1) = (x + low.w + gap, x + w - px(6.0));
-        let th = px(3.0);
-        let track = Node::rect(parent, x0, cy - th / 2, x1 - x0, th, th, color::HAIRLINE);
-        let fill = Node::rect(parent, x0, cy - th / 2, 1, th, th, color::MUTED);
-        let k = px(12.0);
-        let knob = Node::rect(parent, x0, cy - k / 2, k, k, k, color::TEXT);
-        let pad = px(12.0);
-        let rect = Rect { x: x - pad, y: y - pad, w: w + 2 * pad, h: row_h + 2 * pad };
-        let mut s = Slider { _low: low, _track: track, fill, knob, x0, x1, cy, rect, percent: 0, min };
-        s.set(initial);
-        s
-    }
-
-    fn set(&mut self, percent: u8) {
-        self.percent = percent.clamp(self.min, 100);
-        let f = f32::from(self.percent - self.min) / f32::from(100 - self.min);
-        let x = self.x0 + ((self.x1 - self.x0) as f32 * f).round() as i32;
-        let th = px(3.0);
-        self.fill.set_size((x - self.x0).max(1), th);
-        let k = px(12.0);
-        self.knob.set_pos(x - k / 2, self.cy - k / 2);
-    }
-
-    /// Percentage for a finger at display x (whole steps of 5 %).
-    fn percent_at(&self, x: i32) -> u8 {
-        let f = ((x - self.x0) as f32 / (self.x1 - self.x0) as f32).clamp(0.0, 1.0);
-        let p = f32::from(self.min) + f * f32::from(100 - self.min);
-        ((p / 5.0).round() * 5.0).clamp(f32::from(self.min), 100.0) as u8
-    }
-}
-
 struct Menu {
     page: Node,
     clean: TileView,
     /// Instead of Clean once a Micra is set up (its page leads to cleaning).
     machine: TileView,
-    setup: TileView,
+    settings: TileView,
     info: TileView,
     /// Top of the tile row and which first tile shows (Clean, Machine or none).
     tiles_top: i32,
     clean_shown: Option<Option<Tile>>,
-    slider: Slider,
-    _appearance: Node,
-    /// One icon per setting (LVGL holds their pixels); only the current one shows.
-    appearance_icons: [Icon; 3],
-    appearance_rect: Rect,
-    theme_mode: ThemeMode,
-    volume: Slider,
-    _mute: Node,
-    /// Sound on (two waves) and muted (crossed out); only one shows.
-    mute_icons: [Icon; 2],
-    mute_rect: Rect,
-    muted: bool,
-    /// Halfway between the brightness and the volume row: the rows' touch
-    /// areas overlap (they are larger than drawn), this line divides them.
-    rows_split: i32,
     battery_icon: Icon,
     battery: Text,
     /// "Install update 0.3.2": download icon and text in one pill.
@@ -367,9 +285,10 @@ pub struct SystemCenter {
     clean: CleanPage,
     prep: PrepPage,
     machine: Box<MachinePage>,
+    settings: Box<SettingsPage>,
     fonts: Fonts,
     page: Page,
-    page_fade: [Tween; 6],
+    page_fade: [Tween; 7],
     /// Sheet position 0 (closed) .. 1 (open).
     pos: Tween,
     open: bool,
@@ -392,13 +311,10 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 16, brightness, 24, volume, 16, the battery
-        // line, 10, the update pill (space kept when there is no update), centred.
-        let slider_h = px(15.0);
+        // Column: "PULL", 16, tiles, 16, the battery line, 10, the update pill
+        // (space kept when there is no update), centred.
         let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
-        // The round buttons (30) must not touch: rows 39 apart, 9 between the buttons.
-        let row_gap = px(24.0);
-        let col = lh_small + px(16.0) + tiles + px(16.0) + 2 * slider_h + row_gap + px(16.0) + lh_small + px(10.0) + pill_h;
+        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -406,40 +322,9 @@ impl SystemCenter {
         let x0 = (W - 2 * tiles - gap) / 2;
         let clean = tile(&mut page, fonts, x0, tiles_top, IconKind::Clean, "Clean");
         let machine = tile(&mut page, fonts, x0, tiles_top, IconKind::Machine, "Machine");
-        let setup = tile(&mut page, fonts, x0, tiles_top, IconKind::Wifi, "Setup");
+        let settings = tile(&mut page, fonts, x0, tiles_top, IconKind::Settings, "Settings");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
-        // Slider row: the slider, then the round appearance button at the right end
-        // (moon Dark, sun Light, half circle Auto; a tap cycles).
-        let row_w = 2 * tiles + gap;
-        let (bd, bgap) = (px(30.0), px(14.0));
-        let slider_top = tiles_top + tiles + px(16.0);
-        let slider = Slider::new(&mut page, x0, slider_top, row_w - bd - bgap, IconKind::SunLow, BRIGHTNESS_MIN, BRIGHTNESS_DEFAULT);
-        let (bx, by) = (x0 + row_w - bd, slider_top + slider_h / 2 - bd / 2);
-        let mut button = Node::container(&mut page, bx, by, bd, bd);
-        button.set_radius(bd);
-        button.set_border(1, color::HAIRLINE);
-        // Volume row: the same slider (from 0) and a round mute button under the appearance one.
-        let volume_top = slider_top + slider_h + row_gap;
-        let volume = Slider::new(&mut page, x0, volume_top, row_w - bd - bgap, IconKind::SpeakerLow, 0, 50);
-        let my = volume_top + slider_h / 2 - bd / 2;
-        let mut mute = Node::container(&mut page, bx, my, bd, bd);
-        mute.set_radius(bd);
-        mute.set_border(1, color::HAIRLINE);
-        let mute_icons = [IconKind::Speaker, IconKind::SpeakerMuted].map(|k| {
-            let mut i = Icon::new(&mut mute, k);
-            let (w, h) = (i.w, i.h);
-            i.place((bd - w) / 2, (bd - h) / 2);
-            i
-        });
-        let mute_rect = Rect { x: bx, y: my, w: bd, h: bd }.hit();
-        let appearance_icons = [IconKind::ThemeDark, IconKind::ThemeLight, IconKind::ThemeAuto].map(|k| {
-            let mut i = Icon::new(&mut button, k);
-            let (w, h) = (i.w, i.h);
-            i.place((bd - w) / 2, (bd - h) / 2);
-            i
-        });
-        let appearance_rect = Rect { x: bx, y: by, w: bd, h: bd }.hit();
-        let lines_top = volume_top + slider_h + px(16.0);
+        let lines_top = tiles_top + tiles + px(16.0);
         let battery_icon = Icon::new(&mut page, IconKind::Battery);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
         let mut install = Node::container(&mut page, 0, 0, 1, 1);
@@ -452,21 +337,10 @@ impl SystemCenter {
             page,
             clean,
             machine,
-            setup,
+            settings,
             info,
             tiles_top,
             clean_shown: None,
-            slider,
-            _appearance: button,
-            appearance_icons,
-            appearance_rect,
-            theme_mode: ThemeMode::Dark,
-            volume,
-            _mute: mute,
-            mute_icons,
-            mute_rect,
-            muted: false,
-            rows_split: (slider_top + volume_top + slider_h) / 2,
             battery_icon,
             battery,
             install,
@@ -587,6 +461,7 @@ impl SystemCenter {
         let back_rect = back_pill(&mut page, fonts, W / 2);
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
         let machine = Box::new(MachinePage::new(&mut sheet, fonts));
+        let settings = Box::new(SettingsPage::new(&mut sheet, fonts));
         let mut sc = SystemCenter {
             sheet,
             grab,
@@ -596,9 +471,10 @@ impl SystemCenter {
             clean,
             prep,
             machine,
+            settings,
             fonts: *fonts,
             page: Page::Menu,
-            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
+            page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
             pos: Tween::hold(0.0),
             open: false,
             dragging: None,
@@ -676,7 +552,7 @@ impl SystemCenter {
         }
         let r = match self.page {
             Page::Menu => return None,
-            Page::Machine => {
+            Page::Machine | Page::Settings => {
                 self.show_page(now, Page::Menu, false);
                 return None;
             }
@@ -688,88 +564,54 @@ impl SystemCenter {
         self.tap(now, r.x + r.w / 2, r.y + r.h / 2)
     }
 
-    /// Whether a touch at (x, y) lands on the Machine page's list (it scrolls).
+    /// Whether a touch at (x, y) lands on a page's list (it scrolls).
     pub fn list_hit(&self, x: i32, y: i32) -> bool {
-        self.open && self.page == Page::Machine && self.machine.in_list(x, y)
+        self.open
+            && match self.page {
+                Page::Machine => self.machine.in_list(x, y),
+                Page::Settings => self.settings.in_list(x, y),
+                _ => false,
+            }
     }
 
-    /// Scroll the Machine page: moved `dy` since the touch went down, or let go.
-    /// Returns true when the sheet should take the drag (push up at the end).
+    /// Scroll the Machine or Settings page: moved `dy` since the touch went
+    /// down, or let go. Returns true when the sheet should take the drag
+    /// (push up at the end).
     pub fn list_drag(&mut self, now: u32, dy: i32, end: bool) -> bool {
         self.last_touch = now;
-        self.machine.scroll_drag(now, dy, end)
-    }
-
-    /// The slider a touch at (x, y) grabs, if any.
-    pub fn slider_hit(&self, x: i32, y: i32) -> Option<SliderKind> {
-        if !self.open || self.page != Page::Menu {
-            return None;
+        match self.page {
+            Page::Settings => self.settings.scroll_drag(now, dy, end),
+            _ => self.machine.scroll_drag(now, dy, end),
         }
-        let upper = y < self.menu.rows_split;
-        if upper && self.menu.slider.rect.contains(x, y) {
-            Some(SliderKind::Brightness)
-        } else if !upper && self.menu.volume.rect.contains(x, y) {
-            Some(SliderKind::Volume)
-        } else {
-            None
-        }
-    }
-
-    /// The finger is on a slider at display x. Returns the new percentage
-    /// when it changed (the caller applies brightness to the panel).
-    pub fn slide(&mut self, now: u32, which: SliderKind, x: i32) -> Option<u8> {
-        self.last_touch = now;
-        let s = match which {
-            SliderKind::Brightness => &mut self.menu.slider,
-            SliderKind::Volume => &mut self.menu.volume,
-        };
-        let p = s.percent_at(x);
-        (p != s.percent).then(|| {
-            s.set(p);
-            p
-        })
     }
 
     pub fn volume(&self) -> u8 {
-        self.menu.volume.percent
+        self.settings.volume()
     }
 
-    /// EXPERIMENT: the stored volume and mute.
+    /// The stored volume and mute.
     pub fn set_volume(&mut self, level: u8, muted: bool) {
-        self.menu.volume.set(level);
-        self.menu.muted = muted;
-        self.menu.mute_icons[0].node().set_hidden(muted);
-        self.menu.mute_icons[1].node().set_hidden(!muted);
+        self.settings.set_volume(level, muted);
     }
-
 
     pub fn brightness(&self) -> u8 {
-        self.menu.slider.percent
+        self.settings.brightness()
     }
 
     /// Brightness from the logic (stored setting, console).
     pub fn set_brightness(&mut self, percent: u8) {
-        self.menu.slider.set(percent);
+        self.settings.set_brightness(percent);
     }
 
-    /// The appearance setting shown on the round button.
+    /// The appearance setting.
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
-        self.menu.theme_mode = m;
-        let shown = match m {
-            ThemeMode::Dark => 0,
-            ThemeMode::Light => 1,
-            ThemeMode::Auto => 2,
-        };
-        for (i, icon) in self.menu.appearance_icons.iter_mut().enumerate() {
-            icon.node().set_hidden(i != shown);
-        }
+        self.settings.set_theme_mode(m);
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.menu.theme_mode
+        self.settings.theme_mode()
     }
 
-    /// Open at once on the menu (after the UI was built again for a theme switch).
     pub fn open_now(&mut self, now: u32) {
         self.open_on(now, Page::Menu);
     }
@@ -809,27 +651,29 @@ impl SystemCenter {
     /// A tap at (x, y) while open. Returns the event for the logic, if any.
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<UiEvent> {
         self.last_touch = now;
-        let upper = y < self.menu.rows_split;
         match self.page {
-            Page::Menu if upper && self.menu.appearance_rect.contains(x, y) => {
-                let m = self.menu.theme_mode.next();
-                self.set_theme_mode(m);
-                Some(UiEvent::ThemeModeSet(m))
+            Page::Menu if self.menu.settings.rect.contains(x, y) => {
+                self.settings.reset_scroll();
+                self.show_page(now, Page::Settings, false);
+                Some(UiEvent::TileTapped(Tile::Settings))
             }
-            Page::Menu if !upper && self.menu.mute_rect.contains(x, y) => {
-                let muted = !self.menu.muted;
-                let level = self.menu.volume.percent;
-                self.set_volume(level, muted);
-                Some(UiEvent::MuteSet(muted))
-            }
-            Page::Menu if upper && self.menu.slider.rect.contains(x, y) => {
-                self.slide(now, SliderKind::Brightness, x);
-                Some(UiEvent::BrightnessSet(self.menu.slider.percent))
-            }
-            Page::Menu if !upper && self.menu.volume.rect.contains(x, y) => {
-                self.slide(now, SliderKind::Volume, x);
-                Some(UiEvent::VolumeSet(self.menu.volume.percent))
-            }
+            Page::Settings => match self.settings.tap(x, y)? {
+                SettingsTap::Theme(m) => Some(UiEvent::ThemeModeSet(m)),
+                SettingsTap::Mute(m) => Some(UiEvent::MuteSet(m)),
+                SettingsTap::Brightness(p) => Some(UiEvent::BrightnessSet(p)),
+                SettingsTap::Volume(v) => Some(UiEvent::VolumeSet(v)),
+                SettingsTap::Setup => {
+                    if self.hotspot.is_none() {
+                        self.setup_starting(now);
+                    }
+                    self.show_page(now, Page::Setup, false);
+                    Some(UiEvent::TileTapped(Tile::Setup))
+                }
+                SettingsTap::Back => {
+                    self.show_page(now, Page::Menu, false);
+                    None
+                }
+            },
             Page::Menu if self.menu.clean_shown == Some(Some(Tile::Clean)) && self.menu.clean.rect.contains(x, y) => {
                 self.show_page(now, Page::Clean, false);
                 Some(UiEvent::TileTapped(Tile::Clean))
@@ -851,20 +695,13 @@ impl SystemCenter {
                     None
                 }
             },
-            Page::Menu if self.menu.setup.rect.contains(x, y) => {
-                if self.hotspot.is_none() {
-                    self.setup_starting(now);
-                }
-                self.show_page(now, Page::Setup, false);
-                Some(UiEvent::TileTapped(Tile::Setup))
-            }
             Page::Menu if self.menu.info.rect.contains(x, y) => {
                 self.show_page(now, Page::Info, false);
                 Some(UiEvent::TileTapped(Tile::Info))
             }
             Page::Menu if self.menu.update_rect.w > 0 && self.menu.update_rect.contains(x, y) => Some(UiEvent::InstallUpdateTapped),
             Page::Setup if self.setup.stop_rect.contains(x, y) => {
-                self.show_page(now, Page::Menu, false);
+                self.show_page(now, Page::Settings, false);
                 Some(UiEvent::StopHotspotTapped)
             }
             Page::Info if self.info.back_rect.contains(x, y) => {
@@ -963,13 +800,13 @@ impl SystemCenter {
             let x0 = (W - 3 * w - 2 * gap) / 2;
             let y = m.tiles_top + (band - h) / 2;
             let lead = if f == Tile::Machine { &mut m.machine } else { &mut m.clean };
-            for (i, t) in [lead, &mut m.setup, &mut m.info].into_iter().enumerate() {
+            for (i, t) in [lead, &mut m.settings, &mut m.info].into_iter().enumerate() {
                 t.layout(x0 + i as i32 * (w + gap), y, w, h, 24);
             }
         } else {
             let gap = px(14.0);
             let x0 = (W - 2 * band - gap) / 2;
-            m.setup.layout(x0, m.tiles_top, band, band, px(18.0));
+            m.settings.layout(x0, m.tiles_top, band, band, px(18.0));
             m.info.layout(x0 + band + gap, m.tiles_top, band, band, px(18.0));
         }
     }
@@ -1094,7 +931,7 @@ impl SystemCenter {
         let p = self.progress(now);
         self.sheet.set_hidden(p <= 0.0);
         self.sheet.set_translate(0.0, (p - 1.0) * H as f32);
-        for (i, page) in [&mut self.menu.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page, &mut self.machine.page]
+        for (i, page) in [&mut self.menu.page, &mut self.settings.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page, &mut self.machine.page]
             .into_iter()
             .enumerate()
         {
@@ -1121,6 +958,7 @@ impl SystemCenter {
             let s = &mut self.setup;
             s.starting.node().set_opa(breathe(1600, s.starting_since, now));
         }
+        self.settings.update(now);
         // The coffee temperature goes out once the taps stop.
         match self.machine.update(now) {
             Some(MachineTap::Cmd(c)) => return Some(UiEvent::Machine(c)),

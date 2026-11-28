@@ -381,6 +381,7 @@ impl ThemeMode {
 pub enum Tile {
     Clean,
     Machine,
+    Settings,
     Setup,
     Info,
 }

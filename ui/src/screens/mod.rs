@@ -11,5 +11,7 @@ pub mod power;
 pub mod ready;
 pub mod shot;
 pub mod status;
+pub mod settings;
 pub mod system;
+pub mod tiles;
 pub mod wake;

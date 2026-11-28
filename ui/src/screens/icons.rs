@@ -62,6 +62,15 @@ pub enum IconKind {
     CardBackflush,
     CardDetergent,
     CardPre,
+    /// Settings tile: a cog, 24 x 24.
+    Settings,
+    /// Settings page cards, 18 x 18: appearance, sound, and Wi-Fi setup.
+    CardThemeDark,
+    CardThemeLight,
+    CardThemeAuto,
+    CardSpeaker,
+    CardSpeakerMuted,
+    CardWifi,
 }
 
 struct Shape {
@@ -88,6 +97,41 @@ fn sun() -> Vec<Shape> {
     vec![
         stroke("M12 7.5 A4.5 4.5 0 1 1 12 16.5 A4.5 4.5 0 1 1 12 7.5 Z", MUTED, 2.0),
         stroke("M12 1.5 V4 M12 20 V22.5 M1.5 12 H4 M20 12 H22.5 M4.6 4.6 L6.3 6.3 M17.7 17.7 L19.4 19.4 M4.6 19.4 L6.3 17.7 M17.7 6.3 L19.4 4.6", MUTED, 2.0),
+    ]
+}
+
+/// An eight-tooth cog with a hole (Settings tile).
+const COG: &str = "M18.85 10.58 L21.14 10.92 L21.14 13.08 L18.85 13.42 L17.85 15.84 L19.22 17.70 L17.70 19.22 L15.84 17.85 L13.42 18.85 L13.08 21.14 L10.92 21.14 L10.58 18.85 L8.16 17.85 L6.30 19.22 L4.78 17.70 L6.15 15.84 L5.15 13.42 L2.86 13.08 L2.86 10.92 L5.15 10.58 L6.15 8.16 L4.78 6.30 L6.30 4.78 L8.16 6.15 L10.58 5.15 L10.92 2.86 L13.08 2.86 L13.42 5.15 L15.84 6.15 L17.70 4.78 L19.22 6.30 L17.85 8.16 Z";
+
+fn theme_dark(w: f32) -> Vec<Shape> {
+    vec![stroke("M19.5 14.6 A8 8 0 1 1 9.4 4.5 A6.4 6.4 0 0 0 19.5 14.6 Z", color::TEXT, w)]
+}
+fn theme_light(w: f32) -> Vec<Shape> {
+    use color::TEXT;
+    vec![
+        stroke("M12 8 A4 4 0 1 1 12 16 A4 4 0 1 1 12 8 Z", TEXT, w),
+        stroke("M12 2 V4.2 M12 19.8 V22 M2 12 H4.2 M19.8 12 H22 M4.9 4.9 L6.5 6.5 M17.5 17.5 L19.1 19.1 M4.9 19.1 L6.5 17.5 M17.5 6.5 L19.1 4.9", TEXT, w),
+    ]
+}
+fn theme_auto(w: f32) -> Vec<Shape> {
+    use color::TEXT;
+    vec![stroke("M12 3.5 A8.5 8.5 0 1 1 12 20.5 A8.5 8.5 0 1 1 12 3.5 Z", TEXT, w), fill("M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z", TEXT)]
+}
+fn speaker(w: f32) -> Vec<Shape> {
+    use color::TEXT;
+    vec![stroke(SPEAKER, TEXT, w), stroke("M15.5 9.2 A4 4 0 0 1 15.5 14.8 M18.3 6.6 A7.6 7.6 0 0 1 18.3 17.4", TEXT, w)]
+}
+fn speaker_muted(w: f32) -> Vec<Shape> {
+    use color::TEXT;
+    vec![stroke(SPEAKER, TEXT, w), stroke("M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5", TEXT, w)]
+}
+fn wifi() -> Vec<Shape> {
+    use color::TEXT;
+    vec![
+        stroke("M4 9.5 A11.5 11.5 0 0 1 20 9.5", TEXT, 1.6),
+        stroke("M7 12.8 A7.2 7.2 0 0 1 17 12.8", TEXT, 1.6),
+        stroke("M10 16 A3 3 0 0 1 14 16", TEXT, 1.6),
+        fill("M12 18.2 A.8 .8 0 1 1 12 19.8 A.8 .8 0 1 1 12 18.2 Z", TEXT),
     ]
 }
 
@@ -148,6 +192,16 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 3.5 Q15.5 7.5 15.5 10 A3.5 3.5 0 0 1 8.5 10 Q8.5 7.5 12 3.5 Z", TEXT, 1.6),
             stroke("M6 17 H18 M8 20.5 H16", TEXT, 1.6),
         ]),
+        IconKind::Settings => ((24.0, 24.0), (24.0, 24.0), vec![
+            stroke(COG, TEXT, 1.5),
+            stroke("M12 9.2 A2.8 2.8 0 1 1 12 14.8 A2.8 2.8 0 1 1 12 9.2 Z", TEXT, 1.5),
+        ]),
+        IconKind::CardThemeDark => ((24.0, 24.0), (18.0, 18.0), theme_dark(1.6)),
+        IconKind::CardThemeLight => ((24.0, 24.0), (18.0, 18.0), theme_light(1.6)),
+        IconKind::CardThemeAuto => ((24.0, 24.0), (18.0, 18.0), theme_auto(1.6)),
+        IconKind::CardSpeaker => ((24.0, 24.0), (18.0, 18.0), speaker(1.6)),
+        IconKind::CardSpeakerMuted => ((24.0, 24.0), (18.0, 18.0), speaker_muted(1.6)),
+        IconKind::CardWifi => ((24.0, 24.0), (18.0, 18.0), wifi()),
         IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),

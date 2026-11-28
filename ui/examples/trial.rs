@@ -460,14 +460,16 @@ fn main() {
         s.extend([
             // Pull down from the top edge and let go past 70 px: opens.
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            // Brightness: drag the knob from 100 % down, then tap near the right end.
-            (4000, Step::Drag { a: (271, 279), b: (150, 281), ms: 500 }),
-            (4600, Step::Tap((255, 280))),
+            // Settings: brightness down a step, then back to the menu.
+            (4000, Step::Tap((184, 198))), // Settings tile
+            (4500, Step::Tap((66, 220))),  // Brightness −
+            (4900, Step::Tap((184, 402))), // Back
             // The ShotStopper staged its own update (FF19): the Stopper row says so.
             (3000, Step::Hub(Input::StopperUpdate(Some(UpdateStatus { running: 12, staged: Some(13), blocked: None, state: UpdateState::Staged, progress: 100 })))),
-            (5000, Step::Tap((233, 200))), // Info tile
+            (5400, Step::Tap((295, 198))), // Info tile
             (7000, Step::Tap((184, 415))), // Back
-            (8000, Step::Tap((135, 200))), // Setup tile
+            (8000, Step::Tap((184, 198))), // Settings tile
+            (8500, Step::Tap((60, 430))),  // Setup row (left of Back)
             (10500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             // Push up on the Setup page: closes and stops the hotspot.
             (12500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
@@ -487,7 +489,8 @@ fn main() {
             (0, Step::Hub(Input::Status(SystemStatus { firmware: "0.1.18".into(), ..Default::default() }))),
             (0, Step::Hub(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None })),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            (4500, Step::Tap((135, 200))), // Setup tile
+            (4500, Step::Tap((184, 198))), // Settings tile
+            (5000, Step::Tap((60, 430))),  // Setup row (left of Back)
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
         ];
         play_hub(&fb, &mut ui, name, end, s);
@@ -511,7 +514,8 @@ fn main() {
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            (4500, Step::Tap((135, 200))), // Setup tile
+            (4500, Step::Tap((184, 198))), // Settings tile
+            (5000, Step::Tap((60, 430))),  // Setup row (left of Back)
             (6500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Saved))),
         ]);
@@ -521,13 +525,14 @@ fn main() {
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            // The appearance pill at the right end of the slider row: Light, Auto, Dark.
-            (4500, Step::Tap((295, 280))),
-            (6000, Step::Tap((295, 280))),
-            (7000, Step::Tap((295, 280))),
-            (8500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
+            (4300, Step::Tap((184, 198))), // Settings tile
+            // The Appearance tile: Light, Auto, Dark.
+            (5200, Step::Tap((100, 108))),
+            (6700, Step::Tap((100, 108))),
+            (7700, Step::Tap((100, 108))),
+            (9200, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
         ]);
-        play_hub(&fb, &mut ui, "theme", 9_800, s);
+        play_hub(&fb, &mut ui, "theme", 10_500, s);
     }
     if run("manual") {
         let mut s = hub_boot(ALL_UP);

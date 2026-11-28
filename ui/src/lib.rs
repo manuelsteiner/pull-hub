@@ -370,7 +370,6 @@ impl Ui {
                 } else if self.system.prep_pill_hit(x, y) {
                     Some(TouchMode::Hold(HoldTarget::Prep))
                 } else if self.system.list_hit(x, y) {
-                    // The title and status line still push the sheet up.
                     Some(TouchMode::List)
                 } else if self.system.is_open() {
                     // Push up closes it from every page; taps still reach the buttons.
@@ -402,7 +401,13 @@ impl Ui {
                     self.hold(now, h, None);
                 }
             }
-            Touch::Drag { dy, .. } if self.touch_mode == Some(TouchMode::List) => self.system.list_drag(now, dy, false),
+            Touch::Drag { dy, .. } if self.touch_mode == Some(TouchMode::List) => {
+                if self.system.list_drag(now, dy, false) {
+                    // Pushed up at the end of the list: close like the other pages.
+                    self.touch_mode = Some(TouchMode::Sheet { was_open: true });
+                    self.system.drag(now, 1.0 + dy.min(0) as f32 / h);
+                }
+            }
             Touch::Drag { dx, dy } => match self.touch_mode {
                 Some(TouchMode::Sheet { was_open: false }) => self.system.drag(now, dy.max(0) as f32 / h),
                 Some(TouchMode::Sheet { was_open: true }) => self.system.drag(now, 1.0 + dy.min(0) as f32 / h),
@@ -446,7 +451,7 @@ impl Ui {
                             self.events.push(e);
                         }
                     }
-                    Some(TouchMode::List) => self.system.list_drag(now, dy, true),
+                    Some(TouchMode::List) => _ = self.system.list_drag(now, dy, true),
                     Some(TouchMode::Slider { which: SliderKind::Brightness, .. }) => self.events.push(UiEvent::BrightnessSet(self.system.brightness())),
                     Some(TouchMode::Slider { which: SliderKind::Volume, .. }) => self.events.push(UiEvent::VolumeSet(self.system.volume())),
                     Some(TouchMode::Carousel) => {

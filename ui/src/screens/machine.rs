@@ -1,7 +1,8 @@
 //! The Machine page of the system center (`docs/micra.md`): the Micra's
 //! power, steam, coffee temperature, steam level, pre-infusion, smart standby
-//! and the way to cleaning, as tiles in a list that scrolls (the title, the
-//! status line and Back stay). Every control sends a [`MicraCmd`] (or a
+//! and the way to cleaning, as tiles in a list that scrolls with its title
+//! (Back stays; pushing up at the end of the list closes the system center as
+//! on the other pages). Every control sends a [`MicraCmd`] (or a
 //! [`PreChange`] through the server); the hub shows the change at once and
 //! the next visit confirms it. Steppers send 1 s after the last tap, so a run
 //! of taps is one command.
@@ -30,8 +31,10 @@ const STANDBY_MINUTES: [u16; 7] = [0, 15, 30, 45, 60, 90, 120];
 
 const SIDE: i32 = 24;
 const CW: i32 = W - 2 * SIDE;
-/// The list scrolls between the status line and the Back band.
-const TOP: i32 = 92;
+/// The whole page scrolls above the Back band; the tiles start under the
+/// title and the status line.
+const TOP: i32 = 0;
+const HEAD: i32 = 92;
 const BAND: i32 = 372;
 const GAP: i32 = 12;
 const R: i32 = 22;
@@ -41,7 +44,7 @@ const SEG_H: i32 = 46;
 const TOGGLE_H: i32 = 72;
 const NAV_H: i32 = 76;
 /// Room under the last tile so it scrolls clear of Back.
-const END_PAD: i32 = H - BAND + 4;
+const END_PAD: i32 = H - BAND + 18 + 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -307,12 +310,11 @@ impl MachinePage {
     /// `back`: puts the page's Back pill (the system center's) and returns its rect.
     pub fn new(sheet: &mut Node, fonts: &Fonts, back: impl FnOnce(&mut Node) -> Rect) -> MachinePage {
         let mut page = Node::container(sheet, 0, 0, W, H);
-        let mut title = caps(&mut page, fonts, 36);
-        set_caps(&mut title, "MACHINE", 36);
-        let status = Text::new(&mut page, fonts.small, color::MUTED);
-
         let mut view = Node::container(&mut page, 0, TOP, W, H - TOP);
         let mut content = Node::container(&mut view, 0, 0, W, 2 * H);
+        let mut title = caps(&mut content, fonts, 36);
+        set_caps(&mut title, "MACHINE", 36);
+        let status = Text::new(&mut content, fonts.small, color::MUTED);
         let half = (CW - GAP) / 2;
         let power = Toggle::new(&mut content, fonts, SIDE, half, IconKind::CardPower, "Power");
         let steam = Toggle::new(&mut content, fonts, SIDE + half + GAP, half, IconKind::CardSteam, "Steam");
@@ -351,7 +353,7 @@ impl MachinePage {
         let (cw, ch) = (chev.w, chev.h);
         chev.place(CW - PAD - cw, (NAV_H - ch) / 2);
 
-        let mut bar = Node::rect(&mut page, W - 9, TOP, 3, 40, 2, color::DOT);
+        let mut bar = Node::rect(&mut page, W - 9, HEAD, 3, 40, 2, color::DOT);
         bar.set_hidden(true);
 
         // The Back band: the list fades out under it.
@@ -547,7 +549,7 @@ impl MachinePage {
 
     /// Stack the tiles that show; the list's length follows.
     fn layout(&mut self, pre_rows: usize) {
-        let mut y = 0;
+        let mut y = HEAD;
         self.y_toggles = y;
         self.power.node.set_pos(self.power.x, y);
         self.steam.node.set_pos(self.steam.x, y);
@@ -599,11 +601,11 @@ impl MachinePage {
 
     fn apply_scroll(&mut self) {
         self.content.set_translate(0.0, -self.scroll);
-        let view_h = H - TOP - (H - BAND);
+        let view_h = BAND - HEAD;
         if self.max_scroll > 0 {
             let total = (self.max_scroll + H - TOP) as f32;
             let bh = ((view_h as f32 * view_h as f32 / total) as i32).max(24);
-            let by = TOP + ((view_h - bh) as f32 * self.scroll / self.max_scroll as f32) as i32;
+            let by = HEAD + ((view_h - bh) as f32 * self.scroll / self.max_scroll as f32) as i32;
             self.bar.set_size(3, bh);
             self.bar.set_pos(W - 9, by);
             self.bar.set_hidden(false);
@@ -617,16 +619,22 @@ impl MachinePage {
         (TOP..BAND).contains(&y)
     }
 
-    /// A drag on the list began, moved by `dy` so far, or ended (`end`).
-    pub fn scroll_drag(&mut self, now: u32, dy: i32, end: bool) {
+    /// A drag on the list began or moved (`dy` since the touch went down), or
+    /// ended (`end`). Returns true when the sheet should take it instead: a
+    /// push up that starts at the end of the list closes the system center.
+    pub fn scroll_drag(&mut self, now: u32, dy: i32, end: bool) -> bool {
+        let max = self.max_scroll as f32;
         let (base, prev, last) = match self.drag {
             Some(d) => d,
+            None if end => return false,
             None => {
+                if dy < 0 && self.scroll >= max - 0.5 {
+                    return true;
+                }
                 self.fling = None;
                 (self.scroll, (now, 0), (now, 0))
             }
         };
-        let max = self.max_scroll as f32;
         if end {
             self.drag = None;
             // Keep going a little in the direction of the last movement.
@@ -636,12 +644,13 @@ impl MachinePage {
             if (to - self.scroll).abs() > 1.0 {
                 self.fling = Some(Tween::new(now, 420, self.scroll, to, Ease::Out));
             }
-            return;
+            return false;
         }
         let prev = if now.saturating_sub(last.0) > 0 { last } else { prev };
         self.drag = Some((base, prev, (now, dy)));
         self.scroll = (base - dy as f32).clamp(0.0, max);
         self.apply_scroll();
+        false
     }
 
     /// Screen y to list y.

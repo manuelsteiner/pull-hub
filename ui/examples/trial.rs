@@ -86,7 +86,14 @@ fn play(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, script: V
         for e in ui.take_events() {
             println!("{name} {t:5} ms: event {e:?}");
         }
+        let t_render = std::time::Instant::now();
         lv_timer_handler();
+        if std::env::var_os("TRIAL_TIME").is_some() {
+            let us = t_render.elapsed().as_micros();
+            if us > 300 {
+                println!("{name} {t:5} ms: render {us} us");
+            }
+        }
         if t % 50 == 0 {
             lvx::refresh_now();
             write_png(&fb.borrow(), &out.join(format!("{frame:04}_{t:05}ms.png")));
@@ -244,7 +251,14 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
         if let Some(l) = ui.take_backlight() {
             panel = l;
         }
+        let t_render = std::time::Instant::now();
         lv_timer_handler();
+        if std::env::var_os("TRIAL_TIME").is_some() {
+            let us = t_render.elapsed().as_micros();
+            if us > 300 {
+                println!("{name} {t:5} ms: render {us} us");
+            }
+        }
         if t % 50 == 0 {
             lvx::refresh_now();
             write_png_lit(&fb.borrow(), &out.join(format!("{frame:04}_{t:05}ms.png")), panel);
@@ -647,9 +661,9 @@ fn main() {
             (15600, Step::Tap((302, 245))),
             (17200, Step::Tap((100, 128))),  // power off
             (18000, Step::Hub(micra(true, 93.0, true))),
-            (19000, Step::Drag { a: (184, 340), b: (184, 140), ms: 300 }),  // scroll down
-            (20500, Step::Tap((184, 197))),  // pre-brew
-            (21200, Step::Tap((322, 248))),  // water +
+            (19000, Step::Drag { a: (184, 340), b: (184, 140), ms: 300 }),  // scroll down (the title goes with it)
+            (20500, Step::Tap((184, 105))),  // pre-brew
+            (21200, Step::Tap((322, 156))),  // water +
             (22000, Step::Drag { a: (184, 340), b: (184, 40), ms: 250 }),   // to the end
             (24000, Step::Drag { a: (184, 140), b: (184, 340), ms: 300 }),  // back up a bit
         ]);

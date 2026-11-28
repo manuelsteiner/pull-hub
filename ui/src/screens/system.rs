@@ -663,10 +663,11 @@ impl SystemCenter {
         self.open && self.page == Page::Machine && self.machine.in_list(x, y)
     }
 
-    /// Scroll the Machine page's list: moved `dy` since the touch went down, or let go.
-    pub fn list_drag(&mut self, now: u32, dy: i32, end: bool) {
+    /// Scroll the Machine page: moved `dy` since the touch went down, or let go.
+    /// Returns true when the sheet should take the drag (push up at the end).
+    pub fn list_drag(&mut self, now: u32, dy: i32, end: bool) -> bool {
         self.last_touch = now;
-        self.machine.scroll_drag(now, dy, end);
+        self.machine.scroll_drag(now, dy, end)
     }
 
     /// The slider a touch at (x, y) grabs, if any.

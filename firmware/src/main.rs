@@ -348,7 +348,10 @@ impl App {
             }
             Action::StoreLatchMs(ms) => self.settings.set_u32(settings::LATCH_MS, ms),
             Action::StoreBrightness(p) => self.settings.set_u32(settings::BRIGHTNESS, p.into()),
-            Action::StoreThemeMode(m) => self.settings.set_u32(settings::THEME, m.to_u32()),
+            Action::StoreThemeMode(m) => {
+                info!("theme: {} (stored)", m.label());
+                self.settings.set_u32(settings::THEME, m.to_u32());
+            }
             Action::StartHotspot => {
                 let _ = self.net.send(NetCmd::StartHotspot);
             }

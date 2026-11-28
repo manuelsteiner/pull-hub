@@ -311,10 +311,10 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 16, the battery line, 10, the update pill
-        // (space kept when there is no update), centred.
-        let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
-        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small + px(10.0) + pill_h;
+        // Column: "PULL", 16, tiles, 16, the battery line, centred. The update
+        // pill sits apart in the bottom slot (where Back and the ready
+        // screen's hints are).
+        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);
@@ -796,8 +796,8 @@ impl SystemCenter {
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);
         // The update: one pill, download icon + "Install update 0.3.2", at the
-        // bottom under the battery line (also when there is no battery line).
-        let y = m.lines_top + lh + px(10.0);
+        // bottom above the handle, apart from the rest (actions sit at the
+        // bottom on the other screens too).
         let shown = info.update_ready.is_some();
         m.install.set_hidden(!shown);
         match &info.update_ready {
@@ -809,7 +809,8 @@ impl SystemCenter {
                 let (pw, ph) = (padx + iw + gap + m.install_text.width() + padx + 2, blh + 2 * pady + 2);
                 m.install_icon.place(padx, (ph - ih) / 2);
                 m.install_text.node().set_pos(padx + iw + gap, pady);
-                let (px0, py0) = ((W - pw) / 2, y);
+                // Clear of the handle (its top at H - 17 prototype px).
+                let (px0, py0) = ((W - pw) / 2, H - px(17.0) - px(12.0) - ph);
                 m.install.set_pos(px0, py0);
                 m.install.set_size(pw, ph);
                 m.update_rect = Rect { x: px0, y: py0, w: pw, h: ph }.hit();

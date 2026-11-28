@@ -30,6 +30,9 @@ The step-by-step plan with console commands and expected results is
     slowest wake 731 ms, trend 33 -> 32 KB. Open: internal RAM right at the limit, the two
     unexplained resets, the warnings' text. The report now names the reset reasons, the first
     warnings and the session with the least RAM; every 15th session opens the hotspot.
+  - Run 2: overnight, `soak 19` (~570 sessions, ~8 h), started 2026-11-28 23:38 CET.
+  - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
+    23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.

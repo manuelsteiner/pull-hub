@@ -23,13 +23,18 @@ pub fn drag(x: i32, y1: i32, y2: i32, steps: u32) {
     }
 }
 
-/// Each of the two render buffers: 22 of 448 lines (even, 16 KB of internal
-/// DMA RAM). LVGL renders into one while the other is sent to the panel.
+/// Each of the two DMA buffers: 22 of 448 lines (even, 16 KB of internal
+/// DMA RAM): one is sent to the panel while the next piece is copied into the other.
 const LINES: usize = 22;
+/// LVGL renders the whole screen in one pass into a buffer in PSRAM (330 KB);
+/// it is copied to the panel in 22-line pieces. Measured 2026-11-28: a full
+/// screen took ~70 ms in 22-line strips (LVGL walks every object once per
+/// strip), ~47 ms in 56-line strips.
+const RENDER_LINES: usize = 448;
 
 pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiCommand>, Receiver<UiEvent>) {
     let bus = i2c_bus as usize; // raw handle crosses into the UI thread
-    let cfg = DisplayConfig { buffer_lines: LINES, swap_bytes: true, even_areas: true, log_fps: true };
+    let cfg = DisplayConfig { buffer_lines: LINES, swap_bytes: true, even_areas: true, log_fps: true, render_lines: RENDER_LINES };
     // The UI thread runs on core 1 (Wi-Fi and BLE are pinned to core 0) above
     // the other app threads (priority 5): animations are what the user sees.
     // The pthread config applies to threads created by this one, so restore

@@ -426,6 +426,75 @@ struct DoubleFlush {
     flush: FlushFn,
 }
 
+struct StagedFlush {
+    swap: bool,
+    dma: [&'static mut [u16]; 2],
+    next: usize,
+    flush: FlushFn,
+}
+
+/// Let LVGL render large areas (up to `render.len()` pixels, e.g. the whole
+/// screen in one pass) into `render` (may be in PSRAM, which the panel's DMA
+/// cannot read), then copy them in pieces into the two small DMA buffers
+/// (byte-swapped if `swap`) and hand each piece to `flush(area, pixels,
+/// last)`. `flush` may return before a piece is sent but must not return
+/// before the *previous* piece is sent, so the buffer copied into next is free.
+/// Fewer, larger render passes: LVGL walks the screen once per area instead
+/// of once per small strip. Call once per display.
+pub fn register_staged(
+    display: &mut lv_bevy_ecs::display::Display,
+    render: &'static mut [u16],
+    dma: (&'static mut [u16], &'static mut [u16]),
+    swap: bool,
+    flush: impl FnMut(crate::platform::Rect, &[u16], bool) + 'static,
+) {
+    unsafe extern "C" fn flush_cb(disp: *mut sys::lv_display_t, area: *const sys::lv_area_t, px: *mut u8) {
+        // SAFETY: the user data was set below to a leaked StagedFlush and is
+        // only used on the UI thread, from this callback.
+        let st = unsafe { &mut *sys::lv_display_get_user_data(disp).cast::<StagedFlush>() };
+        // SAFETY: LVGL passes the area being flushed; it is valid for this call.
+        let a = unsafe { &*area };
+        let (w, h) = ((a.x2 - a.x1 + 1) as usize, (a.y2 - a.y1 + 1) as usize);
+        // SAFETY: `px` is the start of the render buffer (u16-aligned, at
+        // least w*h pixels), which LVGL leaves alone until flush_ready below.
+        let pixels = unsafe { std::slice::from_raw_parts(px.cast::<u16>(), w * h) };
+        // SAFETY: valid display pointer for this call.
+        let last = unsafe { sys::lv_display_flush_is_last(disp) };
+        let rows = (st.dma[0].len().min(st.dma[1].len()) / w).max(1);
+        let mut y = 0;
+        while y < h {
+            let n = rows.min(h - y);
+            let buf = &mut st.dma[st.next];
+            st.next ^= 1;
+            let src = &pixels[y * w..(y + n) * w];
+            let dst = &mut buf[..n * w];
+            if st.swap {
+                for (d, s) in dst.iter_mut().zip(src) {
+                    *d = s.swap_bytes();
+                }
+            } else {
+                dst.copy_from_slice(src);
+            }
+            let r = crate::platform::Rect { x: a.x1, y: a.y1 + y as i32, w: w as u32, h: n as u32 };
+            (st.flush)(r, dst, last && y + n == h);
+            y += n;
+        }
+        // The pieces are copies: LVGL may render the next area right away.
+        // SAFETY: valid display pointer.
+        unsafe { sys::lv_display_flush_ready(disp) };
+    }
+    let bytes = (render.len() * 2) as u32;
+    let state = Box::into_raw(Box::new(StagedFlush { swap, dma: [dma.0, dma.1], next: 0, flush: Box::new(flush) }));
+    // SAFETY: the render buffer is 'static and exclusively LVGL's from here
+    // on; the leaked state lives as long as the display (never deleted).
+    unsafe {
+        let d = display.raw_mut();
+        sys::lv_display_set_buffers(d, render.as_mut_ptr().cast(), std::ptr::null_mut(), bytes, sys::lv_display_render_mode_t_LV_DISPLAY_RENDER_MODE_PARTIAL);
+        sys::lv_display_set_flush_cb(d, Some(flush_cb));
+        sys::lv_display_set_user_data(d, state.cast());
+    }
+}
+
 /// Let LVGL render straight into two caller-owned buffers (partial mode).
 /// `flush(area, pixels, last)` gets the rendered pixels (byte-swapped in
 /// place if `swap`) and may return before they are sent, as long as it does

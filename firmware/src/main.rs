@@ -755,6 +755,10 @@ impl App {
             ["sim", "flush"] => self.sim_valve(3),
             // Bench without a ShotStopper: offer hold to start (the start
             // then gets no answer, as with Bluetooth off).
+            ["cpu", m @ ("80" | "160" | "240")] => {
+                power::cpu_min(m.parse().unwrap_or(80));
+                println!("CPU clock at least {m} MHz");
+            }
             ["uislow", rest @ ..] => {
                 let n: u32 = rest.first().and_then(|n| n.parse().ok()).unwrap_or(20);
                 pull_ui::SLOW_LOG.store(n, Ordering::Relaxed);

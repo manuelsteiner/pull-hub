@@ -1,8 +1,7 @@
 //! Hold anywhere to start (moka) or stop (grey) a shot or a cleaning run: a
 //! disc grows from the finger until it covers the screen, then it fires. Let
 //! go early and it shrinks back. A short delay first, so taps and swipes show nothing.
-//! Its edge is soft (two fainter rings ahead of it), the colour deepens as it
-//! spreads, and it brightens once when full.
+//! The colour deepens as it spreads, and it brightens once when full.
 
 use crate::lvx::Node;
 use crate::motion::Ease;
@@ -20,8 +19,6 @@ const KEEP_MS: u32 = 3_000;
 const R0: f32 = 22.0;
 /// How much of the colour shows at the start; full when it covers the screen.
 const FIRST: f32 = 0.35;
-/// The soft edge: rings this far ahead (display px) at this share of the opacity.
-const FEATHER: [(i32, f32); 2] = [(30, 0.18), (14, 0.4)];
 /// When full: brightens this much further towards the accent and settles back.
 const PULSE: f32 = 0.16;
 const PULSE_UP_MS: f32 = 90.0;
@@ -30,15 +27,17 @@ const PULSE_DOWN_MS: f32 = 360.0;
 const TAP_MAX: f32 = 0.2;
 
 /// Start: crema this far into the background (moka).
-pub const START: (u32, f32) = (color::CREMA, 0.42);
+pub const START: (u32, f32) = (color::CREMA, 0.30);
 /// Stop: a muted brick red, the same depth as the moka.
 pub const STOP: (u32, f32) = (0xD9574A, 0.42);
 
 pub struct HoldFill {
     /// Accent colour and how far it is mixed into the background.
     look: (u32, f32),
-    /// The feather rings (faintest first), then the disc.
-    nodes: [Node; 3],
+    /// The disc (no soft rings around it: each is another screen-sized
+    /// translucent circle, measured 2026-11-28 at 180 ms per frame with two
+    /// against ~80 without on the board).
+    node: Node,
     at: (i32, i32),
     r_max: f32,
     p: f32,
@@ -51,13 +50,9 @@ pub struct HoldFill {
 
 impl HoldFill {
     pub fn new(parent: &mut Node, look: (u32, f32)) -> HoldFill {
-        let mut mk = || {
-            let mut n = Node::rect(parent, 0, 0, 1, 1, 0, color::BG);
-            n.set_hidden(true);
-            n
-        };
-        let nodes = [mk(), mk(), mk()];
-        HoldFill { look, nodes, at: (W / 2, H / 2), r_max: 0.0, p: 0.0, holding: false, down_at: 0, last: 0, full_at: None, drawn: None }
+        let mut node = Node::rect(parent, 0, 0, 1, 1, 0, color::BG);
+        node.set_hidden(true);
+        HoldFill { look, node, at: (W / 2, H / 2), r_max: 0.0, p: 0.0, holding: false, down_at: 0, last: 0, full_at: None, drawn: None }
     }
 
     /// Finger down at (x, y).
@@ -147,17 +142,13 @@ impl HoldFill {
         self.drawn = Some(key);
         let (accent, tint) = self.look;
         let c = color::mix(color::BG, accent, tint + PULSE * Ease::Ease.apply(pulse));
-        let layers = [FEATHER[0], FEATHER[1], (0, 1.0)];
-        for (n, (ahead, share)) in self.nodes.iter_mut().zip(layers) {
-            n.set_hidden(r <= 0);
-            if r <= 0 {
-                continue;
-            }
-            n.set_bg(c, opa * share);
-            let rr = r + ahead;
-            n.set_pos(self.at.0 - rr, self.at.1 - rr);
-            n.set_size(2 * rr, 2 * rr);
-            n.set_radius(rr);
+        let n = &mut self.node;
+        n.set_hidden(r <= 0);
+        if r > 0 {
+            n.set_bg(c, opa);
+            n.set_pos(self.at.0 - r, self.at.1 - r);
+            n.set_size(2 * r, 2 * r);
+            n.set_radius(r);
         }
     }
 }

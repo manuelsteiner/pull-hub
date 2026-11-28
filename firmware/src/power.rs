@@ -151,7 +151,12 @@ pub fn deep_sleep(motion_wire: bool) -> ! {
 /// task waits (the UI sleeps most of each frame): about -4 mA awake (PPK2,
 /// 2026-11-27). The drivers hold the clock up while they need it.
 pub fn cpu_scaling() {
-    let c = sys::esp_pm_config_t { max_freq_mhz: 240, min_freq_mhz: 80, light_sleep_enable: false };
+    cpu_min(80);
+}
+
+/// The lowest CPU clock the scaling may pick (80, 160 or 240 MHz; console `cpu`).
+pub fn cpu_min(mhz: i32) {
+    let c = sys::esp_pm_config_t { max_freq_mhz: 240, min_freq_mhz: mhz, light_sleep_enable: false };
     // SAFETY: plain ESP-IDF call with a valid config that outlives it.
     let rc = unsafe { sys::esp_pm_configure((&c as *const sys::esp_pm_config_t).cast()) };
     if rc != sys::ESP_OK {

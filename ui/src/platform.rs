@@ -52,6 +52,10 @@ pub struct DisplayConfig {
     pub even_areas: bool,
     /// Log the frame rate every 5 s while frames are drawn.
     pub log_fps: bool,
+    /// With the board's DMA buffers: LVGL renders this many lines at a time
+    /// into a buffer of its own (PSRAM) and the pieces are copied into the DMA
+    /// buffers (`lvx::register_staged`); 0: render straight into them.
+    pub render_lines: usize,
 }
 
 /// Two render buffers in DMA-capable RAM, owned by the display driver.
@@ -120,6 +124,16 @@ pub fn init(cfg: DisplayConfig, tick: impl Fn() -> u32 + 'static, buffers: Optio
     }
     let mut stats = Stats::new(cfg.log_fps);
     if let Some((a, b)) = buffers {
+        if cfg.render_lines > 0 {
+            // A large render buffer: PSRAM (plain allocations go there first).
+            let render: &'static mut [u16] = Box::leak(vec![0u16; w * cfg.render_lines].into_boxed_slice());
+            crate::lvx::register_staged(&mut display, render, (a, b), cfg.swap_bytes, move |area, px, last| {
+                let t = Instant::now();
+                flush(area, px);
+                stats.record(area, t.elapsed().as_micros() as u64, last);
+            });
+            return;
+        }
         crate::lvx::register_double_buffered(&mut display, a, b, cfg.swap_bytes, move |area, px, last| {
             let t = Instant::now();
             flush(area, px);

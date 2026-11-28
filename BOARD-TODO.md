@@ -76,7 +76,12 @@ The step-by-step plan with console commands and expected results is
   path's ~1 mA is gone. Estimate with 10 min awake a day: ~45 mAh a day (half awake, half
   asleep), ~3 days on 150 mAh; with auto power off after a while asleep, ~25 mAh a day,
   ~6 days. Note: on battery alone the board starts only with PWR, and any break in the supply
-  (a new PPK2 session) powers it off.
+  (a new PPK2 session) powers it off. Sleep steps on the battery (450bf35): PMU gauge, ADC and
+  battery detection off, touch sleep command: no change; touch reset held low: worse.
+  Schematic: T1 (BSS138) pulls SYS_OUT (R11 10k to 3V3, read only by the unused EXIO4) to
+  ground whenever PWR is not pressed: ~0.33 mA all the time. Only removing R11 or T1 saves it
+  (not planned). The panel's VCI and VDDIO sit on 3V3 (it gets the sleep command; DSI_PWR_EN
+  is only its enable). Nothing else found for the firmware to switch off.
   Idea (2026-11-28): auto power off after N min asleep (a timer wake that powers off
   through the PMU; then only PWR wakes it, not the paddle or touch). With 10 min awake a
   day: at 1.95 mA asleep ~2.4 -> ~8 days, at 0.5 mA ~5 -> ~8.5, at 0.2 mA ~7.5 -> ~9.

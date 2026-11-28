@@ -20,7 +20,7 @@ const R0: f32 = 22.0;
 /// How much of the colour shows at the start; full when it covers the screen.
 const FIRST: f32 = 0.35;
 /// When full: brightens this much further towards the accent and settles back.
-const PULSE: f32 = 0.16;
+const PULSE: f32 = 0.08;
 const PULSE_UP_MS: f32 = 90.0;
 const PULSE_DOWN_MS: f32 = 360.0;
 /// A release below this progress still counts as a tap.
@@ -28,8 +28,9 @@ const TAP_MAX: f32 = 0.2;
 
 /// Start: crema this far into the background (moka).
 pub const START: (u32, f32) = (color::CREMA, 0.30);
-/// Stop: a muted brick red, the same depth as the moka.
-pub const STOP: (u32, f32) = (0xD9574A, 0.42);
+/// Stop: a muted brick red, the same depth as the moka (dark enough that
+/// grey text stays legible on it).
+pub const STOP: (u32, f32) = (0xD9574A, 0.30);
 
 pub struct HoldFill {
     /// Accent colour and how far it is mixed into the background.
@@ -150,7 +151,10 @@ impl HoldFill {
         let n = &mut self.node;
         n.set_hidden(r <= 0);
         if r > 0 {
-            n.set_bg(c, opa);
+            // Solid, in the colour it would have over the black page: it lies
+            // under everything else, so it looks the same as a translucent
+            // disc, but LVGL neither blends it nor draws the black under it.
+            n.set_bg(color::mix(color::BG, c, opa), 1.0);
             n.set_pos(self.at.0 - r, self.at.1 - r);
             n.set_size(2 * r, 2 * r);
             n.set_radius(r);

@@ -445,6 +445,10 @@ impl Ui {
                 }
             }
             Touch::Release { dx, dy } => {
+                // A swipe to the right on a system center page goes back.
+                let swipe_back = matches!(self.touch_mode, Some(TouchMode::Sheet { was_open: true } | TouchMode::List))
+                    && dx as f32 / theme::SCALE > screens::common::SWIPE_MIN
+                    && dy.abs() * 2 < dx;
                 match self.touch_mode {
                     Some(TouchMode::Sheet { .. }) => {
                         let page = self.system.page();
@@ -479,6 +483,11 @@ impl Ui {
                         }
                     }
                     _ => {}
+                }
+                if swipe_back {
+                    if let Some(e) = self.system.back(now) {
+                        self.events.push(e);
+                    }
                 }
                 self.touch_mode = None;
             }

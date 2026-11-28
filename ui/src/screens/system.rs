@@ -321,9 +321,19 @@ fn prep_text(p: CleanProgram) -> (&'static str, &'static str) {
 fn draw_basket(cv: &mut VCanvas, detergent: bool) {
     use crate::path::Pt;
     let c = Pt::new(52.0, 52.0);
+    let disc = |r: f32| -> Vec<Pt> {
+        (0..=72).map(|i| {
+            let a = i as f32 / 72.0 * std::f32::consts::TAU;
+            Pt::new(c.x + r * a.cos(), c.y + r * a.sin())
+        }).collect()
+    };
     cv.clear();
-    cv.circle(c, 44.0, color::BG, color::TEXT, 1.5);
-    cv.circle(c, 34.0, color::BG, color::HAIRLINE, 1.5);
+    // Translucent, so the hold fill shows through: a faint wall, the floor a
+    // little lighter, the rims drawn over them.
+    cv.fill(&disc(44.0), color::TEXT, 0.07);
+    cv.fill(&disc(34.0), color::TEXT, 0.07);
+    cv.stroke(&[disc(44.0)], 1.5, color::TEXT, 1.0);
+    cv.stroke(&[disc(34.0)], 1.5, color::HAIRLINE, 1.0);
     if detergent {
         for (x, y, r) in [(47.0, 50.0, 2.0), (54.0, 47.0, 1.6), (56.0, 55.0, 2.2), (49.0, 57.0, 1.4), (60.0, 51.0, 1.2)] {
             cv.circle(Pt::new(x, y), r, color::CREMA, color::CREMA, 0.0);
@@ -574,10 +584,7 @@ impl SystemCenter {
         std::mem::forget(hint);
         let back_rect = back_pill(&mut page, fonts, W / 2);
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
-        let machine = MachinePage::new(&mut sheet, fonts, |page| {
-            let r = back_pill(page, fonts, W / 2);
-            super::machine::Rect { x: r.x, y: r.y, w: r.w, h: r.h }
-        });
+        let machine = MachinePage::new(&mut sheet, fonts);
         let mut sc = SystemCenter {
             sheet,
             grab,
@@ -658,6 +665,25 @@ impl SystemCenter {
             let target = if page == p { 1.0 } else { 0.0 };
             self.page_fade[i] = self.page_fade[i].retarget(now, target, dur, Ease::Ease);
         }
+    }
+
+    /// A swipe to the right: back one page, like its Back (none on the menu).
+    pub fn back(&mut self, now: u32) -> Option<UiEvent> {
+        if !self.open {
+            return None;
+        }
+        let r = match self.page {
+            Page::Menu => return None,
+            Page::Machine => {
+                self.show_page(now, Page::Menu, false);
+                return None;
+            }
+            Page::Setup => self.setup.stop_rect,
+            Page::Info => self.info.back_rect,
+            Page::Clean => self.clean.back_rect,
+            Page::Prep => self.prep.back_rect,
+        };
+        self.tap(now, r.x + r.w / 2, r.y + r.h / 2)
     }
 
     /// Whether a touch at (x, y) lands on the Machine page's list (it scrolls).

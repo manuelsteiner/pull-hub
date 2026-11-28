@@ -1,8 +1,10 @@
 //! The Machine page of the system center (`docs/micra.md`): the Micra's
 //! power, steam, coffee temperature, steam level, pre-infusion, smart standby
-//! and the way to cleaning, as tiles in a list that scrolls with its title
-//! (Back stays; pushing up at the end of the list closes the system center as
-//! on the other pages). Every control sends a [`MicraCmd`] (or a
+//! and the way to cleaning, as tiles in a list that scrolls with its title.
+//! Back floats over the list as a pill: it slips away while the list scrolls
+//! down and comes back when it scrolls up or reaches either end (a swipe to
+//! the right goes back too; pushing up at the end of the list closes the
+//! system center as on the other pages). Every control sends a [`MicraCmd`] (or a
 //! [`PreChange`] through the server); the hub shows the change at once and
 //! the next visit confirms it. Steppers send 1 s after the last tap, so a run
 //! of taps is one command.
@@ -35,6 +37,7 @@ const CW: i32 = W - 2 * SIDE;
 /// title and the status line.
 const TOP: i32 = 0;
 const HEAD: i32 = 92;
+/// The list's scroll bar ends here (above the Back pill).
 const BAND: i32 = 372;
 const GAP: i32 = 12;
 const R: i32 = 22;
@@ -44,7 +47,7 @@ const SEG_H: i32 = 46;
 const TOGGLE_H: i32 = 72;
 const NAV_H: i32 = 76;
 /// Room under the last tile so it scrolls clear of Back.
-const END_PAD: i32 = H - BAND + 18 + 14;
+const END_PAD: i32 = H - BAND + 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -292,6 +295,12 @@ pub struct MachinePage {
     y_standby: i32,
     y_cleaning: Option<i32>,
     back_rect: Rect,
+    back: Node,
+    /// How much of Back shows (0..1), where it is going, and the scroll at
+    /// which the list last turned (to tell up from down).
+    back_k: f32,
+    back_to: f32,
+    turn_at: f32,
     view: MachineView,
     pending: Option<(Pending, u32)>,
     cleaning_shown: bool,
@@ -303,12 +312,12 @@ pub struct MachinePage {
     drag: Option<(f32, (u32, i32), (u32, i32))>,
     _title: Text,
     /// Owned so their pixels and nodes outlive the page's lifetime here.
-    _keep: (Node, Icon, Text, Text, Icon),
+    _keep: (Node, Icon, Text, Text, Icon, Text),
 }
 
 impl MachinePage {
     /// `back`: puts the page's Back pill (the system center's) and returns its rect.
-    pub fn new(sheet: &mut Node, fonts: &Fonts, back: impl FnOnce(&mut Node) -> Rect) -> MachinePage {
+    pub fn new(sheet: &mut Node, fonts: &Fonts) -> MachinePage {
         let mut page = Node::container(sheet, 0, 0, W, H);
         let mut view = Node::container(&mut page, 0, TOP, W, H - TOP);
         let mut content = Node::container(&mut view, 0, 0, W, 2 * H);
@@ -356,13 +365,21 @@ impl MachinePage {
         let mut bar = Node::rect(&mut page, W - 9, HEAD, 3, 40, 2, color::DOT);
         bar.set_hidden(true);
 
-        // The Back band: the list fades out under it.
-        for (i, o) in [0.35f32, 0.65, 0.9].iter().enumerate() {
-            let mut n = Node::rect(&mut page, 0, BAND - 18 + 6 * i as i32, W, 6, 0, color::BG);
-            n.set_opa(*o);
-        }
-        Node::rect(&mut page, 0, BAND, W, H - BAND, 0, color::BG);
-        let back_rect = back(&mut page);
+        // Back: a pill on the page's black that floats over the list.
+        let mut back = Node::container(&mut page, 0, 0, 1, 1);
+        back.set_radius(px(20.0));
+        back.set_bg(color::BG, 0.92);
+        back.set_border(1, color::HAIRLINE);
+        let mut bt = Text::new(&mut back, fonts.body, color::MUTED);
+        bt.set_text("Back");
+        let (padx, pady) = (px(12.0), px(5.0));
+        let (bw, bh) = (bt.width() + 2 * padx + 2, bt.font.line_height + 2 * pady + 2);
+        back.set_size(bw, bh);
+        bt.node().set_pos(padx, pady);
+        let mid = px(292.0 - 22.0) - fonts.body.line_height / 2;
+        let back_rect = Rect { x: (W - bw) / 2, y: mid - bh / 2, w: bw, h: bh };
+        back.set_pos(back_rect.x, back_rect.y);
+        let back_rect = Rect { x: back_rect.x - 10, y: back_rect.y - 10, w: back_rect.w + 20, h: back_rect.h + 20 };
 
         let mut p = MachinePage {
             page,
@@ -389,6 +406,10 @@ impl MachinePage {
             y_standby: 0,
             y_cleaning: None,
             back_rect,
+            back,
+            back_k: 1.0,
+            back_to: 1.0,
+            turn_at: 0.0,
             view: MachineView::default(),
             pending: None,
             cleaning_shown: false,
@@ -397,7 +418,7 @@ impl MachinePage {
             fling: None,
             drag: None,
             _title: title,
-            _keep: (view, ci, cn, cd, chev),
+            _keep: (view, ci, cn, cd, chev, bt),
         };
         p.draw();
         p
@@ -601,6 +622,20 @@ impl MachinePage {
 
     fn apply_scroll(&mut self) {
         self.content.set_translate(0.0, -self.scroll);
+        // Back slips away on the way down and returns on the way up or at an end.
+        let at_end = self.scroll <= 0.5 || self.scroll >= self.max_scroll as f32 - 0.5;
+        if at_end {
+            self.back_to = 1.0;
+            self.turn_at = self.scroll;
+        } else if self.scroll > self.turn_at + 12.0 {
+            self.back_to = 0.0;
+            self.turn_at = self.scroll;
+        } else if self.scroll < self.turn_at - 12.0 {
+            self.back_to = 1.0;
+            self.turn_at = self.scroll;
+        } else if (self.back_to == 0.0 && self.scroll > self.turn_at) || (self.back_to == 1.0 && self.scroll < self.turn_at) {
+            self.turn_at = self.scroll;
+        }
         let view_h = BAND - HEAD;
         if self.max_scroll > 0 {
             let total = (self.max_scroll + H - TOP) as f32;
@@ -614,9 +649,10 @@ impl MachinePage {
         }
     }
 
-    /// Whether a touch at screen (x, y) is on the list (it scrolls).
+    /// Whether a touch at screen (x, y) is on the list (it scrolls): all of
+    /// the page (Back is a tap).
     pub fn in_list(&self, _x: i32, y: i32) -> bool {
-        (TOP..BAND).contains(&y)
+        (TOP..H).contains(&y)
     }
 
     /// A drag on the list began or moved (`dy` since the touch went down), or
@@ -685,7 +721,7 @@ impl MachinePage {
 
     /// A tap at screen (x, y) on this page.
     pub fn tap(&mut self, now: u32, x: i32, y: i32) -> Option<Tap> {
-        if self.back_rect.contains(x, y) {
+        if self.back_k > 0.5 && self.back_rect.contains(x, y) {
             return Some(Tap::Back);
         }
         if !self.in_list(x, y) {
@@ -770,6 +806,15 @@ impl MachinePage {
 
     /// Steppers send once the taps stop; the list's fling moves on.
     pub fn update(&mut self, now: u32) -> Option<Tap> {
+        if (self.back_k - self.back_to).abs() > 0.01 {
+            self.back_k += (self.back_to - self.back_k) * 0.3;
+            if (self.back_k - self.back_to).abs() <= 0.01 {
+                self.back_k = self.back_to;
+            }
+            let k = Ease::Ease.apply(self.back_k);
+            self.back.set_translate(0.0, (1.0 - k) * 70.0);
+            self.back.set_opa(k);
+        }
         if let Some(f) = self.fling {
             self.scroll = f.at(now).clamp(0.0, self.max_scroll as f32);
             self.apply_scroll();
@@ -785,8 +830,13 @@ impl MachinePage {
         None
     }
 
-    /// Back to the top (the page opens there).
+    /// Back to the top (the page opens there), Back showing.
     pub fn reset_scroll(&mut self) {
+        self.back_k = 1.0;
+        self.back_to = 1.0;
+        self.turn_at = 0.0;
+        self.back.set_translate(0.0, 0.0);
+        self.back.set_opa(1.0);
         self.scroll = 0.0;
         self.fling = None;
         self.drag = None;

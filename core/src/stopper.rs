@@ -316,7 +316,8 @@ impl UpdateState {
 /// - v1, 18 bytes (up to 3.3.1): build, staged, blocked as u16 at 0, 2, 4;
 ///   state 6, progress 7.
 /// - v2, 24 bytes (builds from the version, 3.3.2 = 3003002): build, staged,
-///   blocked as u32 at 0, 4, 8; state 12, progress 13, flags 14.
+///   blocked as u32 at 0, 4, 8; state 12, progress 13, flags 14 (bit 3:
+///   pull-web was unreachable, the old host answered instead).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub running: u32,
@@ -327,6 +328,8 @@ pub struct UpdateStatus {
     pub state: UpdateState,
     /// Download progress in percent.
     pub progress: u8,
+    /// The last check fell back to the old update host (v2 flags bit 3).
+    pub old_host: bool,
 }
 
 impl UpdateStatus {
@@ -337,6 +340,7 @@ impl UpdateStatus {
         match (self.state, self.staged) {
             (Staged, Some(b)) => format!("{} at power-on", shown(b)),
             (Downloading, _) => format!("downloading {}%", self.progress),
+            (UpToDate | NotRun | NoWifiSet | Staged, _) if self.old_host => format!("{}, old host", shown(self.running)),
             (UpToDate | NotRun | NoWifiSet | Staged, _) => shown(self.running),
             (s, _) => s.text().into(),
         }
@@ -369,6 +373,7 @@ fn decode_update(d: &[u8]) -> Result<UpdateStatus, DecodeError> {
         blocked: some(builds[2]),
         state: UpdateState::from_raw(raw).ok_or(DecodeError::UnknownUpdateState(raw))?,
         progress: d[state_at + 1],
+        old_host: d.len() == 24 && d[14] & (1 << 3) != 0,
     })
 }
 
@@ -714,7 +719,7 @@ mod tests {
         d[..10].copy_from_slice(&[2, 0, 3, 0, 0, 0, 3, 100, 1, 0]);
         d[10..14].copy_from_slice(&120_000u32.to_le_bytes()); // heap: ignored
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u, UpdateStatus { running: 2, staged: Some(3), blocked: None, state: UpdateState::Staged, progress: 100 });
+        assert_eq!(u, UpdateStatus { running: 2, staged: Some(3), blocked: None, state: UpdateState::Staged, progress: 100, old_host: false });
         assert_eq!(u.text(), "build 3 at power-on");
         d[6] = 6;
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
@@ -734,11 +739,14 @@ mod tests {
         d[13] = 100;
         d[16..20].copy_from_slice(&120_000u32.to_le_bytes()); // heap: ignored
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u, UpdateStatus { running: 3_003_002, staged: Some(3_003_003), blocked: None, state: UpdateState::Staged, progress: 100 });
+        assert_eq!(u, UpdateStatus { running: 3_003_002, staged: Some(3_003_003), blocked: None, state: UpdateState::Staged, progress: 100, old_host: false });
         assert_eq!(u.text(), "3.3.3 at power-on");
         d[12] = 4; // up to date
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
         assert_eq!(u.text(), "3.3.2");
+        d[14] = 1 << 3; // fell back to the old host
+        let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
+        assert_eq!(u.text(), "3.3.2, old host");
     }
 
     #[test]

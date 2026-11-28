@@ -39,7 +39,8 @@ The step-by-step plan with console commands and expected results is
   before deep sleep. Confirmed: release 0.1.30 (build 31) on the test board, 400 wakes with USB
   traffic, 0 crashes (2026-11-27). 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
 - [x] **The hub at the Micra runs a diagnostic build**: back on release builds since 0.1.30
-  (0.1.31 released 2026-11-27 after 300 wake cycles on the dev board).
+  (0.1.31 released 2026-11-27 after 300 wake cycles on the dev board; 0.1.33 on 2026-11-28 after
+  300: 303 boots, 0 panics, 1 other reset = the USB reset when the port was opened to read it).
 - [x] Display race before sleep (2026-11-27): the main task switched the panel
   off while the display thread drew ("Cannot acquire bus", once a hang that kept
   the hub awake). Now one SPI user at a time (`s_lcd` in `pull_board.c`).

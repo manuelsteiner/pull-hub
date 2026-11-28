@@ -205,6 +205,8 @@ pub enum Input {
     /// Measured latch time loaded from NVS at boot.
     LatchMs(u32),
     Battery(u8),
+    /// USB and the charger, from the PMU (on every change).
+    Power(crate::ui::Power),
     /// Debug: the ready screen never sleeps on its own (console `awake`).
     StayAwake(bool),
     /// The stored automatic sleep at boot: seconds idle, 0 = never.
@@ -374,6 +376,7 @@ pub struct Hub {
     shown: Problems,
     /// Debug: no idle sleep on the ready screen.
     stay_awake: bool,
+    power: crate::ui::Power,
     /// The automatic sleep is set to never (Settings).
     idle_never: bool,
     /// "Slide to power off" shows until then (PWR held 1.5 s on the ready screen).
@@ -442,6 +445,7 @@ impl Hub {
             grace_until: 0,
             shown: Links::default().problems(),
             stay_awake: false,
+            power: crate::ui::Power::Battery,
             idle_never: false,
             power_confirm_until: None,
             beans: Vec::new(),
@@ -635,6 +639,12 @@ impl Hub {
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
+                    self.push_system_info(&mut out);
+                }
+            }
+            Input::Power(p) => {
+                if self.power != p {
+                    self.power = p;
                     self.push_system_info(&mut out);
                 }
             }
@@ -1051,7 +1061,12 @@ impl Hub {
             };
             row("Server", v, Some(false))
         };
-        let battery = self.battery.map_or_else(|| "none".into(), |p| format!("{p}%"));
+        let battery = match (self.battery, self.power) {
+            (None, _) => "none".into(),
+            (Some(p), crate::ui::Power::Battery) => format!("{p}%"),
+            (Some(p), crate::ui::Power::Charging) => format!("{p}%, charging"),
+            (Some(p), crate::ui::Power::Charged) => format!("{p}%, on USB"),
+        };
         // Its own update (FF19) when it reports one: "build 3 at power-on".
         let stopper = match (self.links.stopper, &self.stopper_update) {
             (false, _) => "not found".into(),
@@ -1061,6 +1076,7 @@ impl Hub {
         SystemInfo {
             battery_percent: self.battery,
             battery_low: self.low_battery().is_some(),
+            power: self.power,
             update_ready: st.update_ready.clone(),
             rows: vec![
                 row("Firmware", firmware, None),
@@ -1613,7 +1629,9 @@ impl Hub {
     }
 
     fn low_battery(&self) -> Option<u8> {
-        self.battery.filter(|p| *p <= self.cfg.low_battery_percent)
+        // On USB it is charging (or full): nothing to warn about.
+        let on_battery = self.power == crate::ui::Power::Battery;
+        self.battery.filter(|p| on_battery && *p <= self.cfg.low_battery_percent)
     }
 
     fn stop_hotspot(&mut self, out: &mut Vec<Action>) {

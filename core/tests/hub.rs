@@ -671,6 +671,20 @@ mod system_center {
         assert_eq!(i.rows.iter().find(|r| r.label == "Server").unwrap().value, "pull.local");
     }
 
+    #[test]
+    fn charging_shows_in_the_info_and_hides_the_low_battery_warning() {
+        use pull_core::ui::Power;
+        let mut s = Sim::ready();
+        s.send(Input::Battery(10));
+        s.send(Input::Ui(UiEvent::SystemCenterOpened));
+        assert!(info(&s).battery_low);
+        s.clear();
+        s.send(Input::Power(Power::Charging));
+        let i = info(&s);
+        assert_eq!((i.power, i.battery_low), (Power::Charging, false));
+        assert_eq!(i.rows.iter().find(|r| r.label == "Battery").unwrap().value, "10%, charging");
+    }
+
     fn installing() -> Option<BottomLine> {
         Some(BottomLine::Installing { version: "0.3.2".into() })
     }

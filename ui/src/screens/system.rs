@@ -7,7 +7,7 @@
 //! countdown) and the read-only Info page. The update is one pill,
 //! "Install update 0.3.2".
 
-use pull_core::ui::{CleanProgram, HotspotInfo, SystemInfo, ThemeMode, Tile, UiEvent};
+use pull_core::ui::{CleanProgram, HotspotInfo, Power, SystemInfo, ThemeMode, Tile, UiEvent};
 
 use crate::theme::color::theme;
 
@@ -325,7 +325,7 @@ impl SystemCenter {
         let settings = tile(&mut page, fonts, x0, tiles_top, IconKind::Settings, "Settings");
         let info = tile(&mut page, fonts, x0 + tiles + gap, tiles_top, IconKind::Info, "Info");
         let lines_top = tiles_top + tiles + px(16.0);
-        let battery_icon = Icon::new(&mut page, IconKind::Battery);
+        let battery_icon = Icon::new(&mut page, IconKind::BatteryLevel);
         let battery = Text::new(&mut page, fonts.small, color::MUTED);
         let mut install = Node::container(&mut page, 0, 0, 1, 1);
         install.set_radius(px(20.0));
@@ -482,7 +482,15 @@ impl SystemCenter {
             hotspot: None,
             close_to_ready: false,
         };
-        sc.set_info(&SystemInfo { battery_percent: None, battery_low: false, update_ready: None, rows: vec![], clean: false, machine: false });
+        sc.set_info(&SystemInfo {
+            battery_percent: None,
+            battery_low: false,
+            power: Power::Battery,
+            update_ready: None,
+            rows: vec![],
+            clean: false,
+            machine: false,
+        });
         sc.set_theme_mode(ThemeMode::Dark);
         sc
     }
@@ -768,19 +776,22 @@ impl SystemCenter {
         self.machine.set_cleaning(info.clean);
         let m = &mut self.menu;
         let lh = self.fonts.small.line_height;
-        // Battery line: icon only when low; no line without a battery.
+        // Battery line: the battery's level (and a bolt while charging), then
+        // the words; no line without a battery.
         let has_battery = info.battery_percent.is_some();
-        let txt = match (info.battery_percent, info.battery_low) {
-            (Some(p), true) => format!("Battery {p}%, charge soon"),
-            (Some(p), false) => format!("Battery {p}%"),
-            (None, _) => String::new(),
+        let p = info.battery_percent.unwrap_or(0);
+        let txt = match (info.power, info.battery_low) {
+            (Power::Charging, _) => format!("Charging, {p}%"),
+            (Power::Charged, _) => format!("Charged, {p}%"),
+            (Power::Battery, true) => format!("Battery {p}%, charge soon"),
+            (Power::Battery, false) => format!("Battery {p}%"),
         };
         m.battery.set_text(&txt);
         m.battery.node().set_hidden(!has_battery);
-        let low = info.battery_low && has_battery;
-        let (iw, gap) = if low { (m.battery_icon.w, px(6.0)) } else { (0, 0) };
+        m.battery_icon.draw_battery(p, info.power, info.battery_low);
+        let (iw, gap) = if has_battery { (m.battery_icon.w, px(7.0)) } else { (0, 0) };
         let x = (W - iw - gap - m.battery.width()) / 2;
-        m.battery_icon.node().set_hidden(!low);
+        m.battery_icon.node().set_hidden(!has_battery);
         let bh = m.battery_icon.h;
         m.battery_icon.place(x, m.lines_top + (lh - bh) / 2);
         m.battery.node().set_pos(x + iw + gap, m.lines_top);

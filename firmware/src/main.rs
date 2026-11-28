@@ -65,6 +65,8 @@ struct App {
     shared: Arc<Shared>,
     status: SystemStatus,
     battery: Option<u8>,
+    /// USB and the charger, as last sent to the hub.
+    power: Option<pull_core::ui::Power>,
     /// Last wall clock (monotonic ms, Unix s), for error times on the Info page.
     wall: Option<(u64, i64)>,
     /// First boot after an update: deadline and what to do once it passed.
@@ -182,6 +184,7 @@ fn main() {
         shared,
         status,
         battery: None,
+        power: None,
         wall: None,
         self_test,
         wake,
@@ -523,6 +526,17 @@ impl App {
                     if let Some(p) = s.percent {
                         self.input(Input::Battery(p));
                     }
+                }
+                use pull_core::regs::axp2101::Charge;
+                use pull_core::ui::Power;
+                let power = match (s.vbus, s.charge) {
+                    (false, _) => Power::Battery,
+                    (true, Charge::Charging) => Power::Charging,
+                    (true, _) => Power::Charged,
+                };
+                if self.power != Some(power) {
+                    self.power = Some(power);
+                    self.input(Input::Power(power));
                 }
             }
             Err(e) => warn!("PMU status: {e}"),

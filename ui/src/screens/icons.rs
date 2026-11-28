@@ -5,6 +5,7 @@
 use crate::lvx::{Node, VCanvas};
 use crate::path::{Affine, Path, Pt};
 use crate::theme::{color, paths, pxf};
+use pull_core::ui::Power;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IconKind {
@@ -14,6 +15,10 @@ pub enum IconKind {
     MiniPaddle,
     /// Low battery (amber level), 18 x 10.
     Battery,
+    /// The system center's battery line, 22 x 12: the level as a bar (amber
+    /// when low, green on USB), a bolt while charging (see
+    /// [`Icon::draw_battery`]).
+    BatteryLevel,
     /// Green check, 14 x 14 ("Updated to x.y.z").
     Check,
     /// Setup tile, 24 x 24.
@@ -86,6 +91,11 @@ const fn fill(d: &'static str, c: u32) -> Shape {
     Shape { d, stroke: None, fill: Some(c) }
 }
 
+/// The battery line's icon (18 x 10 viewBox): body, nub and bolt.
+const BATTERY_BODY: &str = "M2.75 .75 H13.25 A2 2 0 0 1 15.25 2.75 V7.25 A2 2 0 0 1 13.25 9.25 H2.75 A2 2 0 0 1 .75 7.25 V2.75 A2 2 0 0 1 2.75 .75 Z";
+const BATTERY_NUB: &str = "M16.8 3.2 H17.2 A.6 .6 0 0 1 17.8 3.8 V6.2 A.6 .6 0 0 1 17.2 6.8 H16.8 A.6 .6 0 0 1 16.2 6.2 V3.8 A.6 .6 0 0 1 16.8 3.2 Z";
+const BATTERY_BOLT: &str = "M9.1 .9 L5.4 5.5 H7.9 L6.9 9.1 L10.6 4.5 H8.1 Z";
+
 /// Mini paddle wedge (prototype `MINI`), 24 x 24 viewBox, pivot (12, 5).
 const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
 
@@ -150,6 +160,7 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
     match kind {
         IconKind::Drop => ((64.0, 72.0), (10.0, 12.0), vec![stroke(paths::DROP, CREMA, 7.0)]),
         IconKind::MiniPaddle => ((24.0, 24.0), (16.0, 16.0), vec![]),
+        IconKind::BatteryLevel => ((18.0, 10.0), (22.0, 12.0), vec![]),
         IconKind::Battery => ((18.0, 10.0), (18.0, 10.0), vec![
             stroke("M2.75 .75 H13.25 A2 2 0 0 1 15.25 2.75 V7.25 A2 2 0 0 1 13.25 9.25 H2.75 A2 2 0 0 1 .75 7.25 V2.75 A2 2 0 0 1 2.75 .75 Z", MUTED, 1.5),
             fill("M16.8 3.2 H17.2 A.6 .6 0 0 1 17.8 3.8 V6.2 A.6 .6 0 0 1 17.2 6.8 H16.8 A.6 .6 0 0 1 16.2 6.2 V3.8 A.6 .6 0 0 1 16.8 3.2 Z", MUTED),
@@ -280,6 +291,8 @@ pub struct Icon {
     scale: f32,
     /// Drawn in this colour instead of the shapes' own.
     tint: Option<u32>,
+    /// What [`Icon::draw_battery`] drew last (percent, power, low).
+    battery: Option<(u8, Power, bool)>,
 }
 
 impl Icon {
@@ -288,9 +301,11 @@ impl Icon {
         let (w, h) = (pxf(sw).round() as i32, pxf(sh).round() as i32);
         let margin = if kind == IconKind::MiniPaddle { pxf(4.0).round() as i32 } else { 2 };
         let canvas = VCanvas::new(parent, 0, 0, (w + 2 * margin) as u32, (h + 2 * margin) as u32);
-        let mut icon = Icon { canvas, kind, w, h, margin, scale: w as f32 / vw, tint: None };
+        let mut icon = Icon { canvas, kind, w, h, margin, scale: w as f32 / vw, tint: None, battery: None };
         if kind == IconKind::MiniPaddle {
             icon.draw_mini(35.0, color::TEXT);
+        } else if kind == IconKind::BatteryLevel {
+            icon.draw_battery(100, Power::Battery, false);
         } else {
             icon.draw();
         }
@@ -329,6 +344,41 @@ impl Icon {
             self.tint = c;
             self.draw();
         }
+    }
+
+    /// The battery at `percent`: the outline, a bar as long as the charge
+    /// (amber when `low`, green on USB) and a bolt while charging.
+    pub fn draw_battery(&mut self, percent: u8, power: Power, low: bool) {
+        if self.battery == Some((percent, power, low)) {
+            return;
+        }
+        self.battery = Some((percent, power, low));
+        let m = self.to_px();
+        let s = self.scale;
+        let shape = |d: &str| Path::parse(d).transformed(&m).subpaths.into_iter().map(|p| p.pts).collect::<Vec<_>>();
+        self.canvas.clear();
+        self.canvas.stroke(&shape(BATTERY_BODY), 1.5 * s, color::MUTED, 1.0);
+        for p in shape(BATTERY_NUB) {
+            self.canvas.fill(&p, color::MUTED, 1.0);
+        }
+        let level = match (power, low) {
+            (Power::Charging | Power::Charged, _) => color::GREEN,
+            (Power::Battery, true) => color::AMBER,
+            (Power::Battery, false) => color::TEXT,
+        };
+        let w = (11.0 * f32::from(percent.min(100)) / 100.0).max(1.2);
+        for p in shape(&format!("M2.5 2.5 H{x} V7.5 H2.5 Z", x = 2.5 + w)) {
+            self.canvas.fill(&p, level, 1.0);
+        }
+        if power == Power::Charging {
+            // A dark rim first, so the bolt reads over the bar.
+            let bolt = shape(BATTERY_BOLT);
+            self.canvas.stroke(&bolt, 1.4 * s, color::BG, 1.0);
+            for p in &bolt {
+                self.canvas.fill(p, color::TEXT, 1.0);
+            }
+        }
+        self.canvas.commit();
     }
 
     /// Mini paddle at `deg` (35 = brew, -35 = released) in colour `c`.

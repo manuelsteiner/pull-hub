@@ -167,6 +167,8 @@ pub struct InfoRow {
 pub struct SystemInfo {
     pub battery_percent: Option<u8>,
     pub battery_low: bool,
+    /// On battery, charging over USB, or charged and resting on USB.
+    pub power: Power,
     /// A downloaded update waiting to be installed ("Update 0.3.2 ready" and an "Install now" button).
     pub update_ready: Option<String>,
     pub rows: Vec<InfoRow>,
@@ -175,6 +177,16 @@ pub struct SystemInfo {
     /// A Micra is set up (the server sent its token). The system center's
     /// first tile is Machine either way; its page leads to cleaning.
     pub machine: bool,
+}
+
+/// Where the hub's power comes from, for the battery line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Power {
+    #[default]
+    Battery,
+    Charging,
+    /// On USB, the charger done (or resting).
+    Charged,
 }
 
 /// The Micra as the Machine page shows it.

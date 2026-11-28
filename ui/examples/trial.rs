@@ -5,7 +5,7 @@
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
 //!              system-center, idle-sleep, status-row, carousel-drag, bag, hold-start, hold-refused, machine, clean,
-//!              clean-flush, setup-offline, setup-failed (these run the real hub), all
+//!              clean-flush, setup-offline, setup-failed, battery (these run the real hub), all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, AtomicU8, Ordering}, Arc}};
 
@@ -525,6 +525,19 @@ fn main() {
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Saved))),
         ]);
         play_hub(&fb, &mut ui, "hotspot-saved", 11_000, s);
+    }
+    if run("battery") {
+        // The system center's battery line: on battery, charging, charged, low.
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4500, Step::Hub(Input::Power(pull_core::ui::Power::Charging))),
+            (5500, Step::Hub(Input::Battery(100))),
+            (5600, Step::Hub(Input::Power(pull_core::ui::Power::Charged))),
+            (6500, Step::Hub(Input::Power(pull_core::ui::Power::Battery))),
+            (6600, Step::Hub(Input::Battery(12))),
+        ]);
+        play_hub(&fb, &mut ui, "battery", 7_500, s);
     }
     if run("theme") {
         let mut s = hub_boot(ALL_UP);

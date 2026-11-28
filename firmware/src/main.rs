@@ -859,6 +859,11 @@ impl App {
                 Ok(n) => {
                     diag::start(n);
                     println!("autocycle: {n} cycles (no USB needed); ask with 'boot'");
+                    // This boot's check (5 s after the wake) has passed: take the
+                    // first cycle now, or it would wait for the next wake.
+                    if diag::take_cycle() {
+                        self.sleep_for(Some(3));
+                    }
                 }
                 Err(_) => println!("autocycle <n> | autocycle stop"),
             },

@@ -804,7 +804,7 @@ impl App {
             }
             ["clock"] => self.clock(),
             ["stack"] => match diag::ui_stack_free() {
-                Some(b) => println!("UI thread: {b} of 48 KB stack never used"),
+                Some(b) => println!("UI thread: {b} of {} KB stack never used", display::UI_STACK / 1024),
                 None => println!("UI thread: not started"),
             },
             // SAFETY: plain ESP-IDF call.
@@ -906,7 +906,7 @@ fn set_system_time(unix: i64) {
 
 /// Free internal RAM (stacks, FreeRTOS objects, DMA, the radios) and its
 /// largest block; PSRAM for comparison.
-fn log_ram(after: &str) {
+pub fn log_ram(after: &str) {
     let internal = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
     // SAFETY: read-only heap statistics.
     let (free, block, psram) = unsafe {

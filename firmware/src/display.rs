@@ -23,14 +23,21 @@ pub fn drag(x: i32, y1: i32, y2: i32, steps: u32) {
     }
 }
 
-/// Each of the two DMA buffers: 22 of 448 lines (even, 16 KB of internal
-/// DMA RAM): one is sent to the panel while the next piece is copied into the other.
-const LINES: usize = 22;
+/// Each of the two DMA buffers: 12 of 448 lines (even, 8.6 KB of internal
+/// DMA RAM): one is sent to the panel while the next piece is copied into the
+/// other. 22 lines left the setup hotspot without the internal RAM to let a
+/// phone join (`m f assoc rsp`, 2026-11-28); the pieces are only copies of the
+/// PSRAM render, so smaller ones cost little.
+const LINES: usize = 12;
 /// LVGL renders the whole screen in one pass into a buffer in PSRAM (330 KB);
-/// it is copied to the panel in 22-line pieces. Measured 2026-11-28: a full
+/// it is copied to the panel in LINES-line pieces. Measured 2026-11-28: a full
 /// screen took ~70 ms in 22-line strips (LVGL walks every object once per
 /// strip), ~47 ms in 56-line strips.
 const RENDER_LINES: usize = 448;
+/// The UI thread's stack. Its peak was ~19 KB with six theme rebuilds once
+/// the screens were boxed (console `stack`, 2026-11-28); 48 KB left the setup
+/// hotspot's server without the internal RAM for its task.
+pub const UI_STACK: usize = 36 * 1024;
 
 pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiCommand>, Receiver<UiEvent>) {
     let bus = i2c_bus as usize; // raw handle crosses into the UI thread
@@ -46,7 +53,7 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
         c.pin_to_core = 1;
         sys::esp_pthread_set_cfg(&c);
     }
-    let ui = platform::spawn(cfg, 48 * 1024, move || {
+    let ui = platform::spawn(cfg, UI_STACK, move || {
         crate::diag::set_ui_task();
         // SAFETY: plain C calls into our board component, on the UI thread only.
         let rc = unsafe { sys::board::pull_display_init(v2, LINES as i32) };

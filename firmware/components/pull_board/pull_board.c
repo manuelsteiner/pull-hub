@@ -248,8 +248,6 @@ static int s_volume;
 static const esp_codec_dev_sample_info_t s_fs = { .bits_per_sample = 16, .channel = 1, .sample_rate = AUDIO_RATE };
 
 static esp_err_t audio_open(void);
-static void audio_amp(bool on);
-static bool s_amp; /* the amplifier pin, see audio_amp */
 
 esp_err_t pull_audio_init(i2c_master_bus_handle_t bus, int volume)
 {
@@ -312,8 +310,6 @@ static esp_err_t audio_open(void)
     /* Silence while the analog side comes up. */
     static const int16_t silence[AUDIO_RATE * AUDIO_WARMUP_MS / 1000];
     esp_codec_dev_write(s_speaker, (void *)silence, sizeof silence);
-    s_amp = true; /* the codec's open switched it on */
-    audio_amp(false);
     return ESP_OK;
 }
 
@@ -325,34 +321,10 @@ esp_err_t pull_audio_volume(int volume)
     return esp_codec_dev_set_out_vol(s_speaker, volume) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
-/* The amplifier alone, with the codec left open: on while sounds play, off
- * in between. On and idle it turned board noise into a constant crackle on
- * the kitchen hub (2026-11-28). It comes up in well under a millisecond, so
- * no sound is lost, unlike the codec. */
-#define AUDIO_AMP_MS 20
-
-static void audio_amp(bool on)
-{
-    if (s_amp == on) return;
-    gpio_set_level(AUDIO_PA, on);
-    s_amp = on;
-}
-
-esp_err_t pull_audio_amp_off(void)
-{
-    if (s_open) audio_amp(false);
-    return ESP_OK;
-}
-
 esp_err_t pull_audio_play(const int16_t *samples, size_t count)
 {
     if (!s_speaker) return ESP_ERR_INVALID_STATE;
     ESP_RETURN_ON_ERROR(audio_open(), TAG, "codec open");
-    if (!s_amp) {
-        audio_amp(true);
-        static const int16_t settle[AUDIO_RATE * AUDIO_AMP_MS / 1000];
-        esp_codec_dev_write(s_speaker, (void *)settle, sizeof settle);
-    }
     return esp_codec_dev_write(s_speaker, (void *)samples, (int)(count * 2)) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
@@ -361,7 +333,6 @@ esp_err_t pull_audio_close(void)
     if (!s_speaker || !s_open) return ESP_OK;
     esp_codec_dev_close(s_speaker); /* ES8311 to standby, amplifier off, I2S stopped */
     s_open = false;
-    s_amp = false;
     return ESP_OK;
 }
 

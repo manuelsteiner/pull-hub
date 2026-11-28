@@ -658,6 +658,7 @@ impl Net {
         // First scan right away, before a phone has joined.
         let scan: SharedScan = Arc::new(Mutex::new(Scan { wanted: true, ..Default::default() }));
         let location = self.settings.get_str(crate::settings::LOCATION).unwrap_or_default();
+        crate::log_ram("hotspot");
         let server = match portal(self.creds.clone(), location, saved_tx, scan.clone()) {
             Ok(s) => s,
             Err(e) => {

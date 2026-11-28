@@ -5,11 +5,7 @@
 //! Touches are taptic thumps, events are water-drop plips.
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
-
-/// The amplifier switches off this long after the last sound.
-const AMP_IDLE: Duration = Duration::from_millis(1500);
+use std::sync::mpsc::{channel, Sender};
 
 use esp_idf_svc::sys;
 use log::{info, warn};
@@ -134,37 +130,15 @@ impl Audio {
         let (tx, rx) = channel::<Msg>();
         let spawned = std::thread::Builder::new().name("audio".into()).stack_size(4096).spawn(move || {
             let mut buf: Vec<i16> = Vec::new();
-            let mut amp_on = false;
-            loop {
-                // The amplifier goes off AMP_IDLE after the last sound: on
-                // and idle, it crackles (the codec stays open, see Msg::Close).
-                let m = if amp_on {
-                    match rx.recv_timeout(AMP_IDLE) {
-                        Ok(m) => m,
-                        Err(RecvTimeoutError::Timeout) => {
-                            // SAFETY: plain C call into our board component.
-                            let _ = unsafe { sys::board::pull_audio_amp_off() };
-                            amp_on = false;
-                            continue;
-                        }
-                        Err(RecvTimeoutError::Disconnected) => break,
-                    }
-                } else {
-                    match rx.recv() {
-                        Ok(m) => m,
-                        Err(_) => break,
-                    }
-                };
+            for m in rx {
                 let s = match m {
                     Msg::Play(s) => s,
                     Msg::Close => {
                         // SAFETY: plain C call into our board component.
                         let _ = unsafe { sys::board::pull_audio_close() };
-                        amp_on = false;
                         continue;
                     }
                 };
-                amp_on = true;
                 buf.clear();
                 buf.extend(s.pcm().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
                 // SAFETY: `buf` holds `len` samples and outlives the blocking call.

@@ -8,6 +8,7 @@ pub mod board;
 pub mod button;
 pub mod curve;
 pub mod hub;
+pub mod logtext;
 pub mod micra;
 pub mod no_reed;
 pub mod preext;

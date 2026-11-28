@@ -24,6 +24,7 @@ commands:
   sleep <s>            deep sleep, wake again after <s> seconds (bench wake tests)
   ble <on|off>         Bluetooth on or off from the next wake (stored; off for a bench board)
   updates <url>        update host or folder, e.g. https://host/hub/dev (stored, from the next wake)
+  crash                bench: panic now (tests the crash log sent to the server after the restart)
   stack                the UI thread's stack that was never used (a theme switch rebuilds the UI: the peak)
   boot                 wake cause, reset reason (4 = panic), uptime, autocycle counts
   autocycle <n|stop>   bench: sleep 3 s and wake by itself n times, counting panics (no USB needed)

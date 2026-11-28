@@ -12,6 +12,7 @@ mod console;
 mod diag;
 mod display;
 mod i2c;
+mod logs;
 mod net;
 mod ota;
 mod power;
@@ -84,7 +85,7 @@ struct App {
 
 fn main() {
     sys::link_patches();
-    esp_idf_svc::log::EspLogger::initialize_default();
+    logs::init();
 
     let wake = power::wake_cause();
     diag::on_boot();
@@ -803,6 +804,7 @@ impl App {
                 println!("update host {url} from the next wake (stored)");
             }
             ["clock"] => self.clock(),
+            ["crash"] => panic!("console crash test"),
             ["stack"] => match diag::ui_stack_free() {
                 Some(b) => println!("UI thread: {b} of {} KB stack never used", display::UI_STACK / 1024),
                 None => println!("UI thread: not started"),

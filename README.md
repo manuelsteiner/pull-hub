@@ -43,7 +43,7 @@ incus exec pull-dev -- sh -c 'printf "\n. \"\$HOME/.cargo/env\"\n. \"\$HOME/.car
 
 | Path | What | Builds with |
 |---|---|---|
-| `core/` | Hub state machine (`hub`, including remote shots and cleaning runs), ShotStopper BLE protocol with FF17/FF18 remote runs (`stopper`), the La Marzocco Micra's Bluetooth protocol (`micra`, `docs/micra.md`), pre-brewing through the server's La Marzocco connection (`preext`), reed valve detection (`reed`), bean carousel order (`beans`), offline shot queue (`queue`), signed update manifests (`update`), the UI interface (`ui`). No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
+| `core/` | Hub state machine (`hub`, including remote shots and cleaning runs), ShotStopper BLE protocol with FF17/FF18 remote runs (`stopper`), the La Marzocco Micra's Bluetooth protocol (`micra`, `docs/micra.md`), pre-brewing through the server's La Marzocco connection (`preext`), the log text sent to the server (`logtext`), reed valve detection (`reed`), bean carousel order (`beans`), offline shot queue (`queue`), signed update manifests (`update`), the UI interface (`ui`). No hardware, no `unsafe`. | stable Rust on x86 (`cargo test` in `/work`) |
 | `firmware/` | The ESP-IDF binary (separate cargo project, not in the workspace). | `esp` toolchain, `xtensa-esp32s3-espidf` |
 | `ui/` | The view: LVGL 9.5 via `lv_bevy_ecs` (no ECS). Talks only through `pull_core::ui::{UiCommand, UiEvent}`. See `docs/ui-decision.md`. | host and esp toolchains |
 | `backend/` | PocketBase hub API (migrations, JS hooks, tests) for the `pull-pb` container. See `backend/README.md`, `docs/hub-api.md`. | PocketBase 0.40.6 |

@@ -1,5 +1,7 @@
 #include "pull_board.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/spi_master.h"
@@ -17,6 +19,7 @@
 #include "esp_littlefs.h"
 #include "esp_rtc_time.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -360,4 +363,101 @@ esp_err_t pull_fs_mount(const char *base, const char *label)
 uint64_t pull_rtc_time_us(void)
 {
     return esp_rtc_get_time_us();
+}
+
+/* ---- logs for the server ---- */
+
+#define LOG_RING (64 * 1024)
+#define LOG_TAIL 2048
+#define LOG_MAGIC 0x504c4f47u
+
+static char *s_ring;
+static size_t s_ring_head;
+static bool s_ring_full;
+static SemaphoreHandle_t s_log_mx;
+static vprintf_like_t s_prev_vprintf;
+/* The last 2 KB again in RTC memory: kept through a panic restart. */
+static RTC_NOINIT_ATTR char s_tail[LOG_TAIL];
+static RTC_NOINIT_ATTR uint32_t s_tail_head;
+static RTC_NOINIT_ATTR uint32_t s_tail_full;
+static RTC_NOINIT_ATTR uint32_t s_tail_magic;
+static char s_prev_tail[LOG_TAIL];
+static size_t s_prev_len;
+
+/* Call with s_log_mx held. */
+static void ring_put(const char *p, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        s_ring[s_ring_head] = p[i];
+        s_ring_head = (s_ring_head + 1) % LOG_RING;
+        if (s_ring_head == 0) s_ring_full = true;
+        s_tail[s_tail_head] = p[i];
+        s_tail_head = (s_tail_head + 1) % LOG_TAIL;
+        if (s_tail_head == 0) s_tail_full = 1;
+    }
+}
+
+/* ESP-IDF's lines: printed as before, and copied (skipped rather than
+ * waited for while another task holds the buffer). */
+static int log_vprintf(const char *fmt, va_list ap)
+{
+    va_list copy;
+    va_copy(copy, ap);
+    int r = s_prev_vprintf(fmt, ap);
+    if (s_ring && xSemaphoreTake(s_log_mx, 0) == pdTRUE) {
+        static char line[256];
+        int n = vsnprintf(line, sizeof line, fmt, copy);
+        if (n > 0) ring_put(line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+        xSemaphoreGive(s_log_mx);
+    }
+    va_end(copy);
+    return r;
+}
+
+esp_err_t pull_log_init(void)
+{
+    if (s_ring) return ESP_OK;
+    if (s_tail_magic == LOG_MAGIC && s_tail_head < LOG_TAIL) {
+        size_t n = 0;
+        if (s_tail_full) {
+            memcpy(s_prev_tail, s_tail + s_tail_head, LOG_TAIL - s_tail_head);
+            n = LOG_TAIL - s_tail_head;
+        }
+        memcpy(s_prev_tail + n, s_tail, s_tail_head);
+        s_prev_len = n + s_tail_head;
+    }
+    s_tail_magic = LOG_MAGIC;
+    s_tail_head = 0;
+    s_tail_full = 0;
+    s_log_mx = xSemaphoreCreateMutex();
+    s_ring = heap_caps_malloc(LOG_RING, MALLOC_CAP_SPIRAM);
+    if (!s_log_mx || !s_ring) return ESP_ERR_NO_MEM;
+    s_prev_vprintf = esp_log_set_vprintf(log_vprintf);
+    return ESP_OK;
+}
+
+void pull_log_append(const char *text, size_t len)
+{
+    if (!s_ring || xSemaphoreTake(s_log_mx, pdMS_TO_TICKS(20)) != pdTRUE) return;
+    ring_put(text, len);
+    xSemaphoreGive(s_log_mx);
+}
+
+size_t pull_log_read(char *out, size_t cap)
+{
+    if (!s_ring || xSemaphoreTake(s_log_mx, pdMS_TO_TICKS(200)) != pdTRUE) return 0;
+    size_t len = s_ring_full ? LOG_RING : s_ring_head;
+    size_t skip = len > cap ? len - cap : 0;
+    size_t start = s_ring_full ? s_ring_head : 0;
+    size_t n = 0;
+    for (size_t i = skip; i < len; i++) out[n++] = s_ring[(start + i) % LOG_RING];
+    xSemaphoreGive(s_log_mx);
+    return n;
+}
+
+size_t pull_log_prev_tail(char *out, size_t cap)
+{
+    size_t n = s_prev_len < cap ? s_prev_len : cap;
+    memcpy(out, s_prev_tail + (s_prev_len - n), n);
+    return n;
 }

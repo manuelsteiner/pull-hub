@@ -136,6 +136,32 @@ server can't use never fails the request: the answer is 200 with
 `"samples_ignored": true`. Stored in `shot_curves`; the test backend shows them on
 `GET /pull/shots` (no login, LAN only).
 
+## POST /hub/logs
+
+The hub's log, so problems can be looked at without a USB cable
+(pull-web fd36c97). `Content-Type: text/plain; charset=utf-8`, at most 64 KB
+(413 above). Headers `X-Pull-Reason: request|crash`, `X-Pull-Build: <int>`,
+`X-Pull-Uptime-Ms: <int>`. Answers 201 `{"id"}`; 400 for another reason,
+401 without a hub token, 429 `{"error":"rate_limited"}` after 30 uploads from
+one hub in an hour (the hub drops it, no retry).
+
+- `request`: `/hub/state` carries `logs_wanted` (unix seconds, set by "Get
+  logs" on the hub's page; null otherwise). The hub sends once per new value
+  (the last one answered is stored, NVS `logs_at`); the upload clears it on
+  the server. A listening hub sees it within seconds through `/hub/events`,
+  a sleeping one at its next wake.
+- `crash`: after a restart by a panic or a watchdog the hub sends once by
+  itself, when the server first answers. The text then starts with the core
+  dump's summary (panic reason, task, PC, backtrace addresses; decode them
+  with the build's ELF) and the last 2 KB of log the crashed boot left in RTC
+  memory. The core dump is erased once the server took it.
+
+The text (`core::logtext`): a header (version, build, reason, uptime, reset
+reason, free RAM), the crash section, then the last 64 KB of log lines, oldest
+first (both ESP-IDF's lines and the firmware's). The hub's Wi-Fi password, hub
+token and the Micra's token are replaced by `<removed>` wherever they appear;
+the server also blanks machine BLE tokens.
+
 ## GET /hub/events
 
 Server-sent events. `event: state` with `{"version": "…"}` when the state

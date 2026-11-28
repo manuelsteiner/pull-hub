@@ -61,6 +61,17 @@ esp_err_t pull_fs_mount(const char *base, const char *label);
  * (esp_rtc_get_time_us, not in the Rust bindings). */
 uint64_t pull_rtc_time_us(void);
 
+/* Logs for the server (docs/hub-api.md, POST /hub/logs): the last 64 KB of
+ * log text in PSRAM, and its last 2 KB also in RTC memory, which a crash
+ * restart keeps. Init once, early: ESP-IDF's own lines are copied from then
+ * on (esp_log_set_vprintf); the Rust logger appends its lines itself. */
+esp_err_t pull_log_init(void);
+void pull_log_append(const char *text, size_t len);
+/* The buffered log, oldest first; the newest `cap` bytes when it is longer. */
+size_t pull_log_read(char *out, size_t cap);
+/* The RTC tail as the last boot left it (before a crash restart), or 0. */
+size_t pull_log_prev_tail(char *out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

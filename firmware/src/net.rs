@@ -51,6 +51,8 @@ pub const KEY_PASS: &str = "wifi_pass";
 pub const KEY_SERVER: &str = "server";
 pub const KEY_TOKEN: &str = "token";
 pub const KEY_UPDATES: &str = "updates";
+/// The last `logs_wanted` the hub answered (unix seconds, as text).
+const KEY_LOGS_AT: &str = "logs_at";
 
 const HOTSPOT_SSID: &str = "PULL-setup";
 const STATE_EVERY_MS: u64 = 5 * 60_000;
@@ -216,6 +218,32 @@ fn call_limit(creds: &Creds, method: Method, path: &str, body: Option<&str>, max
     Ok((status, out))
 }
 
+/// Plain text to the server (the hub's log): status code only.
+fn post_text(creds: &Creds, path: &str, body: &[u8], reason: &str) -> Result<u16, String> {
+    let conn = EspHttpConnection::new(&http_cfg(Duration::from_secs(20))).map_err(|e| e.to_string())?;
+    let mut client = Client::wrap(conn);
+    let url = format!("{}{}", creds.server, path);
+    let auth = format!("Bearer {}", creds.token);
+    let len = body.len().to_string();
+    let build = ota::build().to_string();
+    // SAFETY: plain ESP-IDF call.
+    let up = (unsafe { sys::esp_timer_get_time() } / 1000).to_string();
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("X-Firmware-Version", ota::version()),
+        ("Content-Type", "text/plain; charset=utf-8"),
+        ("Content-Length", len.as_str()),
+        ("X-Pull-Reason", reason),
+        ("X-Pull-Build", build.as_str()),
+        ("X-Pull-Uptime-Ms", up.as_str()),
+    ];
+    let mut req = client.request(Method::Post, &url, &headers).map_err(|e| e.to_string())?;
+    req.write_all(body).map_err(|e| format!("{e:?}"))?;
+    req.flush().map_err(|e| format!("{e:?}"))?;
+    let resp = req.submit().map_err(|e| e.to_string())?;
+    Ok(resp.status())
+}
+
 struct Net {
     wifi: BlockingWifi<EspWifi<'static>>,
     settings: Settings,
@@ -238,6 +266,10 @@ struct Net {
     /// download): installs without downloading again.
     downloaded: Option<String>,
     hotspot: Option<Hotspot>,
+    /// The last "Get logs" answered (the server's `logs_wanted`, stored).
+    logs_answered: Option<i64>,
+    /// After a crash restart: send the log once the server answers.
+    crash_log: bool,
 }
 
 /// Nearby networks for the setup page, shared with its HTTP handlers.
@@ -300,7 +332,10 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         available: None,
         downloaded,
         hotspot: None,
+        logs_answered: None,
+        crash_log: crate::logs::after_crash(),
     };
+    net.logs_answered = net.settings.get_str(KEY_LOGS_AT).and_then(|v| v.parse().ok());
     net.configure_station()?;
     let mut next_connect = 0;
     loop {
@@ -439,6 +474,14 @@ impl Net {
                         self.saved_version = Some(st.version.clone());
                     }
                     bags::sync(&st.images(), |path| fetch_image(&self.creds, path), |i| self.send(NetEvent::Input(i)));
+                    if let Some(t) = st.logs_wanted.filter(|t| self.logs_answered.is_none_or(|a| *t > a)) {
+                        self.logs_answered = Some(t);
+                        self.settings.set_str(KEY_LOGS_AT, &t.to_string());
+                        self.send_logs("request");
+                    }
+                    if std::mem::take(&mut self.crash_log) && self.send_logs("crash") {
+                        crate::logs::core_dump_sent();
+                    }
                 }
                 Err(e) => self.server_status(Some(format!("bad state: {e}"))),
             },
@@ -449,6 +492,20 @@ impl Net {
             Ok((s, _)) => self.server_status(Some(format!("HTTP {s}"))),
             Err(e) => self.server_status(Some(short_error(&e))),
         }
+    }
+
+    /// `POST /hub/logs` (`docs/hub-api.md`); true when the server took it.
+    /// Not retried: a later "Get logs" asks again.
+    fn send_logs(&mut self, reason: &str) -> bool {
+        let micra = self.settings.get_str(crate::settings::MICRA_TOKEN).unwrap_or_default();
+        let body = crate::logs::collect(reason, &[&self.creds.pass, &self.creds.token, &micra]);
+        let res = post_text(&self.creds, "/hub/logs", &body, reason);
+        match &res {
+            Ok(201) => info!("logs sent ({reason}, {} bytes)", body.len()),
+            Ok(s) => warn!("logs ({reason}): HTTP {s}"),
+            Err(e) => warn!("logs ({reason}): {e}"),
+        }
+        matches!(res, Ok(201))
     }
 
     /// Not queued: a setting change is only worth sending now (the server

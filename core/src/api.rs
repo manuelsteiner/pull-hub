@@ -48,6 +48,10 @@ pub struct HubState {
     /// The espresso machine this hub is assigned to (`docs/hub-api.md`).
     #[serde(default)]
     pub machine: Option<StateMachine>,
+    /// "Get logs" on the server (unix seconds), or null: the hub sends its
+    /// log once per new value (`POST /hub/logs`, `docs/hub-api.md`).
+    #[serde(default)]
+    pub logs_wanted: Option<Unix>,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -239,6 +243,17 @@ pub fn host_of(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn logs_wanted_is_read_and_optional() {
+        let with = br#"{"version":"v","server_time":1,"beans":[],"logs_wanted":1795873125}"#;
+        assert_eq!(HubState::parse(with).unwrap().logs_wanted, Some(1795873125));
+        let without = br#"{"version":"v","server_time":1,"beans":[],"logs_wanted":null}"#;
+        assert_eq!(HubState::parse(without).unwrap().logs_wanted, None);
+        let old = br#"{"version":"v","server_time":1,"beans":[]}"#;
+        assert_eq!(HubState::parse(old).unwrap().logs_wanted, None);
+    }
+
     use super::*;
     use crate::queue::{ShotId, ShotRecord};
 

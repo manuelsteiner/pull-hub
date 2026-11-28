@@ -87,6 +87,9 @@ The step-by-step plan with console commands and expected results is
   day: at 1.95 mA asleep ~2.4 -> ~8 days, at 0.5 mA ~5 -> ~8.5, at 0.2 mA ~7.5 -> ~9.
   Built 2026-11-28 (Settings: Never / 10 / 30 / 60 min, default 60; console `autooff <min>`;
   on USB it sleeps on instead). Estimate with two sessions a day: ~3.4 days -> ~5.5 days.
+  Bench on the battery connector with `autooff 1` (`backup/power/batt-autooff.csv`): awake 71 s,
+  asleep 59 s at 0.92 mA, the timer wake 1.1 s at ~47 mA, then off at 0.09 mA. Not yet seen:
+  the USB case (the console's reconnect resets the board, so it cannot be watched there).
   Awake (same setup, dark ready screen ~102 mA): the powered codec 13 mA (only closing it
   saves that, and a closed ES8311 needs hundreds of ms to play again: closed only when
   muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,

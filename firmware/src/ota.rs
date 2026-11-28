@@ -37,15 +37,14 @@ pub static BLE_OK: AtomicBool = AtomicBool::new(false);
 /// The release signing key's public half (`keys/hub-ota.pub.pem`).
 pub const PUBLIC_KEY: &str = include_str!("../../keys/hub-ota.pub.pem");
 
-/// `version` from Cargo.toml; a test build (`ota-release.sh image dev`) sets
-/// `PULL_VERSION` to it plus `-dev`, so the Info page shows which kind it is.
+/// `version` from Cargo.toml.
 pub fn version() -> &'static str {
-    option_env!("PULL_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    env!("CARGO_PKG_VERSION")
 }
 
-/// `[package.metadata.ota] build` in Cargo.toml: goes up with every release.
+/// The version as the number updates compare (`update::build_number`).
 pub fn build() -> u32 {
-    env!("PULL_BUILD").parse().expect("PULL_BUILD")
+    pull_core::update::build_number(version()).expect("version x.y.z (checked in build.rs)")
 }
 
 /// At boot: a build we tried to install that is not running was rolled back
@@ -53,7 +52,7 @@ pub fn build() -> u32 {
 pub fn note_rollback(settings: &mut Settings) {
     let Some(tried) = settings.get_u32(TRYING) else { return };
     if tried != build() {
-        warn!("OTA: build {tried} was rolled back, blocked");
+        warn!("OTA: {} was rolled back, blocked", pull_core::update::version_of(tried));
         settings.set_u32(BLOCKED, tried);
         settings.remove(TRYING);
     }

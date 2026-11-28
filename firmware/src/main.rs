@@ -96,7 +96,7 @@ fn main() {
         info!("boot latency: {ms} ms from the wake to the app clock");
     }
     let pending = ota::pending_verify();
-    info!("PULL hub {} build {} (wake: {wake:?}{})", ota::version(), ota::build(), if pending { ", new image: self-test" } else { "" });
+    info!("PULL hub {} (wake: {wake:?}{})", ota::version(), if pending { ", new image: self-test" } else { "" });
 
     let peripherals = Peripherals::take().expect("peripherals");
     let sysloop = EspSystemEventLoop::take().expect("event loop");
@@ -920,7 +920,8 @@ impl App {
             ["ota"] => {
                 let pending = ota::pending_verify();
                 let blocked = ota::blocked(&self.settings);
-                println!("running {} build {} (pending verify: {pending}), update ready: {:?}, blocked build: {blocked:?}", ota::version(), ota::build(), self.status.update_ready);
+                let blocked = blocked.map(pull_core::update::version_of);
+                println!("running {} (pending verify: {pending}), update ready: {:?}, blocked: {blocked:?}", ota::version(), self.status.update_ready);
             }
             _ => println!("unknown command '{line}' (try help)"),
         }

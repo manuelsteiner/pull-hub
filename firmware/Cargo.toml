@@ -6,10 +6,8 @@ resolver = "2"
 rust-version = "1.82"
 license = "MIT OR Apache-2.0"
 
-# Every release for updates over Wi-Fi raises `build` by at least 1 (the hub
-# installs only a higher build); `version` is for display. tools/ota-release.sh.
-[package.metadata.ota]
-build = 36
+# Every release raises `version`; the build number the hub compares comes from
+# it (pull_core::update::build_number). tools/ota-release.sh, docs/updates.md.
 
 [[bin]]
 name = "pull-firmware"

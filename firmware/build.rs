@@ -28,13 +28,12 @@ fn main() {
     println!("cargo:rerun-if-changed=src/secrets.example.rs");
     std::fs::copy(&src, Path::new(&out).join("secrets.rs")).expect("copy secrets");
 
-    // The release build number: `build = N` under `[package.metadata.ota]`.
-    println!("cargo:rerun-if-changed=Cargo.toml");
-    let toml = std::fs::read_to_string("Cargo.toml").expect("Cargo.toml");
-    let section = toml.split("[package.metadata.ota]").nth(1).expect("[package.metadata.ota] in Cargo.toml");
-    let build: u32 = section
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("build = ")?.trim().parse().ok())
-        .expect("build = N under [package.metadata.ota]");
-    println!("cargo:rustc-env=PULL_BUILD={build}");
+    // The build number comes from the version (pull_core::update::build_number,
+    // called at run time): refuse here a version it cannot read.
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let parts: Vec<Option<u32>> = version.split('.').map(|p| p.parse().ok().filter(|n| *n <= 999)).collect();
+    assert!(
+        parts.len() == 3 && parts.iter().all(Option::is_some),
+        "version {version:?}: must be x.y.z, each part 0-999 (it becomes the build number)"
+    );
 }

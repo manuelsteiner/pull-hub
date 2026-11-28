@@ -120,9 +120,8 @@ pub fn collect(reason: &str, secrets: &[&str]) -> Vec<u8> {
         )
     };
     let header = format!(
-        "PULL hub {} build {}, {reason}\nup {} s, reset reason {reset}\nRAM: internal {} KB free (largest {} KB), PSRAM {} KB free\n",
+        "PULL hub {}, {reason}\nup {} s, reset reason {reset}\nRAM: internal {} KB free (largest {} KB), PSRAM {} KB free\n",
         crate::ota::version(),
-        crate::ota::build(),
         up_ms / 1000,
         internal / 1024,
         block / 1024,

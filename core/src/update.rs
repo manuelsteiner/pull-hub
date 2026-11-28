@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! <host>/hub/manifest.json      signed, points to the one current image
-//! <host>/hub/hub-<build>.bin
+//! <host>/hub/hub-<version>.bin
 //! <host>/hub/dev/...           a test board (setting with a path)
 //! ```
 //!
@@ -24,9 +24,9 @@ pub const PRODUCT: &str = "hub";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
     pub product: String,
-    /// For display only.
+    /// "0.1.36".
     pub version: String,
-    /// Goes up with every release; the only thing compared.
+    /// The version as a number ([`build_number`]); the only thing compared.
     pub build: u32,
     pub file: String,
     pub size: u64,
@@ -99,8 +99,29 @@ fn hex(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Install only a higher build, and never one that was rolled back once.
+/// The build must be the version's number ([`build_number`]): a release
+/// script that computed it differently would confuse the rollback check.
 pub fn wanted(m: &Manifest, running: u32, blocked: Option<u32>) -> bool {
-    m.build > running && Some(m.build) != blocked
+    build_number(&m.version) == Some(m.build) && m.build > running && Some(m.build) != blocked
+}
+
+/// The build number of a version, so nobody has to count builds: the three
+/// parts, three digits each. "0.1.36" -> 1036, "3.3.2" -> 3003002. One
+/// version is published once; a new image is a new version. The same rule is
+/// in `tools/ota-release.sh`. Builds up to 0.1.35 were counted by hand (up to
+/// 36), all lower than any number from here.
+pub fn build_number(version: &str) -> Option<u32> {
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok().filter(|n| *n <= 999));
+    let (major, minor, patch) = (parts.next()??, parts.next()??, parts.next()??);
+    if parts.next().is_some() || major > 4000 {
+        return None;
+    }
+    Some((major * 1000 + minor) * 1000 + patch)
+}
+
+/// The version a build number stands for (logs: a blocked build).
+pub fn version_of(build: u32) -> String {
+    format!("{}.{}.{}", build / 1_000_000, build / 1000 % 1000, build % 1000)
 }
 
 /// URLs to try for `file` from the update setting: a bare host
@@ -173,13 +194,29 @@ vIWNNMMe9l2wohmbT5RjB4OcBGjpl6UlBNGCAgf988npCyB3f47MXckPOQ==
     }
 
     #[test]
+    fn build_numbers_follow_the_version() {
+        assert_eq!(build_number("0.1.36"), Some(1036));
+        assert_eq!(build_number("3.3.2"), Some(3003002));
+        assert_eq!(build_number("1.0.0"), Some(1000000));
+        assert!(build_number("0.1.36").unwrap() > 36, "above the hand-counted builds");
+        assert!(build_number("0.9.999") < build_number("0.10.0"));
+        for bad in ["", "0.1", "0.1.2.3", "0.1.x", "0.1.1000", "0.1.36-dev", "4001.0.0"] {
+            assert_eq!(build_number(bad), None, "{bad}");
+        }
+        assert_eq!(version_of(1036), "0.1.36");
+        assert_eq!(version_of(36), "0.0.36");
+    }
+
+    #[test]
     fn only_higher_builds_never_a_blocked_one() {
-        let m = Manifest::verified(json("0.3.2", "hub-7.bin", SIG).as_bytes(), TEST_KEY).unwrap();
-        assert!(wanted(&m, 6, None));
-        assert!(!wanted(&m, 7, None));
-        assert!(!wanted(&m, 8, None));
-        assert!(!wanted(&m, 6, Some(7)));
-        assert!(wanted(&m, 6, Some(5)));
+        let mut m = Manifest::verified(json("0.3.2", "hub-7.bin", SIG).as_bytes(), TEST_KEY).unwrap();
+        assert!(!wanted(&m, 6, None), "build 7 is not the number of 0.3.2");
+        m.build = 3002;
+        assert!(wanted(&m, 36, None));
+        assert!(!wanted(&m, 3002, None));
+        assert!(!wanted(&m, 3003, None));
+        assert!(!wanted(&m, 36, Some(3002)));
+        assert!(wanted(&m, 36, Some(1035)));
     }
 
     #[test]

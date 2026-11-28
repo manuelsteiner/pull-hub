@@ -17,12 +17,11 @@ a URL with a path is the folder itself. Set the test board to
 `https://updates.example.com/hub/dev` and it fetches `/hub/dev/manifest.json` (setup page, or
 console `updates <url>`). Test builds go into `hub/dev/` first.
 
-Versions are plain `x.y.z` and count on in one sequence with the builds in both folders; a test
-build shows `x.y.z-dev` (file `hub-x.y.z-dev.bin`). `tools/ota-release.sh image dev` makes one
-for `hub/dev`: version from Cargo.toml plus `-dev`, built with the memory checks
-of `firmware/sdkconfig.debug`, its ELF kept in `backup/elf/` for decoding crash dumps, and the
-upload commands printed for `hub/dev`. Promoting a tested build to `hub/` means copying its two
-files (the signature covers the file name, not the folder).
+Versions are plain `x.y.z` (each part 0-999), and every image published is a new version:
+the channels (`hub/dev` on staging, `hub/` on production) tell test and release apart, not
+the version. `tools/ota-release.sh image dev` makes a debug build of the same version for
+`hub/dev` (memory checks of `firmware/sdkconfig.debug`, its ELF kept in `backup/elf/` for
+decoding crash dumps); a release afterwards needs the next version.
 A test board on the bench can keep
 Bluetooth off (console `ble off`), so it never takes the ShotStopper's connection from the hub in
 use. To promote one, copy the same two files into `hub/` (`.bin` first): the
@@ -34,7 +33,7 @@ signature covers the file name, not the folder, so it stays valid.
 {
   "product": "hub",
   "version": "0.3.2",
-  "build": 7,
+  "build": 3002,
   "file": "hub-0.3.2.bin",
   "size": 1234567,
   "sha256": "<64 hex, lowercase>",
@@ -43,9 +42,12 @@ signature covers the file name, not the folder, so it stays valid.
 }
 ```
 
-- `build` goes up with every release. The hub installs only a build higher than its own
-  (`[package.metadata.ota] build` in `firmware/Cargo.toml`) and never a build it rolled back
-  once. `version` is only displayed ("Update 0.3.2 ready", "Updated to 0.3.2").
+- `build` is the version as a number, three digits per part: 0.3.2 -> 3002, 0.1.36 -> 1036
+  (`pull_core::update::build_number`, the same rule in `tools/ota-release.sh`); nobody
+  counts builds by hand. The hub installs only a build higher than its own, only one that
+  matches its version, and never one it rolled back once. Builds up to 0.1.35 were counted by
+  hand (up to 36), so the first computed one (0.1.36 = 1036) is higher than all of them.
+  Everything people see shows the version ("Update 0.3.2 ready", "Updated to 0.3.2").
 - `file` is a plain file name in the same folder (`[A-Za-z0-9._-]`).
 - `sig` is ECDSA P-256 / SHA-256 over `product|build|version|file|size|sha256`, with the values
   exactly as in the manifest. The hub checks it against `keys/hub-ota.pub.pem` (compiled in)
@@ -88,7 +90,7 @@ is a setting, not a constant: any host or mirror serving signed files works.
 
 ## Releasing
 
-1. Raise `build` under `[package.metadata.ota]` in `firmware/Cargo.toml` (and `version`), commit.
+1. Raise `version` in `firmware/Cargo.toml`, commit.
 2. In `pull-dev`: `tools/ota-release.sh image` (release build, app image without bootloader), or `image dev` for a test build.
 3. Where the private key is: `tools/ota-release.sh sign [key.pem]`. It checks that the key
    matches `keys/hub-ota.pub.pem`, signs, verifies the signature with the public key and writes
@@ -101,7 +103,7 @@ is a setting, not a constant: any host or mirror serving signed files works.
    board first: `tools/ota-release.sh upload dev http://192.168.100.11:8092`, then
    `tools/ota-release.sh upload main` (production)
    (`upload` alone only stores it). A build stored earlier is served from a channel with
-   `tools/ota-release.sh serve main <build>` (dev to main without a second upload). A
+   `tools/ota-release.sh serve main <version>` (dev to main without a second upload). A
    channel never goes back to a lower build: hubs only install higher ones. The key is a
    pull-web firmware upload key (Settings, Firmware, Upload keys), in
    `~/.config/pull-ota/pull-web-<host>-<port>.key` or `$PULL_FIRMWARE_KEY`; production

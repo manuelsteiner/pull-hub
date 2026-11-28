@@ -582,13 +582,14 @@ impl Net {
             Err(e) => return warn!("update check: {e}"),
         };
         let blocked = ota::blocked(&self.settings);
-        info!("OTA: host has build {} ({}), running {}{}", m.build, m.version, ota::build(), blocked.map_or(String::new(), |b| format!(", {b} blocked")));
+        let blocked_text = blocked.map_or(String::new(), |b| format!(", {} blocked", update::version_of(b)));
+        info!("OTA: host has {}, running {}{blocked_text}", m.version, ota::version());
         if !update::wanted(&m, ota::build(), blocked) {
             return;
         }
         // Only the manifest now: the image downloads when the hub goes to
         // sleep (flash writes stall the UI; then nobody is looking).
-        info!("OTA: build {} ({}) available, downloads at the next sleep", m.build, m.version);
+        info!("OTA: {} available, downloads at the next sleep", m.version);
         self.send(NetEvent::UpdateAvailable(m.version.clone()));
         self.available = Some((m, scheme));
     }
@@ -604,7 +605,7 @@ impl Net {
             warn!("OTA: nothing to download");
             return self.send(NetEvent::UpdateDownloaded(false));
         };
-        info!("OTA: downloading build {} ({} bytes)", m.build, m.size);
+        info!("OTA: downloading {} ({} bytes)", m.version, m.size);
         let ok = match self.download(&m, scheme) {
             Ok(()) => {
                 self.settings.set_str(ota::READY_VERSION, &m.version);

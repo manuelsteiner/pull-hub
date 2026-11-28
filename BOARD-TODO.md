@@ -9,6 +9,20 @@ The step-by-step plan with console commands and expected results is
   Waveshare demo; factory backup `backup/board2-factory-2026-11-27.bin` (read twice, identical).
   V2 like the hub. Runs test builds (0.1.26-dev.1 by cable, 2026-11-27) with Bluetooth off
   (`ble off`) and the update folder `hub/dev` (`updates https://…/hub/dev`).
+- [ ] **Soak test "a day of coffee"** (planned 2026-11-28, after ShotStopper 3.3.4 and hub
+  0.1.37), to replace the 300 wake cycles as the release test. Built into every firmware but
+  inert, like `autocycle` (the tested image is the shipped one); console `soak <days>` starts
+  it, it stops by itself. Each session, picked by a seed: wake, bean swipes (bag decode), a
+  simulated shot with the done screen and the save (sometimes offline: queue, then sync),
+  sometimes Settings with a theme switch (the rebuild), Machine and Info pages, rarely the
+  hotspot and an update check, then idle, sleep animation, timer sleep to the next session. With
+  the ShotStopper simulator on the NUC's adapter for BLE. Measured: internal RAM free and largest
+  block, PSRAM, lowest free stack per task, frame time, wake latency, log errors, panics and
+  other resets; per session and min/max over the run, plus the trend (a leak). Report: console
+  `soak report` and a hub log to pull-web at the end. Pass: 0 panics, every task >= 4 KB stack
+  free, internal RAM above the hotspot's need (~30 KB), no downward trend. ~30 sessions a
+  "day" (~20 min); 3 days per release, overnight for big changes. The real paddle and the Micra
+  stay a short manual check.
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).
 - [ ] Frame rate while the bag slides and turns into the grams (ready screen).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.

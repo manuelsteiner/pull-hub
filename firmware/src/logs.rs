@@ -24,6 +24,9 @@ impl Log for HubLogger {
         if !self.enabled(r.metadata()) {
             return;
         }
+        if r.level() <= Level::Warn {
+            crate::soak::note_warning();
+        }
         let l = match r.level() {
             Level::Error => 'E',
             Level::Warn => 'W',

@@ -19,6 +19,7 @@ mod power;
 mod powertest;
 mod reed;
 mod settings;
+mod soak;
 mod store;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -91,6 +92,7 @@ fn main() {
 
     let wake = power::wake_cause();
     diag::on_boot();
+    soak::on_boot();
     power::cpu_scaling();
     if let Some(ms) = power::boot_latency_ms() {
         info!("boot latency: {ms} ms from the wake to the app clock");
@@ -408,9 +410,45 @@ impl App {
     /// update installs before: the hub downloads it behind the sleep
     /// animation and asks for `InstallUpdate`.)
     fn sleep(&mut self) {
+        // Bench soak test: this sleep ends a session; the next wakes on a timer.
+        if soak::session_due() {
+            soak::end_session();
+            self.soak_finish();
+            if soak::session_due() {
+                power::arm_auto_off(false);
+                return self.sleep_for(Some(soak::GAP_S));
+            }
+        }
         let m = auto_off_minutes(&self.settings);
         power::arm_auto_off(m > 0);
         self.sleep_for((m > 0).then(|| m * 60));
+    }
+
+    /// After the soak test's last session (once): the theme back, the report
+    /// into the log and the log to the server.
+    fn soak_finish(&mut self) {
+        let Some(theme) = soak::take_finish() else { return };
+        self.settings.set_u32(settings::THEME, theme);
+        self.input(Input::ThemeMode(ThemeMode::from_u32(theme)));
+        for line in soak::report().lines() {
+            info!("{line}");
+        }
+        let _ = self.net.send(NetCmd::SendLogs("soak test".into()));
+    }
+
+    /// One step of the soak test's session.
+    fn soak_step(&mut self, step: soak::Step) {
+        match step {
+            soak::Step::Drag { x1, y1, x2, y2, steps } => display::drag_line(x1, y1, x2, y2, steps),
+            soak::Step::Shot(secs) => self.sim_valve(secs),
+            // The last session stays awake to send the report (the idle
+            // timeout sleeps afterwards); the others sleep like BOOT.
+            soak::Step::End if soak::last_session() => {
+                soak::end_session();
+                self.soak_finish();
+            }
+            soak::Step::End => self.input(Input::SleepButton),
+        }
     }
 
     /// Bench: one change of the awake test (powertest.rs, AWAKE_STEPS).
@@ -585,6 +623,12 @@ impl App {
         let mut next_tz = now_ms() + 60_000;
         let mut diag_checked = false;
         let mut powertest_checked = false;
+        let soak_start = now_ms();
+        let mut soak_steps = if soak::session_due() { soak::session() } else { Vec::new() };
+        if !soak_steps.is_empty() {
+            info!("soak: session with {} steps", soak_steps.len());
+        }
+        self.soak_finish(); // a run that ended in a sleep: report it now
         let mut awake_step_until = None;
         loop {
             if !powertest_checked && now_ms() > powertest::AWAKE_MS.min(powertest::AWAKE_SETTLE_MS) {
@@ -603,6 +647,10 @@ impl App {
             }
             if awake_step_until.is_some_and(|t| now_ms() > t) {
                 self.sleep_for(Some(3));
+            }
+            while soak_steps.first().is_some_and(|(at, _)| now_ms() >= soak_start + at) {
+                let (_, step) = soak_steps.remove(0);
+                self.soak_step(step);
             }
             if !diag_checked && now_ms() > 5_000 {
                 diag_checked = true;
@@ -851,6 +899,22 @@ impl App {
                 power::LAST_LATENCY_MS.load(std::sync::atomic::Ordering::Relaxed),
                 diag::report()
             ),
+            ["soak"] | ["soak", "report"] => println!("{}", soak::report()),
+            ["soak", "stop"] => {
+                soak::stop();
+                println!("{}", soak::report());
+            }
+            ["soak", days] => match days.parse::<u32>() {
+                Ok(d) if d > 0 => {
+                    // SAFETY: plain ESP-IDF call.
+                    let seed = unsafe { sys::esp_random() };
+                    let theme = self.settings.get_u32(settings::THEME).unwrap_or(0);
+                    soak::start(d, seed, theme);
+                    println!("soak: {} sessions ({d} day(s)), seed {seed}; ask with 'soak report' (no USB needed)", d * soak::SESSIONS_PER_DAY);
+                    self.sleep_for(Some(2));
+                }
+                _ => println!("soak <days> | soak report | soak stop"),
+            },
             ["autocycle", "stop"] => {
                 diag::stop();
                 println!("{}", diag::report());

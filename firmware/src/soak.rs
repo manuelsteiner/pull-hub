@@ -1,0 +1,347 @@
+//! Bench soak test "a day of coffee" (console `soak <days>`): the hub runs
+//! sessions like real use, by itself, without USB. Each wake is one session,
+//! picked by a seed: bean swipes (bag images), often a simulated shot with the
+//! done screen and its save, sometimes the system center (Settings with a
+//! theme switch, the rebuild that once overflowed the UI stack; Machine; Info),
+//! rarely the setup hotspot; then the BOOT-button sleep with its animation and
+//! a timer wake into the next session. Inert unless started, like `autocycle`
+//! (the tested image is the shipped one); it stops by itself.
+//!
+//! Measured per session, kept in RTC memory through deep sleep and panic
+//! restarts: internal RAM (lowest since boot, largest block), PSRAM, the UI
+//! and main stacks' low-water marks, the wake latency, warnings and errors in
+//! the log, panics and other resets, and internal RAM per session for the
+//! trend (a leak). Console `soak report`; at the end the report goes into the
+//! hub log and the log to the server (pull-web, hub logs).
+//!
+//! The simulated shots are saved like real ones (the dev board is on
+//! staging). The theme it switches is put back at the end.
+
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+
+use esp_idf_svc::sys;
+
+/// Sessions per "day" (about 20 minutes of bench time).
+pub const SESSIONS_PER_DAY: u32 = 30;
+/// Asleep between sessions.
+pub const GAP_S: u32 = 4;
+/// Pass limits.
+const MIN_STACK_FREE: u32 = 4 * 1024;
+const MIN_INTERNAL_KB: u32 = 30;
+
+const MAGIC: u32 = 0x534f_414b;
+const TREND_LEN: usize = 256;
+
+#[link_section = ".rtc_noinit"]
+static ARMED: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static LEFT: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static DONE: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static SEED: AtomicU32 = AtomicU32::new(0);
+/// The stored theme before the run (put back at the end).
+#[link_section = ".rtc_noinit"]
+static THEME_BEFORE: AtomicU32 = AtomicU32::new(0);
+/// The end was reported (the report logged and sent, the theme put back).
+#[link_section = ".rtc_noinit"]
+static REPORTED: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static BOOTS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static PANICS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static OTHER: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static WARNINGS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MIN_INTERNAL: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MIN_BLOCK: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MIN_PSRAM: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MIN_UI_STACK: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MIN_MAIN_STACK: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static MAX_WAKE_MS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static SHOTS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static THEMES: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static HOTSPOTS: AtomicU32 = AtomicU32::new(0);
+/// Internal RAM low-water mark (KB) per session, for the trend.
+#[link_section = ".rtc_noinit"]
+static TREND: [AtomicU16; TREND_LEN] = [const { AtomicU16::new(0) }; TREND_LEN];
+
+pub fn armed() -> bool {
+    ARMED.load(Relaxed) == MAGIC
+}
+
+/// Console `soak <days>`: from the next session on (the caller sleeps).
+pub fn start(days: u32, seed: u32, theme_before: u32) {
+    for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS] {
+        c.store(0, Relaxed);
+    }
+    for c in [&MIN_INTERNAL, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK] {
+        c.store(u32::MAX, Relaxed);
+    }
+    for t in &TREND {
+        t.store(0, Relaxed);
+    }
+    LEFT.store(days.max(1) * SESSIONS_PER_DAY, Relaxed);
+    REPORTED.store(0, Relaxed);
+    SEED.store(seed | 1, Relaxed);
+    THEME_BEFORE.store(theme_before, Relaxed);
+    ARMED.store(MAGIC, Relaxed);
+}
+
+pub fn stop() {
+    LEFT.store(0, Relaxed);
+}
+
+/// Count this boot (call once, early).
+pub fn on_boot() {
+    if !armed() {
+        return;
+    }
+    BOOTS.fetch_add(1, Relaxed);
+    // SAFETY: plain ESP-IDF call.
+    let r = unsafe { sys::esp_reset_reason() };
+    if crate::logs::after_crash() {
+        PANICS.fetch_add(1, Relaxed);
+    } else if r != sys::esp_reset_reason_t_ESP_RST_DEEPSLEEP {
+        OTHER.fetch_add(1, Relaxed);
+    }
+}
+
+/// A warning or error was logged (the hub's own logger).
+pub fn note_warning() {
+    if armed() && LEFT.load(Relaxed) > 0 {
+        WARNINGS.fetch_add(1, Relaxed);
+    }
+}
+
+/// A session is due at this wake.
+pub fn session_due() -> bool {
+    armed() && LEFT.load(Relaxed) > 0
+}
+
+/// Once, after the last session: the theme stored before the run (to put
+/// back); the caller then logs [`report`] and sends the log.
+pub fn take_finish() -> Option<u32> {
+    if !armed() || LEFT.load(Relaxed) > 0 || REPORTED.swap(MAGIC, Relaxed) == MAGIC {
+        return None;
+    }
+    Some(THEME_BEFORE.load(Relaxed))
+}
+
+/// The session's last step comes next (it ends the run).
+pub fn last_session() -> bool {
+    armed() && LEFT.load(Relaxed) == 1
+}
+
+/// One step of a session, `at` ms after it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// A finger from (x1, y1) to (x2, y2), one sample per UI frame.
+    Drag { x1: i32, y1: i32, x2: i32, y2: i32, steps: u32 },
+    /// The valve open this many seconds (a shot from 8 s on).
+    Shot(u64),
+    /// Take the measurements and sleep (BOOT button, from the ready screen).
+    End,
+}
+
+fn tap(x: i32, y: i32) -> Step {
+    Step::Drag { x1: x, y1: y, x2: x, y2: y, steps: 2 }
+}
+
+/// Small xorshift: the session's choices.
+struct Rng(u32);
+
+impl Rng {
+    fn next(&mut self) -> u32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        x
+    }
+    /// True with `percent` % chance.
+    fn chance(&mut self, percent: u32) -> bool {
+        self.next() % 100 < percent
+    }
+    fn range(&mut self, lo: u32, hi: u32) -> u32 {
+        lo + self.next() % (hi - lo + 1)
+    }
+}
+
+/// This wake's session. Coordinates as on the screen (ui/examples/trial.rs):
+/// pull down from the top edge, the menu tiles, Settings' Theme tile and
+/// Setup row, Back. Each part ends on the ready screen.
+pub fn session() -> Vec<(u64, Step)> {
+    let n = DONE.load(Relaxed);
+    let mut r = Rng((SEED.load(Relaxed) ^ n.wrapping_mul(0x9e37_79b9)) | 1);
+    r.next();
+    let mut s = Vec::new();
+    let mut t: u64 = 3_500; // after the wake animation
+    let add = |s: &mut Vec<(u64, Step)>, t: &mut u64, step: Step, then_ms: u64| {
+        s.push((*t, step));
+        *t += then_ms;
+    };
+    let pull_down = Step::Drag { x1: 184, y1: 4, x2: 184, y2: 300, steps: 20 };
+    let push_up = Step::Drag { x1: 184, y1: 300, x2: 184, y2: 4, steps: 20 };
+    // Bean swipes, both ways (bag images decode).
+    for _ in 0..r.range(1, 4) {
+        let (a, b) = if r.chance(60) { (300, 60) } else { (60, 300) };
+        add(&mut s, &mut t, Step::Drag { x1: a, y1: 224, x2: b, y2: 224, steps: 12 }, 1_500);
+    }
+    if r.chance(75) {
+        let secs = u64::from(r.range(25, 34));
+        SHOTS.fetch_add(1, Relaxed);
+        // The shot, the done screen with its countdown, back to ready.
+        add(&mut s, &mut t, Step::Shot(secs), secs * 1000 + 16_000);
+    }
+    let part = r.range(0, 99);
+    if part < 25 {
+        // Settings, the theme tile once or twice (each a full rebuild).
+        THEMES.fetch_add(1, Relaxed);
+        add(&mut s, &mut t, pull_down, 1_500);
+        add(&mut s, &mut t, tap(184, 198), 1_500);
+        for _ in 0..r.range(1, 2) {
+            add(&mut s, &mut t, tap(100, 108), 3_000);
+        }
+        add(&mut s, &mut t, push_up, 2_000);
+    } else if part < 45 {
+        // Machine page, a scroll.
+        add(&mut s, &mut t, pull_down, 1_500);
+        add(&mut s, &mut t, tap(75, 198), 1_500);
+        add(&mut s, &mut t, Step::Drag { x1: 184, y1: 380, x2: 184, y2: 150, steps: 12 }, 1_500);
+        add(&mut s, &mut t, push_up, 2_000);
+    } else if part < 60 {
+        // Info page.
+        add(&mut s, &mut t, pull_down, 1_500);
+        add(&mut s, &mut t, tap(295, 198), 2_000);
+        add(&mut s, &mut t, push_up, 2_000);
+    } else if part < 66 {
+        // The setup hotspot (its server needs the most internal RAM), then
+        // closing stops it.
+        HOTSPOTS.fetch_add(1, Relaxed);
+        add(&mut s, &mut t, pull_down, 1_500);
+        add(&mut s, &mut t, tap(184, 198), 1_500);
+        add(&mut s, &mut t, Step::Drag { x1: 184, y1: 400, x2: 184, y2: 100, steps: 12 }, 1_500);
+        add(&mut s, &mut t, tap(60, 315), 15_000);
+        add(&mut s, &mut t, push_up, 3_000);
+    }
+    add(&mut s, &mut t, Step::End, 0);
+    s
+}
+
+fn lower(a: &AtomicU32, v: u32) {
+    a.fetch_min(v, Relaxed);
+}
+
+/// The session's measurements, before it sleeps; counts it done.
+pub fn end_session() {
+    // SAFETY: plain ESP-IDF and FreeRTOS calls (read-only statistics).
+    let (internal_min, block, psram_min, main_stack) = unsafe {
+        let caps = sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT;
+        (
+            sys::heap_caps_get_minimum_free_size(caps) as u32,
+            sys::heap_caps_get_largest_free_block(caps) as u32,
+            sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_SPIRAM) as u32,
+            sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()),
+        )
+    };
+    lower(&MIN_INTERNAL, internal_min);
+    lower(&MIN_BLOCK, block);
+    lower(&MIN_PSRAM, psram_min);
+    lower(&MIN_MAIN_STACK, main_stack);
+    if let Some(ui) = crate::diag::ui_stack_free() {
+        lower(&MIN_UI_STACK, ui);
+    }
+    MAX_WAKE_MS.fetch_max(crate::power::LAST_LATENCY_MS.load(Relaxed), Relaxed);
+    let n = DONE.fetch_add(1, Relaxed) as usize;
+    if let Some(slot) = TREND.get(n) {
+        slot.store((internal_min / 1024).min(u32::from(u16::MAX)) as u16, Relaxed);
+    }
+    let _ = LEFT.fetch_update(Relaxed, Relaxed, |l| l.checked_sub(1));
+    log::info!(
+        "soak: session {} done, internal RAM low {} KB (largest block {} KB), UI stack free {} B",
+        n + 1,
+        internal_min / 1024,
+        block / 1024,
+        crate::diag::ui_stack_free().unwrap_or(0)
+    );
+}
+
+/// Average of the first and the last few sessions' internal RAM (KB).
+fn trend() -> Option<(u32, u32)> {
+    let n = (DONE.load(Relaxed) as usize).min(TREND_LEN);
+    if n < 6 {
+        return None;
+    }
+    let v: Vec<u32> = TREND[..n].iter().map(|a| u32::from(a.load(Relaxed))).collect();
+    let k = (n / 4).max(3);
+    let avg = |s: &[u32]| s.iter().sum::<u32>() / s.len() as u32;
+    Some((avg(&v[..k]), avg(&v[n - k..])))
+}
+
+/// The report: counts, minimums, the trend and whether it passed.
+pub fn report() -> String {
+    if !armed() {
+        return "soak: not started".into();
+    }
+    let kb = |a: &AtomicU32| a.load(Relaxed) / 1024;
+    let stack = |a: &AtomicU32| match a.load(Relaxed) {
+        u32::MAX => "?".to_string(),
+        v => format!("{v} B"),
+    };
+    let (panics, other, done, left) = (PANICS.load(Relaxed), OTHER.load(Relaxed), DONE.load(Relaxed), LEFT.load(Relaxed));
+    let trend = trend();
+    let mut fails = Vec::new();
+    if panics > 0 {
+        fails.push(format!("{panics} panics"));
+    }
+    for (name, a) in [("UI", &MIN_UI_STACK), ("main", &MIN_MAIN_STACK)] {
+        let v = a.load(Relaxed);
+        if v != u32::MAX && v < MIN_STACK_FREE {
+            fails.push(format!("{name} stack {v} B free"));
+        }
+    }
+    if MIN_INTERNAL.load(Relaxed) != u32::MAX && kb(&MIN_INTERNAL) < MIN_INTERNAL_KB {
+        fails.push(format!("internal RAM down to {} KB", kb(&MIN_INTERNAL)));
+    }
+    if let Some((first, last)) = trend {
+        if last + 4 < first {
+            fails.push(format!("internal RAM trend {first} -> {last} KB"));
+        }
+    }
+    let verdict = match (left, fails.is_empty()) {
+        (0, true) => "PASSED".to_string(),
+        (0, false) => format!("FAILED: {}", fails.join(", ")),
+        (_, true) => "running, fine so far".to_string(),
+        (_, false) => format!("running, failing: {}", fails.join(", ")),
+    };
+    format!(
+        "soak: {verdict}\n\
+         sessions {done} done, {left} left ({} shots, {} theme switches, {} hotspots); {} boots, {panics} panics, {other} other resets, {} warnings/errors logged\n\
+         internal RAM low {} KB, largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
+         internal RAM trend (first vs last sessions): {}",
+        SHOTS.load(Relaxed),
+        THEMES.load(Relaxed),
+        HOTSPOTS.load(Relaxed),
+        BOOTS.load(Relaxed),
+        WARNINGS.load(Relaxed),
+        kb(&MIN_INTERNAL),
+        kb(&MIN_BLOCK),
+        kb(&MIN_PSRAM),
+        stack(&MIN_UI_STACK),
+        stack(&MIN_MAIN_STACK),
+        MAX_WAKE_MS.load(Relaxed),
+        trend.map_or("too few sessions".into(), |(a, b)| format!("{a} -> {b} KB")),
+    )
+}

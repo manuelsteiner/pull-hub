@@ -17,9 +17,15 @@ static FAKE_TOUCH: Mutex<VecDeque<(i32, i32)>> = Mutex::new(VecDeque::new());
 
 /// Queue a straight drag from (x, y1) to (x, y2) in `steps` samples.
 pub fn drag(x: i32, y1: i32, y2: i32, steps: u32) {
+    drag_line(x, y1, x, y2, steps);
+}
+
+/// A scripted finger from (x1, y1) to (x2, y2), one sample per UI frame.
+pub fn drag_line(x1: i32, y1: i32, x2: i32, y2: i32, steps: u32) {
     let mut q = FAKE_TOUCH.lock().unwrap();
-    for i in 0..=steps as i32 {
-        q.push_back((x, y1 + (y2 - y1) * i / steps.max(1) as i32));
+    let n = steps.max(1) as i32;
+    for i in 0..=n {
+        q.push_back((x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n));
     }
 }
 

@@ -70,6 +70,8 @@ pub enum NetCmd {
     /// Change pre-brewing / pre-infusion (`PUT /hub/machine/pre-extraction`);
     /// answered with `Input::PreExtractionSet` or `Input::PreExtractionFailed`.
     PreExtraction(pull_core::preext::PreChange),
+    /// Send the log to the server now (`POST /hub/logs`, the reason given).
+    SendLogs(String),
 }
 
 /// To the main loop: hub inputs and facts for the Info page.
@@ -345,6 +347,9 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
                 NetCmd::StopHotspot => net.stop_hotspot(),
                 NetCmd::DownloadUpdate => net.download_update(),
                 NetCmd::PreExtraction(c) => net.put_pre_extraction(c),
+                NetCmd::SendLogs(reason) => {
+                    net.send_logs(&reason);
+                }
             }
         }
         net.poll_hotspot();

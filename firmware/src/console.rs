@@ -29,6 +29,8 @@ commands:
   stack                the UI thread's stack that was never used (a theme switch rebuilds the UI: the peak)
   boot                 wake cause, reset reason (4 = panic), uptime, autocycle counts
   autocycle <n|stop>   bench: sleep 3 s and wake by itself n times, counting panics (no USB needed)
+  soak <days|report|stop>  bench: a day of coffee, 30 sessions a day like real use (swipes, shots,
+                       settings and theme, hotspot), measuring RAM, stacks, wake time, warnings (soak.rs)
   off                  power off through the AXP2101
   sim shot <s> | sim flush   inject a shot (valve open for <s> seconds) or a 3 s flush
   sim stopper <0-4>    inject a ShotStopper status

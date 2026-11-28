@@ -108,18 +108,18 @@ impl Toggle {
     fn new(parent: &mut Node, fonts: &Fonts, x: i32, w: i32, kind: IconKind, name: &str) -> Toggle {
         let mut node = Node::container(parent, x, 0, w, TOGGLE_H);
         node.set_radius(R);
+        // The icon in line with the name; the state under both gets the width.
         let mut icon = Icon::new(&mut node, kind);
         let (iw, ih) = (icon.w, icon.h);
-        icon.place(PAD, (TOGGLE_H - ih) / 2);
         let mut t = Text::new(&mut node, fonts.body13_medium, color::TEXT);
         t.set_text(name);
         let value = Text::new(&mut node, fonts.small, color::MUTED);
-        let tx = PAD + iw + 12;
         let (l1, l2) = (t.font.line_height, value.font.line_height);
         let y0 = (TOGGLE_H - l1 - l2) / 2;
-        t.node().set_pos(tx, y0);
+        icon.place(PAD, y0 + (l1 - ih) / 2);
+        t.node().set_pos(PAD + iw + 8, y0);
         let mut v = value;
-        v.node().set_pos(tx, y0 + l1);
+        v.node().set_pos(PAD, y0 + l1);
         Toggle { node, icon, name: t, value: v, x }
     }
 

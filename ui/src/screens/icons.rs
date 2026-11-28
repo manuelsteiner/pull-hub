@@ -15,9 +15,9 @@ pub enum IconKind {
     MiniPaddle,
     /// Low battery (amber level), 18 x 10.
     Battery,
-    /// The system center's battery line, 22 x 12: the level as a bar (amber
-    /// when low, green on USB), a bolt while charging (see
-    /// [`Icon::draw_battery`]).
+    /// The system center's battery line, 22 x 12: a grey outline with the
+    /// level as a grey bar (amber when low), a green bolt instead while
+    /// charging (see [`Icon::draw_battery`]).
     BatteryLevel,
     /// Green check, 14 x 14 ("Updated to x.y.z").
     Check,
@@ -94,7 +94,7 @@ const fn fill(d: &'static str, c: u32) -> Shape {
 /// The battery line's icon (18 x 10 viewBox): body, nub and bolt.
 const BATTERY_BODY: &str = "M2.75 .75 H13.25 A2 2 0 0 1 15.25 2.75 V7.25 A2 2 0 0 1 13.25 9.25 H2.75 A2 2 0 0 1 .75 7.25 V2.75 A2 2 0 0 1 2.75 .75 Z";
 const BATTERY_NUB: &str = "M16.8 3.2 H17.2 A.6 .6 0 0 1 17.8 3.8 V6.2 A.6 .6 0 0 1 17.2 6.8 H16.8 A.6 .6 0 0 1 16.2 6.2 V3.8 A.6 .6 0 0 1 16.8 3.2 Z";
-const BATTERY_BOLT: &str = "M9.1 .9 L5.4 5.5 H7.9 L6.9 9.1 L10.6 4.5 H8.1 Z";
+const BATTERY_BOLT: &str = "M8.9 2.2 L6.3 5.3 H8 L7.3 7.8 L10 4.7 H8.3 Z";
 
 /// Mini paddle wedge (prototype `MINI`), 24 x 24 viewBox, pivot (12, 5).
 const MINI_WEDGE: &str = "M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z";
@@ -346,8 +346,8 @@ impl Icon {
         }
     }
 
-    /// The battery at `percent`: the outline, a bar as long as the charge
-    /// (amber when `low`, green on USB) and a bolt while charging.
+    /// The battery at `percent`: the outline and a bar as long as the charge
+    /// (amber when `low`), or a green bolt while charging.
     pub fn draw_battery(&mut self, percent: u8, power: Power, low: bool) {
         if self.battery == Some((percent, power, low)) {
             return;
@@ -361,21 +361,17 @@ impl Icon {
         for p in shape(BATTERY_NUB) {
             self.canvas.fill(&p, color::MUTED, 1.0);
         }
-        let level = match (power, low) {
-            (Power::Charging | Power::Charged, _) => color::GREEN,
-            (Power::Battery, true) => color::AMBER,
-            (Power::Battery, false) => color::TEXT,
-        };
-        let w = (11.0 * f32::from(percent.min(100)) / 100.0).max(1.2);
-        for p in shape(&format!("M2.5 2.5 H{x} V7.5 H2.5 Z", x = 2.5 + w)) {
-            self.canvas.fill(&p, level, 1.0);
-        }
+        // A line icon like the status row's: grey, colour only when it means
+        // something (amber: low; green: the charging bolt, then no bar).
         if power == Power::Charging {
-            // A dark rim first, so the bolt reads over the bar.
-            let bolt = shape(BATTERY_BOLT);
-            self.canvas.stroke(&bolt, 1.4 * s, color::BG, 1.0);
-            for p in &bolt {
-                self.canvas.fill(p, color::TEXT, 1.0);
+            for p in shape(BATTERY_BOLT) {
+                self.canvas.fill(&p, color::GREEN, 1.0);
+            }
+        } else {
+            let level = if low && power == Power::Battery { color::AMBER } else { color::MUTED };
+            let w = (10.0 * f32::from(percent.min(100)) / 100.0).max(1.2);
+            for p in shape(&format!("M3 3 H{x} V7 H3 Z", x = 3.0 + w)) {
+                self.canvas.fill(&p, level, 1.0);
             }
         }
         self.canvas.commit();

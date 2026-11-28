@@ -95,15 +95,19 @@ is a setting, not a constant: any host or mirror serving signed files works.
    `firmware/target/ota/hub/{manifest.json, hub-<version>.bin}` and prints the upload
    commands.
 4. To pull-web (it stores every build and serves `<host>/hub/manifest.json` and
-   `<host>/hub/dev/…` itself): `tools/ota-release.sh upload main` or `upload dev`
+   `<host>/hub/dev/…` itself). The dev board takes its updates from staging's dev channel
+   (`http://192.168.100.11:8092/hub/dev`), the kitchen hub from production's main channel
+   (`http://192.168.100.11:8091`); production has no dev channel. A release goes to the dev
+   board first: `tools/ota-release.sh upload dev http://192.168.100.11:8092`, then
+   `tools/ota-release.sh upload main` (production)
    (`upload` alone only stores it). A build stored earlier is served from a channel with
    `tools/ota-release.sh serve main <build>` (dev to main without a second upload). A
    channel never goes back to a lower build: hubs only install higher ones. The key is a
    pull-web firmware upload key (Settings, Firmware, Upload keys), in
    `~/.config/pull-ota/pull-web-<host>-<port>.key` or `$PULL_FIRMWARE_KEY`; production
-   (8091) and staging (8092) each have their own store and keys.
-   Or by hand to the web.lan update folder: the `.bin` first and `manifest.json` last, into `/hub/` on the update host. The server
-   must send a `Content-Length` (plain static files do).
+   (8091) and staging (8092) each have their own store; the key "ota-release.sh" was copied
+   to both (2026-11-28), so revoking it means revoking it on each. The hubs no longer use
+   the old web.lan update folder (the ShotStopper still does).
 
 New key pair (only if the old one is lost; every hub then needs a cable flash with the new
 public key):

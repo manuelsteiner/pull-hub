@@ -10,7 +10,8 @@
 #
 # upload/serve use a pull-web firmware upload key (Settings, Firmware, Upload keys):
 # $PULL_FIRMWARE_KEY, else ~/.config/pull-ota/pull-web-<host>-<port>.key (never in the repo).
-# Server default: production, http://192.168.100.11:8091 (staging: :8092).
+# Server default: production, http://192.168.100.11:8091 (main channel only: the kitchen hub).
+# The dev board is on staging's dev channel: upload dev http://192.168.100.11:8092.
 #
 # Raise `build` under [package.metadata.ota] in firmware/Cargo.toml (and `version`) first.
 # Versions are x.y.z (Cargo.toml). `image dev` makes a test build for hub/dev, version

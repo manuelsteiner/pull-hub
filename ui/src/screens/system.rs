@@ -900,13 +900,9 @@ impl SystemCenter {
     }
 
     pub fn set_info(&mut self, info: &SystemInfo) {
-        let first = if info.machine {
-            Some(Tile::Machine)
-        } else if info.clean {
-            Some(Tile::Clean)
-        } else {
-            None
-        };
+        // Always Machine (cleaning lives on its page): a tile that turned into
+        // Clean while the Micra was not heard from yet invited a mistaken flush.
+        let first = Some(Tile::Machine);
         self.layout_tiles(first);
         self.machine.set_cleaning(info.clean);
         let m = &mut self.menu;

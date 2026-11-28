@@ -613,9 +613,11 @@ fn main() {
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
-            (4800, Step::Tap((74, 150))),   // Clean tile
-            (6300, Step::Tap((184, 314))),  // With detergent
-            (8000, Step::Drag { a: (230, 250), b: (230, 250), ms: 1100 }),  // hold anywhere
+            (4800, Step::Tap((74, 150))),   // Machine tile
+            (5300, Step::Drag { a: (184, 400), b: (184, 40), ms: 250 }),  // to the end of the list
+            (6000, Step::Tap((184, 300))),  // Cleaning
+            (7000, Step::Tap((184, 314))),  // With detergent
+            (8200, Step::Drag { a: (230, 250), b: (230, 250), ms: 1100 }),  // hold anywhere
             // 8 cycles: done at about 9.1 + 22.5 s.
             (34000, Step::Drag { a: (150, 230), b: (150, 230), ms: 1100 }),
             (38500, Step::Drag { a: (184, 300), b: (184, 300), ms: 1100 }),

@@ -172,8 +172,8 @@ pub struct SystemInfo {
     pub rows: Vec<InfoRow>,
     /// Show the Clean tile (the ShotStopper takes remote runs).
     pub clean: bool,
-    /// A Micra is set up (the server sent its token): the first tile is
-    /// Machine, whose page also leads to cleaning.
+    /// A Micra is set up (the server sent its token). The system center's
+    /// first tile is Machine either way; its page leads to cleaning.
     pub machine: bool,
 }
 

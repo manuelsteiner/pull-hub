@@ -230,6 +230,11 @@ async fn session(
 
 fn forward(inputs: Vec<Input>, tx: &Sender<Input>) {
     for i in inputs {
+        // The ShotStopper's own update (sent on change only): in the hub's
+        // log, so pull-web's log page shows it without USB.
+        if let Input::StopperUpdate(Some(u)) = &i {
+            info!("ShotStopper update: {}, state {:?}{}", u.text(), u.state, if u.old_host { ", fell back to the old host" } else { "" });
+        }
         let _ = tx.send(i);
     }
 }

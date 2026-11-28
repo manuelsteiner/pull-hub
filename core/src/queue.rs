@@ -73,6 +73,17 @@ pub struct ShotRecord {
     pub target_g: Option<u16>,
     pub bean_id: Option<String>,
     pub stopped_by: StoppedBy,
+    /// Pre-brewing as the machine had it (`None`: off or not known). The
+    /// duration still runs from the paddle: the server works out first drops
+    /// after the pause and shades the phases in the charts.
+    pub pre_brew: Option<PreBrew>,
+}
+
+/// Pre-brewing times, tenths of a second: water on, then the pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreBrew {
+    pub in_ds: u16,
+    pub out_ds: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,7 +254,9 @@ impl Queue {
         for op in &self.ops {
             match op {
                 Op::Create(r) => {
-                    w.u8(1);
+                    // Tag 5 only with pre-brewing, so a queue without it stays
+                    // readable by older firmware (a rollback).
+                    w.u8(if r.pre_brew.is_some() { 5 } else { 1 });
                     w.str(r.id.as_str());
                     w.opt_i64(r.started_at);
                     w.u32(r.duration_ds);
@@ -255,6 +268,10 @@ impl Queue {
                         StoppedBy::Paddle => 1,
                         StoppedBy::Hub => 2,
                     });
+                    if let Some(p) = r.pre_brew {
+                        w.u16(p.in_ds);
+                        w.u16(p.out_ds);
+                    }
                 }
                 Op::SetBean { id, bean_id } => {
                     w.u8(2);
@@ -291,8 +308,9 @@ impl Queue {
         let n = r.u32()? as usize;
         let mut ops = Vec::with_capacity(n.min(Self::CAPACITY));
         for _ in 0..n {
-            let op = match r.u8()? {
-                1 => Op::Create(ShotRecord {
+            let tag = r.u8()?;
+            let op = match tag {
+                1 | 5 => Op::Create(ShotRecord {
                     id: r.id()?,
                     started_at: r.opt_i64()?,
                     duration_ds: r.u32()?,
@@ -305,6 +323,7 @@ impl Queue {
                         2 => StoppedBy::Hub,
                         _ => return Err(DecodeError::Invalid),
                     },
+                    pre_brew: if tag == 5 { Some(PreBrew { in_ds: r.u16()?, out_ds: r.u16()? }) } else { None },
                 }),
                 2 => Op::SetBean { id: r.id()?, bean_id: r.opt_str()? },
                 3 => Op::SetYield { id: r.id()?, yield_dg: r.u16()? },
@@ -456,6 +475,20 @@ mod tests {
     }
 
     #[test]
+    fn pre_brew_survives_a_restart_and_old_queues_still_read() {
+        let mut q = Queue::new();
+        q.push_shot(ShotRecord { pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(1, None) });
+        q.push_shot(shot(2, None));
+        let bytes = q.encode();
+        let back = Queue::decode(&bytes).unwrap();
+        assert_eq!(back.encode(), bytes);
+        // Without pre-brewing the record is written as before (tag 1).
+        let mut old = Queue::new();
+        old.push_shot(shot(3, None));
+        assert_eq!(old.encode()[8], 1);
+    }
+
+    #[test]
     fn curves_round_trip_and_never_crowd_out_shots() {
         let mut q = Queue::new();
         q.push_shot(shot(1, None));
@@ -472,6 +505,7 @@ mod tests {
 
     fn shot(n: u8, bean: Option<&str>) -> ShotRecord {
         ShotRecord {
+            pre_brew: None,
             id: id(n),
             started_at: Some(1_790_000_000 + n as i64),
             duration_ds: 286,

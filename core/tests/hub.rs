@@ -1110,6 +1110,28 @@ mod micra {
     }
 
     #[test]
+    fn a_shot_keeps_the_pre_brew_setting() {
+        use pull_core::preext::PreMode;
+        let mut s = Sim::ready();
+        s.send(Input::PreExtraction(Some(pull_core::preext::PreExtraction { mode: Some(PreMode::PreBrewing), ..pre() })));
+        s.clear();
+        let start = s.t;
+        s.run(start + 25_000, true);
+        s.run(start + 25_100, false);
+        let saved = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
+        assert_eq!(saved.pre_brew, Some(pull_core::queue::PreBrew { in_ds: 20, out_ds: 30 }));
+        // Off: nothing saved with the next shot.
+        s.send(Input::PreExtraction(Some(pull_core::preext::PreExtraction { mode: Some(PreMode::Disabled), ..pre() })));
+        s.clear();
+        let start = s.t + 5_000;
+        s.run(start, false);
+        s.run(start + 25_000, true);
+        s.run(start + 25_100, false);
+        let saved = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
+        assert_eq!(saved.pre_brew, None);
+    }
+
+    #[test]
     fn no_pre_infusion_without_a_login() {
         use pull_core::preext::PreChange;
         let mut s = Sim::ready();

@@ -91,6 +91,14 @@ WebP as uploaded; 404 when the bean has none. The hub decodes it with
 is `stopper` (at the weight or max time), `paddle` (the paddle went back) or
 `hub` ("Hold to stop" on a shot started from the hub).
 
+`pre_brew` (added 2026-11-28, left out when pre-brewing is off or not known):
+`{"in": 1.5, "out": 3.0}`, the machine's pre-brewing seconds (pump on, then the
+pause) as the server last read them (`machine.pre_extraction`). `duration_ds`
+stays the time from the paddle. The server shows the phases in the charts,
+works out first drops after the pause (from the first 1 g rise over the
+weight at the pause's end) and mentions 1 g or more that came through during
+pre-brewing.
+
 | Status | Meaning | Queue |
 |---|---|---|
 | 201 `{"created": true, "bean_missing": false}` | stored | `ack` |

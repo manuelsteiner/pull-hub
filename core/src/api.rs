@@ -117,6 +117,9 @@ struct ShotBody<'a> {
     target_g: Option<u16>,
     bean_id: Option<&'a str>,
     stopped_by: &'static str,
+    /// Seconds: `{"in": 1.5, "out": 3.0}`; left out when off or not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pre_brew: Option<serde_json::Value>,
 }
 
 /// An HTTP request for a queued operation: method, path, JSON body.
@@ -148,6 +151,7 @@ pub fn request(op: &Op) -> Request {
                     StoppedBy::Paddle => "paddle",
                     StoppedBy::Hub => "hub",
                 },
+                pre_brew: r.pre_brew.map(|p| serde_json::json!({ "in": f64::from(p.in_ds) / 10.0, "out": f64::from(p.out_ds) / 10.0 })),
             };
             Request { method: Method::Post, path: "/hub/shots".into(), body: serde_json::to_string(&body).unwrap_or_default() }
         }
@@ -273,6 +277,7 @@ mod tests {
             target_g: Some(36),
             bean_id: Some("b1".into()),
             stopped_by: StoppedBy::Stopper,
+            pre_brew: None,
         }));
         assert_eq!(r.method, Method::Post);
         assert_eq!(r.path, "/hub/shots");
@@ -280,6 +285,19 @@ mod tests {
         assert_eq!(v["id"], "abcdefghij12345");
         assert_eq!(v["yield_dg"], serde_json::Value::Null);
         assert_eq!(v["stopped_by"], "stopper");
+        assert!(v.get("pre_brew").is_none());
+        let pb = request(&Op::Create(ShotRecord {
+            id: id.clone(),
+            started_at: None,
+            duration_ds: 320,
+            yield_dg: None,
+            target_g: Some(36),
+            bean_id: None,
+            stopped_by: StoppedBy::Stopper,
+            pre_brew: Some(crate::queue::PreBrew { in_ds: 15, out_ds: 30 }),
+        }));
+        let v: serde_json::Value = serde_json::from_str(&pb.body).unwrap();
+        assert_eq!(v["pre_brew"], serde_json::json!({"in": 1.5, "out": 3.0}));
         let p = request(&Op::SetYield { id: id.clone(), yield_dg: 362 });
         assert_eq!((p.method, p.path.as_str(), p.body.as_str()), (Method::Patch, "/hub/shots/abcdefghij12345", r#"{"yield_dg":362}"#));
         let p = request(&Op::SetCurve { id: id.clone(), curve: crate::curve::CurveData { samples: vec![(1, 0), (2, -3)], total: 3 } });

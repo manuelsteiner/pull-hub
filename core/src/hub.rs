@@ -914,6 +914,15 @@ impl Hub {
         }
     }
 
+    /// Pre-brewing as the server last read it, if it is on.
+    fn pre_brew_now(&self) -> Option<crate::queue::PreBrew> {
+        let p = self.micra.pre?;
+        if p.mode != Some(crate::preext::PreMode::PreBrewing) {
+            return None;
+        }
+        Some(crate::queue::PreBrew { in_ds: p.prebrew_in?.value, out_ds: p.prebrew_out?.value })
+    }
+
     /// The Micra's state or link changed: the Machine page, the status row
     /// (no water, heating) and the Info row follow.
     fn micra_changed(&mut self, now: Ms, out: &mut Vec<Action>) {
@@ -1188,6 +1197,7 @@ impl Hub {
                 None if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) => StoppedBy::Stopper,
                 None => StoppedBy::Paddle,
             },
+            pre_brew: self.pre_brew_now(),
         };
         // The pulled bean becomes the default (until the phone picks another).
         if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {

@@ -460,7 +460,11 @@ pub fn register_staged(
         let pixels = unsafe { std::slice::from_raw_parts(px.cast::<u16>(), w * h) };
         // SAFETY: valid display pointer for this call.
         let last = unsafe { sys::lv_display_flush_is_last(disp) };
-        let rows = (st.dma[0].len().min(st.dma[1].len()) / w).max(1);
+        // An even number of rows per piece: the panel takes only areas that
+        // start on an even row (the rounder keeps LVGL's areas even, the
+        // pieces must stay so). Odd pieces drew lines across narrow areas
+        // such as the bag image while beans slid (2026-11-28).
+        let rows = ((st.dma[0].len().min(st.dma[1].len()) / w) & !1).max(2);
         let mut y = 0;
         while y < h {
             let n = rows.min(h - y);

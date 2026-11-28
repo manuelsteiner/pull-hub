@@ -68,7 +68,15 @@ The step-by-step plan with console commands and expected results is
   gauge, PMU ADC, ESP pad isolation, ESP RTC peripherals, display reset line, touch scan
   rate. With the PMU powered off the board still drew 1.3-3.3 mA on USB (charger probing
   for the missing battery), so most of the 1.95 mA is probably the USB input path. Next:
-  the battery connector at 3.8 V (pigtail on its way); battery 302025, 150 mAh.
+  the battery connector at 3.8 V; battery 302025, 150 mAh.
+  On the battery connector at 3.8 V (PPK2, no USB, 2026-11-28, 0.1.33 build 34 cable build,
+  `backup/power/batt-dark.csv`): powered off (PMU) 0.09 mA; asleep 0.94 mA, flat over 8 min,
+  no wakes (small 2-3 mA blips only); awake, dark ready screen 123-138 mA (= the same ~0.5 W
+  as 102 mA at 5 V); boot and Wi-Fi up to ~200 mA for 10 s. So on battery the USB input
+  path's ~1 mA is gone. Estimate with 10 min awake a day: ~45 mAh a day (half awake, half
+  asleep), ~3 days on 150 mAh; with auto power off after a while asleep, ~25 mAh a day,
+  ~6 days. Note: on battery alone the board starts only with PWR, and any break in the supply
+  (a new PPK2 session) powers it off.
   Idea (2026-11-28): auto power off after N min asleep (a timer wake that powers off
   through the PMU; then only PWR wakes it, not the paddle or touch). With 10 min awake a
   day: at 1.95 mA asleep ~2.4 -> ~8 days, at 0.5 mA ~5 -> ~8.5, at 0.2 mA ~7.5 -> ~9.

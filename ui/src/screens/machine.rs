@@ -280,7 +280,10 @@ pub struct MachinePage {
     level: Labelled,
     level_seg: Segments,
     pre: Labelled,
+    /// Off | Pre-brew | Pre-infuse, or Off | Pre-brew where pre-infusion
+    /// cannot be set; one shows.
     pre_seg: Segments,
+    pre_seg2: Segments,
     pre_rows: [StepRow; 2],
     /// How many of `pre_rows` show (pre-brewing 2, pre-infusion 1).
     pre_rows_shown: usize,
@@ -340,6 +343,7 @@ impl MachinePage {
 
         let mut pre = labelled(&mut content, fonts, "Pre-infusion", seg_y + SEG_H + 14);
         let pre_seg = Segments::new(&mut pre.node, fonts.small, &["Off", "Pre-brew", "Pre-infuse"], seg_y);
+        let pre_seg2 = Segments::new(&mut pre.node, fonts.small, &["Off", "Pre-brew"], seg_y);
         let mid1 = seg_y + SEG_H + 12 + BTN / 2;
         let pre_rows = [StepRow::new(&mut pre.node, fonts, mid1), StepRow::new(&mut pre.node, fonts, mid1 + BTN + 10)];
 
@@ -395,6 +399,7 @@ impl MachinePage {
             level_seg,
             pre,
             pre_seg,
+            pre_seg2,
             pre_rows,
             pre_rows_shown: 0,
             standby,
@@ -533,7 +538,12 @@ impl MachinePage {
         let mut pre_rows = 0;
         if let Some(p) = self.view.pre {
             let mode = p.mode;
-            self.pre_seg.set(mode.and_then(|m| PreMode::ALL.iter().position(|x| *x == m)), true);
+            let modes = p.modes();
+            let three = modes.len() == 3;
+            self.pre_seg.frame.set_hidden(!three);
+            self.pre_seg2.frame.set_hidden(three);
+            let seg = if three { &mut self.pre_seg } else { &mut self.pre_seg2 };
+            seg.set(mode.and_then(|m| modes.iter().position(|x| *x == m)), true);
             let (a, b, c) = self.pre_times();
             let fmt = |s: Secs| format!("{}.{} s", s.value / 10, s.value % 10);
             match mode {
@@ -739,8 +749,10 @@ impl MachinePage {
         if let (Some(t), Some(p)) = (self.y_pre, self.view.pre) {
             let rows = self.pre_rows_shown;
             if let Some(cy) = within(t, self.pre_h(rows)) {
-                if let Some(i) = self.pre_seg.hit(tx, cy) {
-                    let m = PreMode::ALL[i];
+                let modes = p.modes();
+                let seg = if modes.len() == 3 { &self.pre_seg } else { &self.pre_seg2 };
+                if let Some(i) = seg.hit(tx, cy) {
+                    let m = modes[i];
                     return (p.mode != Some(m)).then_some(Tap::Pre(PreChange::Mode(m)));
                 }
                 let (a, b, c) = self.pre_times();

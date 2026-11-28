@@ -171,6 +171,13 @@ impl PreExtraction {
         })
     }
 
+    /// The modes this machine takes: pre-infusion only when its time can be
+    /// set (a Micra on its tank reports 0-0 s).
+    pub fn modes(&self) -> Vec<PreMode> {
+        let infuse = self.preinfusion.is_some_and(|s| s.max > 0);
+        PreMode::ALL.into_iter().filter(|m| *m != PreMode::PreInfusion || infuse).collect()
+    }
+
     /// The change applied ahead of the server's answer (the page shows it at once).
     pub fn with(mut self, c: PreChange) -> PreExtraction {
         let set = |s: &mut Option<Secs>, v: u16| {
@@ -262,6 +269,14 @@ mod tests {
     #[test]
     fn unknown_mode_is_none_not_a_failure() {
         assert_eq!(parse(r#"{"mode":"Turbo"}"#).unwrap().mode, None);
+    }
+
+    #[test]
+    fn pre_infusion_only_when_it_can_be_set() {
+        assert_eq!(parse(STATE).unwrap().modes().len(), 3);
+        let micra = parse(r#"{"mode":"Disabled","prebrew":{"in":5.0,"out":5.0},"preinfusion":{"out":0.0},
+            "limits":{"prebrew":{"in":[1.0,9.0],"out":[1.0,9.0]},"preinfusion":{"out":[0.0,0.0]}},"step":0.1}"#).unwrap();
+        assert_eq!(micra.modes(), vec![PreMode::Disabled, PreMode::PreBrewing]);
     }
 
     #[test]

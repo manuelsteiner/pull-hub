@@ -643,6 +643,7 @@ fn main() {
             prebrew_out: secs(30, 10, 90),
             preinfusion: secs(40, 10, 250),
             step: 1,
+            offered: 0,
             error: None,
         };
         let mut s = hub_boot(ALL_UP);

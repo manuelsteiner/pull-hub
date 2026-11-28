@@ -15,6 +15,8 @@ Decided 2026-11-26. Built 2026-11-28 (not tried on the machine yet): `core/src/m
 | Wi-Fi, server URL, hub token, update host | the hub (`secrets.rs` default, setup page) | needed before the backend is reachable; only the hub needs them |
 | Coffee temperature, steam on and level, smart standby | the Micra itself | it stores them; hub and phone read and write the machine, nobody keeps a copy that could disagree |
 | Micra BLE token | the backend (a machine record) | every controller (hub, iOS app) needs the same value, and the Micra does not hand it out |
+| Pre-brewing / pre-infusion | the Micra, through La Marzocco's cloud | not over Bluetooth; pull-web holds the La Marzocco login and reads and writes it (`docs/hub-api.md`, `machine.pre_extraction`); this Micra on its tank offers Off and pre-brewing only (pre-infusion needs line pressure) |
+| La Marzocco login | the backend (write-only) | one place to fix when La Marzocco changes their app's sign-in; never on the hub or phone |
 
 The hub fetches the token like the bean data (`machine.ble_token` in `GET /hub/state`,
 `docs/hub-api.md`; built in pull-web, 2026-11-26) and keeps a copy in NVS (works offline and after a

@@ -43,6 +43,31 @@ machine when there is exactly one), or `null`. `ble_token` is the machine's Blue
 token changes `version`. The hub only reads it: there is no endpoint to send it back. The
 firmware keeps a copy in NVS (`micra_token`) for its Bluetooth visits (`HubState::micra_token`).
 
+`machine.pre_extraction` (pull-web, 2026-11-28) is pre-brewing / pre-infusion as pull-web last
+read it from La Marzocco's cloud (it holds the La Marzocco login; the hub never talks to the
+cloud), or `null` without a login there:
+
+```json
+{"mode": "Disabled", "modes": ["PreBrewing", "Disabled"],
+ "prebrew": {"in": 5.0, "out": 5.0}, "preinfusion": null,
+ "limits": {"prebrew": {"in": [1, 9], "out": [1, 9]}, "preinfusion": null},
+ "step": 0.1, "error": null, "at": 1795861189}
+```
+
+`mode`: `PreBrewing` (pump on for `in` s, then a pause of `out` s), `PreInfusion` (line pressure
+for `out` s; plumbed-in machines only) or `Disabled`. `modes`: what this machine offers. Values
+and limits come from La Marzocco. `error`: `null`, `signin`, `policy`, `unreachable`, or
+`offline` (the machine is switched off: not an error, the last values stay; the hub shows them
+dimmed). Read every 3 min and after a change; `at` does not change `version`. Parsed by
+`core::preext` (`HubState::pre_extraction`).
+
+`PUT /hub/machine/pre-extraction` with any of `{"mode", "prebrew": {"in", "out"}, "preinfusion":
+{"out"}}` (times only for the mode active after the change) answers 200 with the new object once
+La Marzocco shows it (up to 10 s), 400 `{"error": "inactive_mode" | "range"}`, 409 `not_configured`,
+or 502 with `signin | policy | unreachable | offline | rejected | timeout`. The hub sends it from
+the net thread, not queued (`Action::PreExtraction`, answered with `Input::PreExtractionSet` or
+`Input::PreExtractionFailed`).
+
 `image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
 `v` parameter is the file name, which changes with every upload, so the hub
 fetches an image only when the path is new.

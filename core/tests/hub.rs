@@ -1082,6 +1082,7 @@ mod micra {
             prebrew_out: Some(Secs { value: 30, min: 10, max: 90 }),
             preinfusion: Some(Secs { value: 40, min: 10, max: 250 }),
             step: 1,
+            offered: 0,
             error: None,
         }
     }

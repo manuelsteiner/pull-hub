@@ -30,9 +30,10 @@ pub const STALL_MS: u64 = 5_000;
 /// What a visit reads, in order.
 pub const READS: [&str; 4] = ["machineMode", "boilers", "tankStatus", "smartStandBy"];
 
-/// Coffee boiler target in tenths of a °C: the Micra's range and the step per tap.
-pub const COFFEE_MIN: u16 = 850;
-pub const COFFEE_MAX: u16 = 1040;
+/// Coffee boiler target in tenths of a °C: the Micra's range (La Marzocco's
+/// cloud reports 80-100 °C for it, 2026-11-28) and the step per tap.
+pub const COFFEE_MIN: u16 = 800;
+pub const COFFEE_MAX: u16 = 1000;
 pub const COFFEE_STEP: u16 = 5;
 
 /// The Micra's steam levels 1-3 as steam boiler targets (°C): over Bluetooth
@@ -296,7 +297,7 @@ mod tests {
 
     #[test]
     fn coffee_targets_stay_in_range_on_the_grid() {
-        assert_eq!(coffee_target(800), COFFEE_MIN);
+        assert_eq!(coffee_target(700), COFFEE_MIN);
         assert_eq!(coffee_target(1200), COFFEE_MAX);
         assert_eq!(coffee_target(932), 930);
         assert_eq!(MicraCmd::Coffee(930).json(), r#"{"name":"SettingBoilerTarget","parameter":{"identifier":"CoffeeBoiler1","value":93.0}}"#);

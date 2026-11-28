@@ -26,6 +26,10 @@ impl PreMode {
         }
     }
 
+    fn bit(self) -> u8 {
+        1 << PreMode::ALL.iter().position(|m| *m == self).unwrap_or(0)
+    }
+
     fn parse(s: &str) -> Option<PreMode> {
         PreMode::ALL.into_iter().find(|m| m.name() == s)
     }
@@ -104,6 +108,9 @@ pub struct PreExtraction {
     pub preinfusion: Option<Secs>,
     /// The step of all times (1 = 0.1 s).
     pub step: u16,
+    /// The modes this machine offers (bit 1 << the index in [`PreMode::ALL`]);
+    /// 0: not said (older servers), go by the limits.
+    pub offered: u8,
     pub error: Option<PreError>,
 }
 
@@ -144,6 +151,8 @@ struct Raw {
     #[serde(default)]
     step: Option<f64>,
     #[serde(default)]
+    modes: Option<Vec<String>>,
+    #[serde(default)]
     error: Option<String>,
 }
 
@@ -172,15 +181,20 @@ impl PreExtraction {
             prebrew_out: secs(r.prebrew.as_ref().and_then(|t| t.out), pb_lim.and_then(|l| l.out)),
             preinfusion: secs(r.preinfusion.as_ref().and_then(|t| t.out), pi_lim.and_then(|l| l.out)),
             step: r.step.map_or(1, tenths).max(1),
+            offered: r.modes.iter().flatten().filter_map(|m| PreMode::parse(m)).fold(0, |b, m| b | m.bit()),
             error: r.error.as_deref().map(PreError::parse),
         })
     }
 
-    /// The modes this machine takes: pre-infusion only when its time can be
-    /// set (a Micra on its tank reports 0-0 s).
+    /// The modes this machine offers, in [`PreMode::ALL`] order (a Micra on
+    /// its tank: no pre-infusion, that works on line pressure). Without the
+    /// server's list: pre-infusion when its time can be set.
     pub fn modes(&self) -> Vec<PreMode> {
         let infuse = self.preinfusion.is_some_and(|s| s.max > 0);
-        PreMode::ALL.into_iter().filter(|m| *m != PreMode::PreInfusion || infuse).collect()
+        PreMode::ALL
+            .into_iter()
+            .filter(|m| if self.offered != 0 { self.offered & m.bit() != 0 } else { *m != PreMode::PreInfusion || infuse })
+            .collect()
     }
 
     /// The change applied ahead of the server's answer (the page shows it at once).
@@ -274,6 +288,14 @@ mod tests {
     #[test]
     fn unknown_mode_is_none_not_a_failure() {
         assert_eq!(parse(r#"{"mode":"Turbo"}"#).unwrap().mode, None);
+    }
+
+    #[test]
+    fn the_server_says_which_modes() {
+        let micra = parse(r#"{"mode":"Disabled","modes":["PreBrewing","Disabled"],"prebrew":{"in":5.0,"out":5.0},"preinfusion":null,
+            "limits":{"prebrew":{"in":[1,9],"out":[1,9]},"preinfusion":null},"step":0.1,"error":null,"at":1}"#).unwrap();
+        assert_eq!(micra.modes(), vec![PreMode::Disabled, PreMode::PreBrewing]);
+        assert_eq!(micra.preinfusion, None);
     }
 
     #[test]

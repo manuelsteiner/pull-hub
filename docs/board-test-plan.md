@@ -13,7 +13,7 @@ board. Work through it in order; each step names the console command
 ## 1. First flash (milestone 1)
 
 1. Fill in `firmware/src/secrets.rs` (copy `secrets.example.rs`): Wi-Fi, server
-   URL, token from `pocketbase hub-add`. Without it the hub runs offline.
+   URL, token from pull-web (Settings, Hubs, New token). Without it the hub runs offline.
 2. `cd /work/firmware && cargo run --release` (writes the ESP-IDF bootloader
    with rollback, our partition table, the app to `ota_0`). No erase.
 3. Log: `PULL hub 0.1.0 (wake: PowerOn)`, both I2C scans, `Board revision: V…`.
@@ -122,14 +122,14 @@ If under ~30 frames/s: async flush with two buffers first (docs/ui-decision.md).
 0. Bags: log `bag for <id>: WxH` for each bean with a `hub_image`. Wake: the
    bag shows, then turns into the grams; swipe: smooth while the bag slides
    and fades (note the frame rate in the log). Deep sleep with Wi-Fi off
-   (stop the router or PocketBase): after the wake the beans and bags are
+   (stop the router or the server): after the wake the beans and bags are
    there at once (from `/q/state.json` and `/q/bags/`), not "No beans yet".
 
-1. Log `Wi-Fi: connected`, then the beans from PocketBase on the ready screen.
-2. Change a bean in the admin UI: the hub updates within a second or two (SSE).
-3. Stop PocketBase (`incus stop pull-pb`): amber cloud icon; pull a shot:
-   "Saved on hub"; `queue` shows it; start PocketBase: "1 shot synced",
-   the shot is in the `shots` collection.
+1. Log `Wi-Fi: connected`, then the beans from the server on the ready screen.
+2. Change a bean in pull-web: the hub updates within a second or two (SSE).
+3. Take the board's server away (the dev board: stop pull-web's staging instance, or
+   block the NUC): amber cloud icon; pull a shot: "Saved on hub"; `queue` shows it;
+   bring it back: "1 shot synced", the shot shows in pull-web.
 4. System center, Setup: QR code; join with the phone, the form opens (captive
    portal); "Device connected"; save: the hub uses the new settings.
    The network list fills within a few seconds (log `scan: N network(s)`);

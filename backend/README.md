@@ -1,5 +1,10 @@
 # Backend (PocketBase)
 
+**A local stand-in, not the hubs' server.** Since 2026-11-28 both hubs use pull-web
+(`~/Projects/pull-web`: production :8091, staging :8092), data and updates. This
+PocketBase version of the same hub API (`docs/hub-api.md`) stays for tests without
+pull-web; its data is test data only.
+
 PocketBase 0.40.6 in the Incus container `pull-pb`, with the hub API as JS
 hooks. Contract: `docs/hub-api.md`.
 

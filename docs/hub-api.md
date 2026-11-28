@@ -1,8 +1,10 @@
 # Hub API
 
-PocketBase JS hooks in `backend/pb_hooks/hub.pb.js`. Every route needs
-`Authorization: Bearer <token>`; `pocketbase hub-add <name> [tz_offset_s]`
-creates a hub and prints its token once (only its sha256 is stored).
+Served by pull-web (`~/Projects/pull-web`, production :8091, staging :8092); the
+PocketBase stand-in in `backend/pb_hooks/hub.pb.js` implements the same contract for
+local tests. Every route needs `Authorization: Bearer <token>`: pull-web makes one under
+Settings, Hubs, New token (the stand-in: `pocketbase hub-add <name> [tz_offset_s]`);
+it is shown once, only its sha256 is stored.
 Times are Unix seconds, durations tenths of a second, weights tenths of a gram.
 
 ## GET /hub/state
@@ -29,7 +31,7 @@ Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
 `tz` is the hub's time zone as a POSIX TZ rule (summer time included; `core/src/tz.rs`
 has the supported form). The hub works the local offset out from it, also when summer
 time starts or ends while the server is away. Empty: the hub uses `tz_offset_s`, a fixed
-offset. Set it with `pocketbase hub-tz <name> "<rule>"` (or `hub-add <name> <offset> <rule>`).
+offset. pull-web sets it with the hub (the stand-in: `pocketbase hub-tz <name> "<rule>"`).
 
 `beans` are the non-archived bags; `last_pulled_at` is the latest shot with
 that bean on any hub (`null` if never pulled). `pick` is the phone's pick for
@@ -74,7 +76,7 @@ fetches an image only when the path is new.
 
 ## GET /hub/beans/{id}/image
 
-The bag cutout fitted into 132 x 112 px (PocketBase thumb `132x112f`), PNG or
+The bag cutout fitted into 132 x 112 px (fit inside, as PocketBase's thumb `132x112f`), PNG or
 WebP as uploaded; 404 when the bean has none. The hub decodes it with
 `core::bag::decode_png` (PNG only), caches it on LittleFS and passes it on as
 `Input::BagImage`.

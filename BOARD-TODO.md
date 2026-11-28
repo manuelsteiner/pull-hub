@@ -69,8 +69,12 @@ The step-by-step plan with console commands and expected results is
   test instance, `PULL_SECRETS_FILE=backup/secrets-dev.rs PULL_FORCE_SERVER=1`): found as
   MICRA_MR028257, token from the server, sign-in, the four reads, heating -> Ready on the ready
   screen and no hold to start meanwhile, "No water" with the tank out (and its sounds): all fine.
-  A boot loop fixed on the way (two first `BLEDevice::take` at once, fab0dcf). Still open: the
-  commands below, steam level temperatures (switch levels in the La Marzocco app and read the
+  A boot loop fixed on the way (two first `BLEDevice::take` at once, fab0dcf). Commands, the
+  same day, each and back: coffee 93.0 -> 93.5 -> 93.0, steam level 1/2/3, standby 45/30 min,
+  steam off/on, power standby/on: all taken ("success"). La Marzocco's cloud read 126 °C as
+  Level1 and 128 °C as Level2 (131 °C = Level3 not read yet: set it, wait 2-3 min, ask
+  pull-web to read). A command right after a visit failed to connect (0xFFFF) and went out 12 s
+  later: now 1.5 s between a disconnect and the next connect, a retry after 2 s. Still open: steam level temperatures (switch levels in the La Marzocco app and read the
   steam target over Bluetooth; the cloud only knows Level1-3), the Machine page on the panel
   (looked fine to the user), pre-brewing changes from the hub (reads fine; this Micra offers
   Off and pre-brewing only):

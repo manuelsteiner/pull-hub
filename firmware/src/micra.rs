@@ -34,6 +34,11 @@ const VISIT: Duration = Duration::from_secs(10);
 /// After the Micra refused the token: try again this rarely (until a new token).
 const VISIT_REJECTED: Duration = Duration::from_secs(60);
 const SCAN_MS: i32 = 2_000;
+/// The Micra needs a moment after a disconnect: connecting again within a
+/// few ms failed ("0xFFFF", 2026-11-28, a command right after a visit).
+const SETTLE: Duration = Duration::from_millis(1_500);
+/// A visit with commands waiting failed: try again this soon.
+const RETRY: Duration = Duration::from_secs(2);
 const AUTH_TRIES: u32 = 10;
 const AUTH_WAIT_MS: u32 = 50;
 
@@ -96,6 +101,7 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
     let mut pending: Vec<MicraCmd> = Vec::new();
     let mut link = LinkState::NoToken;
     let mut next = Instant::now() + Duration::from_secs(3); // let the ShotStopper go first
+    let mut last_end = Instant::now();
     let report = |l: LinkState, link: &mut LinkState| {
         if l != *link {
             *link = l;
@@ -135,7 +141,12 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
             continue;
         }
         let cmds = std::mem::take(&mut pending);
+        let since = last_end.elapsed();
+        if since < SETTLE {
+            std::thread::sleep(SETTLE - since);
+        }
         let outcome = block_on(visit(device, &tok, &cmds));
+        last_end = Instant::now();
         next = Instant::now() + VISIT;
         match outcome {
             Ok(Visit::Read(s)) => {
@@ -146,14 +157,18 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
                 if l == LinkState::TokenRejected {
                     next = Instant::now() + VISIT_REJECTED;
                 }
-                // Commands that could not go out wait for the next visit.
-                if l == LinkState::NotFound {
+                // Commands that could not go out wait for the next visit (soon).
+                if l == LinkState::NotFound && !cmds.is_empty() {
+                    next = Instant::now() + RETRY;
                     pending.extend(cmds);
                 }
                 report(l, &mut link);
             }
             Err(e) => {
                 warn!("Micra: visit failed: {e}");
+                if !cmds.is_empty() {
+                    next = Instant::now() + RETRY;
+                }
                 pending.extend(cmds);
                 report(LinkState::NotFound, &mut link);
             }

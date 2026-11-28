@@ -114,12 +114,12 @@ impl Toggle {
         let mut t = Text::new(&mut node, fonts.body13_medium, color::TEXT);
         t.set_text(name);
         let value = Text::new(&mut node, fonts.small, color::MUTED);
-        let (l1, l2) = (t.font.line_height, value.font.line_height);
-        let y0 = (TOGGLE_H - l1 - l2) / 2;
+        let (l1, l2, gap) = (t.font.line_height, value.font.line_height, 5);
+        let y0 = (TOGGLE_H - l1 - gap - l2) / 2;
         icon.place(PAD, y0 + (l1 - ih) / 2);
         t.node().set_pos(PAD + iw + 8, y0);
         let mut v = value;
-        v.node().set_pos(PAD, y0 + l1);
+        v.node().set_pos(PAD, y0 + l1 + gap);
         Toggle { node, icon, name: t, value: v, x }
     }
 

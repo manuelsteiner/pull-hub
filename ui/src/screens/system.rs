@@ -612,6 +612,15 @@ impl SystemCenter {
         self.settings.auto_off()
     }
 
+    /// The automatic sleep (seconds idle, 0 = never).
+    pub fn set_idle_sleep(&mut self, seconds: u16) {
+        self.settings.set_idle_sleep(seconds);
+    }
+
+    pub fn idle_sleep(&self) -> u16 {
+        self.settings.idle_sleep()
+    }
+
     pub fn muted(&self) -> bool {
         self.settings.muted()
     }
@@ -676,6 +685,7 @@ impl SystemCenter {
                 SettingsTap::Brightness(p) => Some(UiEvent::BrightnessSet(p)),
                 SettingsTap::Volume(v) => Some(UiEvent::VolumeSet(v)),
                 SettingsTap::AutoOff(m) => Some(UiEvent::AutoOffSet(m)),
+                SettingsTap::IdleSleep(s) => Some(UiEvent::IdleSleepSet(s)),
                 SettingsTap::Setup => {
                     if self.hotspot.is_none() {
                         self.setup_starting(now);

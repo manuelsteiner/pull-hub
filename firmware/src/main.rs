@@ -167,7 +167,8 @@ fn main() {
     let muted = settings.get_u32(settings::MUTED) == Some(1);
     let audio = audio::Audio::start(board.bus.raw(), if muted { 0 } else { volume });
     let _ = ui.send(UiCommand::Volume { level: volume, muted });
-    let _ = ui.send(UiCommand::AutoOff(pull_core::ui::auto_off_choice(auto_off_minutes(&settings))));
+    let _ = ui.send(UiCommand::AutoOff(auto_off_choice(auto_off_minutes(&settings))));
+    let _ = ui.send(UiCommand::IdleSleep(idle_sleep_seconds(&settings)));
     let mut app = App {
         hub,
         no_reed,
@@ -311,6 +312,7 @@ impl App {
             info!("stay awake: on (console: awake off)");
             self.input(Input::StayAwake(true));
         }
+        self.input(Input::IdleSleep(idle_sleep_seconds(&self.settings)));
         self.input(Input::Boot { cause: self.wake.cause(), battery_percent: self.battery, updated_to });
     }
 
@@ -618,6 +620,10 @@ impl App {
                             info!("automatic power off: {}", if m == 0 { "never".to_string() } else { format!("after {m} min asleep") });
                             self.settings.set_u32(settings::AUTO_OFF, u32::from(m));
                         }
+                        if let UiEvent::IdleSleepSet(s) = e {
+                            info!("automatic sleep: {}", if s == 0 { "never".to_string() } else { format!("after {s} s idle") });
+                            self.settings.set_u32(settings::IDLE_SLEEP, u32::from(s));
+                        }
                         self.input(Input::Ui(e));
                     }
                     Err(TryRecvError::Empty) => break,
@@ -864,7 +870,7 @@ impl App {
             ["autooff", m] if m.parse::<u32>().is_ok() => {
                 let m: u32 = m.parse().unwrap_or(0);
                 self.settings.set_u32(settings::AUTO_OFF, m);
-                let _ = self.ui.send(UiCommand::AutoOff(pull_core::ui::auto_off_choice(m)));
+                let _ = self.ui.send(UiCommand::AutoOff(auto_off_choice(m)));
                 println!("automatic power off after {m} min asleep (0 = never, stored)");
             }
             ["awake", v @ ("on" | "off")] => {
@@ -942,6 +948,18 @@ pub fn log_ram(after: &str) {
 }
 
 /// EXPERIMENT: the stored sound volume (default 50: quiet, a kitchen early).
+/// Seconds idle before the ready screen sleeps (0 = never).
+fn idle_sleep_seconds(settings: &Settings) -> u16 {
+    use pull_core::ui::{choice, IDLE_SLEEP_CHOICES, IDLE_SLEEP_DEFAULT};
+    settings.get_u32(settings::IDLE_SLEEP).map_or(IDLE_SLEEP_DEFAULT, |v| choice(&IDLE_SLEEP_CHOICES, v, IDLE_SLEEP_DEFAULT))
+}
+
+/// A stored power-off value as one of the Settings page's choices.
+fn auto_off_choice(minutes: u32) -> u16 {
+    use pull_core::ui::{choice, AUTO_OFF_CHOICES, AUTO_OFF_DEFAULT};
+    choice(&AUTO_OFF_CHOICES, minutes, AUTO_OFF_DEFAULT)
+}
+
 /// Minutes asleep before the automatic power-off (0 = never).
 fn auto_off_minutes(settings: &Settings) -> u32 {
     settings.get_u32(settings::AUTO_OFF).unwrap_or(u32::from(pull_core::ui::AUTO_OFF_DEFAULT))

@@ -1,9 +1,11 @@
 //! The Settings page of the system center: appearance and sound as tiles
-//! that switch on a tap, brightness, volume and the automatic power-off as
-//! − value + rows, and the way to Wi-Fi setup, in the Machine page's list (it scrolls with its
+//! that switch on a tap, brightness, volume, the automatic sleep and the
+//! automatic power-off as − value + rows, and the way to Wi-Fi setup, in the Machine page's list (it scrolls with its
 //! title; Back floats over it).
 
-use pull_core::ui::{auto_off_step, ThemeMode, AUTO_OFF_DEFAULT, BRIGHTNESS_MIN};
+use pull_core::ui::{
+    step_choice, ThemeMode, AUTO_OFF_CHOICES, AUTO_OFF_DEFAULT, BRIGHTNESS_MIN, IDLE_SLEEP_CHOICES, IDLE_SLEEP_DEFAULT,
+};
 
 use super::clean::{caps, set_caps};
 use super::icons::IconKind;
@@ -24,6 +26,8 @@ pub enum Tap {
     Mute(bool),
     Brightness(u8),
     Volume(u8),
+    /// Seconds idle before the ready screen sleeps (0 = never).
+    IdleSleep(u16),
     /// Minutes asleep before the hub switches off (0 = never).
     AutoOff(u16),
     Setup,
@@ -39,20 +43,18 @@ pub struct SettingsPage {
     brightness_row: StepRow,
     volume: Labelled,
     volume_row: StepRow,
-    auto_off: Labelled,
-    auto_off_row: StepRow,
+    idle_sleep: ChoiceRow,
+    auto_off: ChoiceRow,
     setup: NavCard,
     /// Tile tops in the list (content coordinates).
     y_toggles: i32,
     y_brightness: i32,
     y_volume: i32,
-    y_auto_off: i32,
     y_setup: i32,
     theme: ThemeMode,
     muted: bool,
     level: u8,
     percent: u8,
-    off_after: u16,
     _title: Text,
 }
 
@@ -78,8 +80,8 @@ impl SettingsPage {
         let brightness_row = StepRow::new(&mut brightness.node, fonts, mid);
         let mut volume = labelled(content, fonts, "Volume", 0);
         let volume_row = StepRow::new(&mut volume.node, fonts, mid);
-        let mut auto_off = labelled(content, fonts, "Automatic power off", 0);
-        let auto_off_row = StepRow::new(&mut auto_off.node, fonts, mid);
+        let idle_sleep = ChoiceRow::new(content, fonts, mid, "Automatic sleep", &IDLE_SLEEP_CHOICES, IDLE_SLEEP_DEFAULT);
+        let auto_off = ChoiceRow::new(content, fonts, mid, "Automatic power off", &AUTO_OFF_CHOICES, AUTO_OFF_DEFAULT);
         let setup = nav_card(content, fonts, IconKind::CardWifi, "Setup", "Wi-Fi, server and updates");
         let mut p = SettingsPage {
             page,
@@ -90,19 +92,17 @@ impl SettingsPage {
             brightness_row,
             volume,
             volume_row,
+            idle_sleep,
             auto_off,
-            auto_off_row,
             setup,
             y_toggles: 0,
             y_brightness: 0,
             y_volume: 0,
-            y_auto_off: 0,
             y_setup: 0,
             theme: ThemeMode::Dark,
             muted: false,
             level: 50,
             percent: pull_core::ui::BRIGHTNESS_DEFAULT,
-            off_after: AUTO_OFF_DEFAULT,
             _title: title,
         };
         p.layout();
@@ -125,10 +125,12 @@ impl SettingsPage {
         self.volume.node.set_pos(SIDE, y);
         self.volume.node.set_size(CW, step_h);
         y += step_h + GAP;
-        self.y_auto_off = y;
-        self.auto_off.node.set_pos(SIDE, y);
-        self.auto_off.node.set_size(CW, step_h);
-        y += step_h + GAP;
+        for row in [&mut self.idle_sleep, &mut self.auto_off] {
+            row.y = y;
+            row.label.node.set_pos(SIDE, y);
+            row.label.node.set_size(CW, step_h);
+            y += step_h + GAP;
+        }
         self.y_setup = y;
         self.setup.node.set_pos(SIDE, y);
         y += NAV_H;
@@ -148,19 +150,25 @@ impl SettingsPage {
         self.brightness_row.set(&format!("{} %", self.percent), "", true);
         self.volume_row.set(&format!("{} %", self.level), "", !self.muted);
         self.volume.set_note(if self.muted { "Muted" } else { "" }, color::MUTED);
-        if self.off_after == 0 {
-            self.auto_off_row.set("Never", "", true);
-        } else {
-            self.auto_off_row.set(&format!("{} min", self.off_after), "asleep, then off", true);
-        }
+        let idle = self.idle_sleep.value;
+        self.idle_sleep.row.set(&seconds_label(u32::from(idle)), if idle == 0 { "stays awake" } else { "idle, then asleep" }, true);
+        let off = self.auto_off.value;
+        self.auto_off.row.set(&seconds_label(u32::from(off) * 60), if off == 0 { "stays asleep" } else { "asleep, then off" }, true);
     }
 
+    pub fn set_idle_sleep(&mut self, seconds: u16) {
+        self.idle_sleep.value = seconds;
+        self.draw();
+    }
+    pub fn idle_sleep(&self) -> u16 {
+        self.idle_sleep.value
+    }
     pub fn set_auto_off(&mut self, minutes: u16) {
-        self.off_after = minutes;
+        self.auto_off.value = minutes;
         self.draw();
     }
     pub fn auto_off(&self) -> u16 {
-        self.off_after
+        self.auto_off.value
     }
 
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
@@ -251,18 +259,15 @@ impl SettingsPage {
             self.draw();
             return Some(Tap::Volume(v));
         }
-        if let Some(cy) = within(self.y_auto_off, step_h) {
-            let d = self.auto_off_row.hit(tx, cy);
-            if d == 0 {
-                return None;
-            }
-            let m = auto_off_step(self.off_after, d > 0);
-            if m == self.off_after {
-                return None;
-            }
-            self.off_after = m;
+        if let Some(cy) = within(self.idle_sleep.y, step_h) {
+            let v = self.idle_sleep.tap(tx, cy)?;
             self.draw();
-            return Some(Tap::AutoOff(m));
+            return Some(Tap::IdleSleep(v));
+        }
+        if let Some(cy) = within(self.auto_off.y, step_h) {
+            let v = self.auto_off.tap(tx, cy)?;
+            self.draw();
+            return Some(Tap::AutoOff(v));
         }
         within(self.y_setup, NAV_H).map(|_| Tap::Setup)
     }
@@ -278,9 +283,58 @@ impl SettingsPage {
     }
 }
 
+/// A − value + row over a fixed list of choices (0 = "Never", last).
+struct ChoiceRow {
+    label: Labelled,
+    row: StepRow,
+    choices: &'static [u16],
+    default: u16,
+    value: u16,
+    /// Top in the list (content coordinates).
+    y: i32,
+}
+
+impl ChoiceRow {
+    fn new(content: &mut Node, fonts: &Fonts, mid: i32, name: &str, choices: &'static [u16], default: u16) -> ChoiceRow {
+        let mut label = labelled(content, fonts, name, 0);
+        let row = StepRow::new(&mut label.node, fonts, mid);
+        ChoiceRow { label, row, choices, default, value: default, y: 0 }
+    }
+
+    /// − or + at (x, y) in tile coordinates: the new value, if it changed.
+    fn tap(&mut self, x: i32, y: i32) -> Option<u16> {
+        let d = self.row.hit(x, y);
+        if d == 0 {
+            return None;
+        }
+        let v = step_choice(self.choices, self.value, d > 0, self.default);
+        (v != self.value).then(|| {
+            self.value = v;
+            v
+        })
+    }
+}
+
+/// "Never", "30 s", "1 min", "60 min".
+fn seconds_label(s: u32) -> String {
+    match s {
+        0 => "Never".into(),
+        1..=59 => format!("{s} s"),
+        _ => format!("{} min", s / 60),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::step;
+    use super::{seconds_label, step};
+
+    #[test]
+    fn durations_read_as_seconds_minutes_or_never() {
+        assert_eq!(seconds_label(0), "Never");
+        assert_eq!(seconds_label(30), "30 s");
+        assert_eq!(seconds_label(120), "2 min");
+        assert_eq!(seconds_label(3600), "60 min");
+    }
 
     #[test]
     fn steps_go_to_the_next_ten_within_the_range() {

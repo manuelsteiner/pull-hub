@@ -71,6 +71,9 @@ pub const BLE_OFF: &str = "ble_off";
 /// Automatic power off: minutes asleep before the hub switches off, 0 =
 /// never (Settings page, console `autooff`; absent: `AUTO_OFF_DEFAULT`).
 pub const AUTO_OFF: &str = "auto_off";
+/// Automatic sleep: seconds idle on the ready screen, 0 = never (Settings
+/// page; absent: `IDLE_SLEEP_DEFAULT`).
+pub const IDLE_SLEEP: &str = "idle_sleep";
 /// Console `powertest`: run the sleep-current steps from the next power-on.
 pub const POWERTEST: &str = "powertest";
 /// The Micra's Bluetooth token, the server's copy (`docs/micra.md`).

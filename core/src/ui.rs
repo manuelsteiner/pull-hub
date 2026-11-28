@@ -257,6 +257,9 @@ pub enum UiCommand {
     /// The automatic power-off setting in minutes asleep (0 = never), for
     /// the Settings page. Sent by the firmware, not the logic.
     AutoOff(u16),
+    /// The automatic sleep setting in seconds idle on the ready screen (0 =
+    /// never), for the Settings page. Sent by the firmware.
+    IdleSleep(u16),
     /// The next shot is manual (sent after `Ready` when it is armed, and on
     /// every change): target muted, hint "Manual: stop with the paddle".
     Manual(bool),
@@ -315,6 +318,8 @@ pub enum UiEvent {
     ThemeModeSet(ThemeMode),
     /// The automatic power-off was changed: minutes asleep (0 = never).
     AutoOffSet(u16),
+    /// The automatic sleep was changed: seconds idle (0 = never).
+    IdleSleepSet(u16),
     /// The target weight on the ready screen was tapped (manual next shot on/off).
     TargetTapped,
     /// "Hold to start" on the ready screen filled: start a shot from the hub.
@@ -394,23 +399,33 @@ pub enum Tile {
 /// Automatic power off: after this many minutes asleep the hub switches
 /// itself off (then only PWR starts it). 0 = never. On battery at 3.8 V
 /// asleep is 0.88 mA, off 0.09 mA (BOARD-TODO, 2026-11-28).
-pub const AUTO_OFF_CHOICES: [u16; 4] = [0, 10, 30, 60];
+pub const AUTO_OFF_CHOICES: [u16; 4] = [10, 30, 60, NEVER];
 pub const AUTO_OFF_DEFAULT: u16 = 60;
 
-/// The next choice up or down (−/+ on the Settings page); a stored value
-/// that is not a choice comes back as the default.
-pub fn auto_off_step(minutes: u16, up: bool) -> u16 {
-    let last = AUTO_OFF_CHOICES.len() - 1;
-    match AUTO_OFF_CHOICES.iter().position(|&c| c == minutes) {
-        Some(i) if up => AUTO_OFF_CHOICES[(i + 1).min(last)],
-        Some(i) => AUTO_OFF_CHOICES[i.saturating_sub(1)],
-        None => AUTO_OFF_DEFAULT,
+/// Automatic sleep: after this many seconds idle the ready screen sleeps.
+/// 0 = never (it stays awake: bench tests, or on USB). Awake costs ~130 mA,
+/// so a minute awake is about 2.5 hours asleep.
+pub const IDLE_SLEEP_CHOICES: [u16; 5] = [30, 60, 120, 300, NEVER];
+pub const IDLE_SLEEP_DEFAULT: u16 = 60;
+
+/// "Never" in a list of choices: the longest, so it comes last.
+pub const NEVER: u16 = 0;
+
+/// The next choice up (longer) or down (shorter), for − and + on the
+/// Settings page; it stops at the ends. A value that is not a choice comes
+/// back as `default`.
+pub fn step_choice(choices: &[u16], v: u16, up: bool, default: u16) -> u16 {
+    let last = choices.len().saturating_sub(1);
+    match choices.iter().position(|&c| c == v) {
+        Some(i) if up => choices[(i + 1).min(last)],
+        Some(i) => choices[i.saturating_sub(1)],
+        None => default,
     }
 }
 
-/// A stored value, as one of the choices.
-pub fn auto_off_choice(minutes: u32) -> u16 {
-    AUTO_OFF_CHOICES.iter().copied().find(|&c| u32::from(c) == minutes).unwrap_or(AUTO_OFF_DEFAULT)
+/// A stored value as one of `choices` (`default` if it is none).
+pub fn choice(choices: &[u16], v: u32, default: u16) -> u16 {
+    choices.iter().copied().find(|&c| u32::from(c) == v).unwrap_or(default)
 }
 
 /// Lowest slider position (percent), so the screen never goes black by accident.
@@ -433,16 +448,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_off_steps_through_the_choices_and_stops_at_the_ends() {
-        assert_eq!(auto_off_step(0, true), 10);
-        assert_eq!(auto_off_step(10, true), 30);
-        assert_eq!(auto_off_step(60, true), 60);
-        assert_eq!(auto_off_step(60, false), 30);
-        assert_eq!(auto_off_step(0, false), 0);
-        assert_eq!(auto_off_step(45, true), AUTO_OFF_DEFAULT);
-        assert_eq!(auto_off_choice(30), 30);
-        assert_eq!(auto_off_choice(0), 0);
-        assert_eq!(auto_off_choice(7), AUTO_OFF_DEFAULT);
+    fn choices_step_to_never_last_and_stop_at_the_ends() {
+        let step = |v, up| step_choice(&AUTO_OFF_CHOICES, v, up, AUTO_OFF_DEFAULT);
+        assert_eq!(step(10, true), 30);
+        assert_eq!(step(60, true), NEVER);
+        assert_eq!(step(NEVER, true), NEVER);
+        assert_eq!(step(NEVER, false), 60);
+        assert_eq!(step(10, false), 10);
+        assert_eq!(step(45, true), AUTO_OFF_DEFAULT);
+        assert_eq!(step_choice(&IDLE_SLEEP_CHOICES, 300, true, IDLE_SLEEP_DEFAULT), NEVER);
+        assert_eq!(step_choice(&IDLE_SLEEP_CHOICES, 30, false, IDLE_SLEEP_DEFAULT), 30);
+        assert_eq!(choice(&AUTO_OFF_CHOICES, 30, AUTO_OFF_DEFAULT), 30);
+        assert_eq!(choice(&AUTO_OFF_CHOICES, 0, AUTO_OFF_DEFAULT), NEVER);
+        assert_eq!(choice(&IDLE_SLEEP_CHOICES, 7, IDLE_SLEEP_DEFAULT), IDLE_SLEEP_DEFAULT);
     }
 
     #[test]

@@ -188,6 +188,24 @@ fn touches_and_link_changes_restart_the_idle_timeout() {
 }
 
 #[test]
+fn the_automatic_sleep_setting_sets_the_idle_timeout_or_never() {
+    let mut s = Sim::ready();
+    let t0 = s.t;
+    s.send(Input::Ui(UiEvent::IdleSleepSet(30)));
+    s.clear();
+    s.run(t0 + 29_000, false);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })), "before 30 s");
+    s.run(t0 + 31_000, false);
+    assert!(s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })), "after 30 s");
+
+    let mut s = Sim::ready();
+    s.send(Input::IdleSleep(0));
+    s.clear();
+    s.run(s.t + 3_600_000, false);
+    assert!(!s.screen_ui().iter().any(|c| matches!(c, UiCommand::Sleep { .. })), "never");
+}
+
+#[test]
 fn a_link_reporting_a_failure_shows_at_once() {
     let mut s = Sim::new();
     s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None });

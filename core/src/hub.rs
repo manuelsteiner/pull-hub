@@ -207,6 +207,8 @@ pub enum Input {
     Battery(u8),
     /// Debug: the ready screen never sleeps on its own (console `awake`).
     StayAwake(bool),
+    /// The stored automatic sleep at boot: seconds idle, 0 = never.
+    IdleSleep(u16),
     /// BOOT or a short PWR press (awake): sleep now, from the ready screen.
     SleepButton,
     /// The update download asked for with `Action::DownloadUpdate` ended
@@ -372,6 +374,8 @@ pub struct Hub {
     shown: Problems,
     /// Debug: no idle sleep on the ready screen.
     stay_awake: bool,
+    /// The automatic sleep is set to never (Settings).
+    idle_never: bool,
     /// "Slide to power off" shows until then (PWR held 1.5 s on the ready screen).
     power_confirm_until: Option<Ms>,
     beans: Vec<Bean>,
@@ -438,6 +442,7 @@ impl Hub {
             grace_until: 0,
             shown: Links::default().problems(),
             stay_awake: false,
+            idle_never: false,
             power_confirm_until: None,
             beans: Vec::new(),
             pick: None,
@@ -626,6 +631,7 @@ impl Hub {
                 self.stay_awake = on;
                 self.last_activity = now;
             }
+            Input::IdleSleep(s) => self.set_idle_sleep(s),
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -1274,7 +1280,8 @@ impl Hub {
                         self.stop_hotspot(out);
                     }
                 }
-                let idle = !self.stay_awake && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
+                let never = self.stay_awake || self.idle_never;
+                let idle = !never && now.saturating_sub(self.last_activity) >= self.cfg.idle_sleep_ms;
                 if idle && !self.system_center_open && self.hotspot_until.is_none() && self.power_confirm_until.is_none() {
                     self.go_to_sleep(now, out);
                 }
@@ -1296,6 +1303,14 @@ impl Hub {
             }
             StopperStatus::Stopped | StopperStatus::Completed => shot.stopper_stopped = true,
             _ => {}
+        }
+    }
+
+    /// The automatic sleep: seconds idle on the ready screen, 0 = never.
+    fn set_idle_sleep(&mut self, s: u16) {
+        self.idle_never = s == 0;
+        if s > 0 {
+            self.cfg.idle_sleep_ms = Ms::from(s) * 1000;
         }
     }
 
@@ -1417,6 +1432,7 @@ impl Hub {
             }
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
             // The view already shows it; only persist.
+            (_, UiEvent::IdleSleepSet(s)) => self.set_idle_sleep(s),
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
             // Manual next shot: only where auto-stop would happen otherwise.
             (State::Ready, UiEvent::TargetTapped) if self.manual_armed || (self.manual_available && self.links.problems().auto_stop()) => {

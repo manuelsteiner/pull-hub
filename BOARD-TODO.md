@@ -85,7 +85,8 @@ The step-by-step plan with console commands and expected results is
   Idea (2026-11-28): auto power off after N min asleep (a timer wake that powers off
   through the PMU; then only PWR wakes it, not the paddle or touch). With 10 min awake a
   day: at 1.95 mA asleep ~2.4 -> ~8 days, at 0.5 mA ~5 -> ~8.5, at 0.2 mA ~7.5 -> ~9.
-  Decide after the battery measurement; if built, adjustable (off / 10 / 30 / 60 min).
+  Built 2026-11-28 (Settings: Never / 10 / 30 / 60 min, default 60; console `autooff <min>`;
+  on USB it sleeps on instead). Estimate with two sessions a day: ~3.4 days -> ~5.5 days.
   Awake (same setup, dark ready screen ~102 mA): the powered codec 13 mA (only closing it
   saves that, and a closed ES8311 needs hundreds of ms to play again: closed only when
   muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,

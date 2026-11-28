@@ -306,6 +306,7 @@ impl Ui {
             UiCommand::Theme(t) => self.set_theme(now, t),
             UiCommand::ThemeMode(m) => self.system.set_theme_mode(m),
             UiCommand::Volume { level, muted } => self.system.set_volume(level, muted),
+            UiCommand::AutoOff(m) => self.system.set_auto_off(m),
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
             UiCommand::Notice(n) => self.ready.notice(now, n),
@@ -632,6 +633,8 @@ impl Ui {
         fresh.brightness = self.brightness;
         fresh.system.set_brightness(self.brightness.max(pull_core::ui::BRIGHTNESS_MIN));
         fresh.system.set_theme_mode(self.system.theme_mode());
+        fresh.system.set_volume(self.system.volume(), self.system.muted());
+        fresh.system.set_auto_off(self.system.auto_off());
         fresh.events = core::mem::take(&mut self.events);
         fresh.pos = self.pos;
         fresh.dip = self.dip;

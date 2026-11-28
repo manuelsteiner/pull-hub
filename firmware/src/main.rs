@@ -102,7 +102,7 @@ fn main() {
     let mut settings = Settings::open(nvs.clone()).expect("nvs namespace");
     ota::note_rollback(&mut settings);
 
-    let board = match Board::init() {
+    let mut board = match Board::init() {
         Ok(b) => b,
         Err(e) => {
             // Without the I2C bus nothing works; keep the console alive for diagnosis.
@@ -120,6 +120,9 @@ fn main() {
         }
     };
 
+    if power::auto_off_due() {
+        auto_off(&mut board, &settings);
+    }
     log_ram("board");
     let (ui, ui_events) = display::start(board.is_v2(), board.bus.raw());
     log_ram("display");
@@ -164,6 +167,7 @@ fn main() {
     let muted = settings.get_u32(settings::MUTED) == Some(1);
     let audio = audio::Audio::start(board.bus.raw(), if muted { 0 } else { volume });
     let _ = ui.send(UiCommand::Volume { level: volume, muted });
+    let _ = ui.send(UiCommand::AutoOff(pull_core::ui::auto_off_choice(auto_off_minutes(&settings))));
     let mut app = App {
         hub,
         no_reed,
@@ -395,10 +399,13 @@ impl App {
         }
     }
 
-    /// Deep sleep. (An update installs before: the hub downloads it behind
-    /// the sleep animation and asks for `InstallUpdate`.)
+    /// Deep sleep, with the automatic power-off's timer when it is on. (An
+    /// update installs before: the hub downloads it behind the sleep
+    /// animation and asks for `InstallUpdate`.)
     fn sleep(&mut self) {
-        self.sleep_for(None);
+        let m = auto_off_minutes(&self.settings);
+        power::arm_auto_off(m > 0);
+        self.sleep_for((m > 0).then(|| m * 60));
     }
 
     /// Bench: one change of the awake test (powertest.rs, AWAKE_STEPS).
@@ -548,8 +555,7 @@ impl App {
             self.self_test = None;
             if after == "sleep" {
                 info!("self-test passed, back to sleep");
-                self.board.prepare_sleep(MOTION_WIRE);
-                power::deep_sleep(MOTION_WIRE);
+                self.sleep();
             }
             self.boot(); // restores the stored brightness
         } else if now_ms() >= deadline {
@@ -608,6 +614,10 @@ impl App {
                             self.audio.play(s);
                         }
                         self.sound_setting(&e);
+                        if let UiEvent::AutoOffSet(m) = e {
+                            info!("automatic power off: {}", if m == 0 { "never".to_string() } else { format!("after {m} min asleep") });
+                            self.settings.set_u32(settings::AUTO_OFF, u32::from(m));
+                        }
                         self.input(Input::Ui(e));
                     }
                     Err(TryRecvError::Empty) => break,
@@ -850,6 +860,13 @@ impl App {
                 self.no_reed = (!fitted).then(|| NoReed::new(ReedConfig::default().flush_below_ms));
                 println!("reed switch {} (stored)", if fitted { "fitted" } else { "not fitted: the ShotStopper's status stands in" });
             }
+            // Bench: any number of minutes (the Settings page offers 0/10/30/60).
+            ["autooff", m] if m.parse::<u32>().is_ok() => {
+                let m: u32 = m.parse().unwrap_or(0);
+                self.settings.set_u32(settings::AUTO_OFF, m);
+                let _ = self.ui.send(UiCommand::AutoOff(pull_core::ui::auto_off_choice(m)));
+                println!("automatic power off after {m} min asleep (0 = never, stored)");
+            }
             ["awake", v @ ("on" | "off")] => {
                 let on = *v == "on";
                 self.settings.set_u32(settings::STAY_AWAKE, u32::from(on));
@@ -925,6 +942,34 @@ pub fn log_ram(after: &str) {
 }
 
 /// EXPERIMENT: the stored sound volume (default 50: quiet, a kitchen early).
+/// Minutes asleep before the automatic power-off (0 = never).
+fn auto_off_minutes(settings: &Settings) -> u32 {
+    settings.get_u32(settings::AUTO_OFF).unwrap_or(u32::from(pull_core::ui::AUTO_OFF_DEFAULT))
+}
+
+/// The automatic power-off's timer ran out: switch off through the PMU, so
+/// only PWR starts the hub again. On USB it sleeps on instead (asleep costs
+/// nothing there, and the paddle keeps waking it).
+fn auto_off(board: &mut Board, settings: &Settings) -> ! {
+    let usb = board.pmu.as_ref().and_then(|p| p.status().ok()).is_some_and(|s| s.vbus);
+    if !usb {
+        if let Some(p) = &board.pmu {
+            info!("automatic power off");
+            thread::sleep(Duration::from_millis(50)); // let the log drain
+            match p.power_off() {
+                // Still running after this: USB came in meanwhile, sleep on.
+                Ok(()) => thread::sleep(Duration::from_secs(2)),
+                Err(e) => warn!("automatic power off failed: {e}; asleep again"),
+            }
+        }
+    }
+    let m = auto_off_minutes(settings);
+    info!("automatic power off: on USB, asleep again");
+    board.prepare_sleep(MOTION_WIRE);
+    power::arm_auto_off(m > 0);
+    power::deep_sleep_for(MOTION_WIRE, (m > 0).then(|| m * 60));
+}
+
 fn app_volume(settings: &Settings) -> u8 {
     settings.get_u32(settings::VOLUME).map_or(50, |v| v.min(100) as u8)
 }

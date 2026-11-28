@@ -99,6 +99,25 @@ static SLEEP_AT_LO: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static SLEEP_FOR_S: AtomicU32 = AtomicU32::new(0);
 
+/// Set before a sleep whose timer is the automatic power-off (any other
+/// value: the timer was something else, or the chip lost power).
+#[link_section = ".rtc_noinit"]
+static AUTO_OFF: AtomicU32 = AtomicU32::new(0);
+const AUTO_OFF_ARMED: u32 = 0x4F46_4621;
+
+/// The next sleep's timer is the automatic power-off (or not).
+pub fn arm_auto_off(on: bool) {
+    AUTO_OFF.store(if on { AUTO_OFF_ARMED } else { 0 }, Relaxed);
+}
+
+/// This boot is the automatic power-off's timer running out. Call once,
+/// early: it disarms.
+pub fn auto_off_due() -> bool {
+    let armed = AUTO_OFF.swap(0, Relaxed) == AUTO_OFF_ARMED;
+    // SAFETY: plain ESP-IDF query.
+    armed && unsafe { sys::esp_sleep_get_wakeup_cause() } == sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_TIMER
+}
+
 /// The last `boot_latency_ms` result (console `boot`).
 pub static LAST_LATENCY_MS: AtomicU32 = AtomicU32::new(0);
 

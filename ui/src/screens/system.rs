@@ -603,6 +603,19 @@ impl SystemCenter {
         self.settings.set_brightness(percent);
     }
 
+    /// The automatic power-off (minutes asleep, 0 = never).
+    pub fn set_auto_off(&mut self, minutes: u16) {
+        self.settings.set_auto_off(minutes);
+    }
+
+    pub fn auto_off(&self) -> u16 {
+        self.settings.auto_off()
+    }
+
+    pub fn muted(&self) -> bool {
+        self.settings.muted()
+    }
+
     /// The appearance setting.
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
         self.settings.set_theme_mode(m);
@@ -662,6 +675,7 @@ impl SystemCenter {
                 SettingsTap::Mute(m) => Some(UiEvent::MuteSet(m)),
                 SettingsTap::Brightness(p) => Some(UiEvent::BrightnessSet(p)),
                 SettingsTap::Volume(v) => Some(UiEvent::VolumeSet(v)),
+                SettingsTap::AutoOff(m) => Some(UiEvent::AutoOffSet(m)),
                 SettingsTap::Setup => {
                     if self.hotspot.is_none() {
                         self.setup_starting(now);

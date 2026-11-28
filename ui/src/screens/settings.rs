@@ -1,9 +1,9 @@
 //! The Settings page of the system center: appearance and sound as tiles
-//! that switch on a tap, brightness and volume as − value + rows, and the
-//! way to Wi-Fi setup, in the Machine page's list (it scrolls with its
+//! that switch on a tap, brightness, volume and the automatic power-off as
+//! − value + rows, and the way to Wi-Fi setup, in the Machine page's list (it scrolls with its
 //! title; Back floats over it).
 
-use pull_core::ui::{ThemeMode, BRIGHTNESS_MIN};
+use pull_core::ui::{auto_off_step, ThemeMode, AUTO_OFF_DEFAULT, BRIGHTNESS_MIN};
 
 use super::clean::{caps, set_caps};
 use super::icons::IconKind;
@@ -24,6 +24,8 @@ pub enum Tap {
     Mute(bool),
     Brightness(u8),
     Volume(u8),
+    /// Minutes asleep before the hub switches off (0 = never).
+    AutoOff(u16),
     Setup,
     Back,
 }
@@ -37,16 +39,20 @@ pub struct SettingsPage {
     brightness_row: StepRow,
     volume: Labelled,
     volume_row: StepRow,
+    auto_off: Labelled,
+    auto_off_row: StepRow,
     setup: NavCard,
     /// Tile tops in the list (content coordinates).
     y_toggles: i32,
     y_brightness: i32,
     y_volume: i32,
+    y_auto_off: i32,
     y_setup: i32,
     theme: ThemeMode,
     muted: bool,
     level: u8,
     percent: u8,
+    off_after: u16,
     _title: Text,
 }
 
@@ -72,6 +78,8 @@ impl SettingsPage {
         let brightness_row = StepRow::new(&mut brightness.node, fonts, mid);
         let mut volume = labelled(content, fonts, "Volume", 0);
         let volume_row = StepRow::new(&mut volume.node, fonts, mid);
+        let mut auto_off = labelled(content, fonts, "Automatic power off", 0);
+        let auto_off_row = StepRow::new(&mut auto_off.node, fonts, mid);
         let setup = nav_card(content, fonts, IconKind::CardWifi, "Setup", "Wi-Fi, server and updates");
         let mut p = SettingsPage {
             page,
@@ -82,15 +90,19 @@ impl SettingsPage {
             brightness_row,
             volume,
             volume_row,
+            auto_off,
+            auto_off_row,
             setup,
             y_toggles: 0,
             y_brightness: 0,
             y_volume: 0,
+            y_auto_off: 0,
             y_setup: 0,
             theme: ThemeMode::Dark,
             muted: false,
             level: 50,
             percent: pull_core::ui::BRIGHTNESS_DEFAULT,
+            off_after: AUTO_OFF_DEFAULT,
             _title: title,
         };
         p.layout();
@@ -113,6 +125,10 @@ impl SettingsPage {
         self.volume.node.set_pos(SIDE, y);
         self.volume.node.set_size(CW, step_h);
         y += step_h + GAP;
+        self.y_auto_off = y;
+        self.auto_off.node.set_pos(SIDE, y);
+        self.auto_off.node.set_size(CW, step_h);
+        y += step_h + GAP;
         self.y_setup = y;
         self.setup.node.set_pos(SIDE, y);
         y += NAV_H;
@@ -132,6 +148,19 @@ impl SettingsPage {
         self.brightness_row.set(&format!("{} %", self.percent), "", true);
         self.volume_row.set(&format!("{} %", self.level), "", !self.muted);
         self.volume.set_note(if self.muted { "Muted" } else { "" }, color::MUTED);
+        if self.off_after == 0 {
+            self.auto_off_row.set("Never", "", true);
+        } else {
+            self.auto_off_row.set(&format!("{} min", self.off_after), "asleep, then off", true);
+        }
+    }
+
+    pub fn set_auto_off(&mut self, minutes: u16) {
+        self.off_after = minutes;
+        self.draw();
+    }
+    pub fn auto_off(&self) -> u16 {
+        self.off_after
     }
 
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
@@ -148,6 +177,9 @@ impl SettingsPage {
     }
     pub fn volume(&self) -> u8 {
         self.level
+    }
+    pub fn muted(&self) -> bool {
+        self.muted
     }
     pub fn set_brightness(&mut self, percent: u8) {
         self.percent = percent.max(BRIGHTNESS_MIN);
@@ -218,6 +250,19 @@ impl SettingsPage {
             self.level = v;
             self.draw();
             return Some(Tap::Volume(v));
+        }
+        if let Some(cy) = within(self.y_auto_off, step_h) {
+            let d = self.auto_off_row.hit(tx, cy);
+            if d == 0 {
+                return None;
+            }
+            let m = auto_off_step(self.off_after, d > 0);
+            if m == self.off_after {
+                return None;
+            }
+            self.off_after = m;
+            self.draw();
+            return Some(Tap::AutoOff(m));
         }
         within(self.y_setup, NAV_H).map(|_| Tap::Setup)
     }

@@ -68,6 +68,9 @@ pub const MUTED: &str = "muted";
 /// Test board: 1 = Bluetooth stays off (console `ble off`), so a second hub on
 /// the bench never takes the ShotStopper's connection from the real one.
 pub const BLE_OFF: &str = "ble_off";
+/// Automatic power off: minutes asleep before the hub switches off, 0 =
+/// never (Settings page, console `autooff`; absent: `AUTO_OFF_DEFAULT`).
+pub const AUTO_OFF: &str = "auto_off";
 /// Console `powertest`: run the sleep-current steps from the next power-on.
 pub const POWERTEST: &str = "powertest";
 /// The Micra's Bluetooth token, the server's copy (`docs/micra.md`).

@@ -27,6 +27,8 @@ static BASE: AtomicU32 = AtomicU32::new(0);
 static HOTSPOT_UP_MS: AtomicU32 = AtomicU32::new(300);
 const W: usize = theme::W as usize;
 const H: usize = theme::H as usize;
+/// The Settings page's Setup row, with the list scrolled to its end.
+const SETUP_Y: i32 = 315;
 
 fn setup() -> Rc<RefCell<Vec<u16>>> {
     let fb = Rc::new(RefCell::new(vec![0u16; W * H]));
@@ -469,7 +471,8 @@ fn main() {
             (5400, Step::Tap((295, 198))), // Info tile
             (7000, Step::Tap((184, 415))), // Back
             (8000, Step::Tap((184, 198))), // Settings tile
-            (8500, Step::Tap((60, 430))),  // Setup row (left of Back)
+            (8400, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (9200, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (10500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             // Push up on the Setup page: closes and stops the hotspot.
             (12500, Step::Drag { a: (184, 300), b: (184, 60), ms: 300 }),
@@ -490,7 +493,8 @@ fn main() {
             (0, Step::Hub(Input::Boot { cause: WakeCause::Touch, battery_percent: None, updated_to: None })),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (4500, Step::Tap((184, 198))), // Settings tile
-            (5000, Step::Tap((60, 430))),  // Setup row (left of Back)
+            (4900, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (5700, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
         ];
         play_hub(&fb, &mut ui, name, end, s);
@@ -515,7 +519,8 @@ fn main() {
         s.extend([
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (4500, Step::Tap((184, 198))), // Settings tile
-            (5000, Step::Tap((60, 430))),  // Setup row (left of Back)
+            (4900, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (5700, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (6500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Saved))),
         ]);

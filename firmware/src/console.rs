@@ -15,6 +15,7 @@ commands:
   pmu regs             PMU rail switches and voltages
   touchlp <win> <freq>  touch controller low-power scan window (0-3) and interval (1-255), until its next reset
   powertest [awake]    bench: sleep (or awake) current steps for the PPK2 from the next power-on (firmware/src/powertest.rs)
+  autooff <min>        automatic power off after <min> minutes asleep, 0 = never (stored; Settings offers 0/10/30/60)
   exio                 expander input port (clears its interrupt)
   bright <10-100>      display brightness in percent (not stored)
   theme <dark|light|auto>  appearance (not stored; shows on the ready screen or at the next wake)

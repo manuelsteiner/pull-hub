@@ -38,6 +38,15 @@ The step-by-step plan with console commands and expected results is
   still switching the radio off while the hub went to sleep); since build 30 Wi-Fi is stopped
   before deep sleep. Confirmed: release 0.1.30 (build 31) on the test board, 400 wakes with USB
   traffic, 0 crashes (2026-11-27). 0.1.29-dev (build 30) for hub/dev. Crash dumps: `backup/coredump/`.
+- [x] **0.1.33 boot loop on the kitchen hub** (2026-11-28): it crashed 1.5 to 8 s after every
+  boot (stack overflow in "pthread", or the Wi-Fi task's timers corrupted). The UI thread
+  overflowed its 48 KB stack in a theme rebuild: Auto turned Light as soon as the clock was
+  known, and a rebuild builds a second Ui while the first still exists; with the new Machine
+  page each Ui::new needed ~35 KB of stack. The dev board is always Dark, so its 300 wake
+  cycles never rebuilt. Fix: the screens (and the Machine page) are boxed, the Ui itself is
+  on the heap; the UI stack's peak is now ~19 KB with six theme switches (console `stack`).
+  The crackle was the amplifier pin floating through the restarts; the amplifier is now also
+  off between sounds. Wake tests must include Light/Auto from now on.
 - [x] **The hub at the Micra runs a diagnostic build**: back on release builds since 0.1.30
   (0.1.31 released 2026-11-27 after 300 wake cycles on the dev board; 0.1.33 on 2026-11-28 after
   300: 303 boots, 0 panics, 1 other reset = the USB reset when the port was opened to read it).

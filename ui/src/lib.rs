@@ -89,21 +89,24 @@ enum HoldTarget {
     CleanNext,
 }
 
+/// The screens are boxed: the UI thread builds a second Ui during a theme
+/// rebuild, and with the screens inline that overflowed its 48 KB stack
+/// (0.1.33 on the kitchen hub, 2026-11-28).
 pub struct Ui {
     _root: Node,
     /// Background-coloured cover between the screens and the system center:
     /// dims the screen behind the sheet (a plain fill; dimming the screen
     /// itself would render it into a layer at every frame).
     shade: Node,
-    wake: WakeScreen,
-    ready: ReadyScreen,
-    shot: ShotScreen,
-    flush: FlushScreen,
-    done: DoneScreen,
-    clean: CleanScreen,
-    clean_done: CleanDoneScreen,
-    system: SystemCenter,
-    power: PowerConfirm,
+    wake: Box<WakeScreen>,
+    ready: Box<ReadyScreen>,
+    shot: Box<ShotScreen>,
+    flush: Box<FlushScreen>,
+    done: Box<DoneScreen>,
+    clean: Box<CleanScreen>,
+    clean_done: Box<CleanDoneScreen>,
+    system: Box<SystemCenter>,
+    power: Box<PowerConfirm>,
     current: Screen,
     fades: [Tween; 7],
     events: Vec<UiEvent>,
@@ -135,19 +138,19 @@ impl Ui {
         let fonts = Fonts::load();
         let mut root = Node::screen();
         let mut ui = Ui {
-            wake: WakeScreen::new(&mut root, &fonts, renderer),
-            ready: ReadyScreen::new(&mut root, &fonts),
-            shot: ShotScreen::new(&mut root, &fonts),
-            flush: FlushScreen::new(&mut root, &fonts),
-            done: DoneScreen::new(&mut root, &fonts),
-            clean: CleanScreen::new(&mut root, &fonts),
-            clean_done: CleanDoneScreen::new(&mut root, &fonts),
+            wake: Box::new(WakeScreen::new(&mut root, &fonts, renderer)),
+            ready: Box::new(ReadyScreen::new(&mut root, &fonts)),
+            shot: Box::new(ShotScreen::new(&mut root, &fonts)),
+            flush: Box::new(FlushScreen::new(&mut root, &fonts)),
+            done: Box::new(DoneScreen::new(&mut root, &fonts)),
+            clean: Box::new(CleanScreen::new(&mut root, &fonts)),
+            clean_done: Box::new(CleanDoneScreen::new(&mut root, &fonts)),
             // Above every screen, below the system center.
             shade: Node::rect(&mut root, 0, 0, theme::W, theme::H, 0, theme::color::BG),
             // Created last: drawn above every screen.
-            system: SystemCenter::new(&mut root, &fonts),
+            system: Box::new(SystemCenter::new(&mut root, &fonts)),
             // Over the system center too.
-            power: PowerConfirm::new(&mut root, &fonts),
+            power: Box::new(PowerConfirm::new(&mut root, &fonts)),
             _root: root,
             current: Screen::Black,
             fades: [Tween::hold(0.0); 7],
@@ -710,7 +713,7 @@ pub static SLOW_LOG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 pub static MIN_FRAME_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 pub fn run(
-    mut ui: Ui,
+    mut ui: Box<Ui>,
     rx: Receiver<UiCommand>,
     tx: Sender<UiEvent>,
     now: impl Fn() -> u32,

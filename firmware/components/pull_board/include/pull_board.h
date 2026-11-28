@@ -51,6 +51,8 @@ esp_err_t pull_audio_volume(int volume);
 esp_err_t pull_audio_play(const int16_t *samples, size_t count);
 /* Codec closed (muted): the next sound opens it again, 300 ms late. */
 esp_err_t pull_audio_close(void);
+/* The amplifier off until the next sound (the codec stays open). */
+esp_err_t pull_audio_amp_off(void);
 /* Before deep sleep: closed, and the amplifier enable held low. */
 esp_err_t pull_audio_sleep(void);
 

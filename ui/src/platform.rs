@@ -181,7 +181,9 @@ where
             let now = move || t0.elapsed().as_millis() as u32;
             let (flush, touch, backlight, buffers) = make_io();
             init(cfg, now, buffers, flush);
-            let ui = Ui::new(Renderer::Vector);
+            // On the heap: a theme rebuild builds a second Ui, and two on
+            // the stack overflowed its 48 KB (0.1.33 kitchen hub, 2026-11-28).
+            let ui = Box::new(Ui::new(Renderer::Vector));
             crate::run(ui, cmd_rx, ev_tx, now, touch, backlight);
         })
         .expect("spawn ui thread");

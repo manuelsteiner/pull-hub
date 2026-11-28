@@ -803,6 +803,10 @@ impl App {
                 println!("update host {url} from the next wake (stored)");
             }
             ["clock"] => self.clock(),
+            ["stack"] => match diag::ui_stack_free() {
+                Some(b) => println!("UI thread: {b} of 48 KB stack never used"),
+                None => println!("UI thread: not started"),
+            },
             // SAFETY: plain ESP-IDF call.
             ["boot"] => println!(
                 "boot: wake {:?}, reset reason {}, up {} ms, wake-to-app {} ms (timer wakes); {}",

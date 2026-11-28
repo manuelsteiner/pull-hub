@@ -73,3 +73,23 @@ pub fn report() -> String {
         LEFT.load(Relaxed)
     )
 }
+
+/// The UI thread's task, to report its stack (console `stack`).
+static UI_TASK: std::sync::atomic::AtomicPtr<core::ffi::c_void> = std::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// Call on the UI thread.
+pub fn set_ui_task() {
+    // SAFETY: plain FreeRTOS call.
+    let t = unsafe { sys::xTaskGetCurrentTaskHandle() };
+    UI_TASK.store(t.cast(), Relaxed);
+}
+
+/// The UI thread's stack that was never used (bytes), the low-water mark.
+pub fn ui_stack_free() -> Option<u32> {
+    let t = UI_TASK.load(Relaxed);
+    if t.is_null() {
+        return None;
+    }
+    // SAFETY: the UI task lives for the program's lifetime; plain FreeRTOS call.
+    Some(unsafe { sys::uxTaskGetStackHighWaterMark(t.cast()) })
+}

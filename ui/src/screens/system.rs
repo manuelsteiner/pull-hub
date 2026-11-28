@@ -366,7 +366,7 @@ pub struct SystemCenter {
     info: InfoPage,
     clean: CleanPage,
     prep: PrepPage,
-    machine: MachinePage,
+    machine: Box<MachinePage>,
     fonts: Fonts,
     page: Page,
     page_fade: [Tween; 6],
@@ -586,7 +586,7 @@ impl SystemCenter {
         std::mem::forget(hint);
         let back_rect = back_pill(&mut page, fonts, W / 2);
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
-        let machine = MachinePage::new(&mut sheet, fonts);
+        let machine = Box::new(MachinePage::new(&mut sheet, fonts));
         let mut sc = SystemCenter {
             sheet,
             grab,

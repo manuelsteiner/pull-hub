@@ -47,6 +47,7 @@ pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiComma
         sys::esp_pthread_set_cfg(&c);
     }
     let ui = platform::spawn(cfg, 48 * 1024, move || {
+        crate::diag::set_ui_task();
         // SAFETY: plain C calls into our board component, on the UI thread only.
         let rc = unsafe { sys::board::pull_display_init(v2, LINES as i32) };
         let buffers = if rc != sys::ESP_OK {

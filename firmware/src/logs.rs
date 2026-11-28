@@ -81,7 +81,7 @@ fn core_dump() -> Option<String> {
         }
         let mut s = sys::esp_core_dump_summary_t::default();
         if sys::esp_core_dump_get_summary(&mut s) == sys::ESP_OK {
-            let task: Vec<u8> = s.exc_task.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+            let task: Vec<u8> = s.exc_task.iter().take_while(|c| **c != 0).map(|c| *c).collect();
             let bt = &s.exc_bt_info;
             let n = (bt.depth as usize).min(bt.bt.len());
             let frames: Vec<String> = bt.bt[..n].iter().map(|pc| format!("0x{pc:08x}")).collect();

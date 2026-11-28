@@ -45,8 +45,11 @@ The step-by-step plan with console commands and expected results is
   page each Ui::new needed ~35 KB of stack. The dev board is always Dark, so its 300 wake
   cycles never rebuilt. Fix: the screens (and the Machine page) are boxed, the Ui itself is
   on the heap; the UI stack's peak is now ~19 KB with six theme switches (console `stack`).
-  The crackle was the amplifier pin floating through the restarts; the amplifier is now also
-  off between sounds. Wake tests must include Light/Auto from now on.
+  The crackle was the amplifier pin floating through the restarts (switching the amplifier off
+  between sounds was tried and reverted: it cut off the first sound). The same release also
+  left the setup hotspot without internal RAM (server task, then phones dropped on join);
+  fixed with a 36 KB UI stack and 12-line DMA buffers. Wake tests must include Light/Auto
+  from now on.
 - [x] **The hub at the Micra runs a diagnostic build**: back on release builds since 0.1.30
   (0.1.31 released 2026-11-27 after 300 wake cycles on the dev board; 0.1.33 on 2026-11-28 after
   300: 303 boots, 0 panics, 1 other reset = the USB reset when the port was opened to read it).

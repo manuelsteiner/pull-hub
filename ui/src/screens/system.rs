@@ -304,9 +304,9 @@ struct PrepPage {
 
 /// Clean page rows (mockup `clean.html`): name and one line.
 const CLEAN_ROWS: [(CleanProgram, &str, &str); 3] = [
-    (CleanProgram::Flush, "Flush", "2 s of water through the group"),
-    (CleanProgram::Backflush, "Backflush", "Blind basket, water only, 5 \u{d7} 10 s"),
-    (CleanProgram::DetergentBackflush, "Backflush with detergent", "Blind basket, detergent, 8 \u{d7} 10 s"),
+    (CleanProgram::Flush, "Flush", "2 s through the group"),
+    (CleanProgram::Backflush, "Backflush", "Water, 5 \u{d7} 10 s"),
+    (CleanProgram::DetergentBackflush, "With detergent", "Detergent, 8 \u{d7} 10 s"),
 ];
 
 fn prep_text(p: CleanProgram) -> (&'static str, &'static str) {
@@ -520,30 +520,39 @@ impl SystemCenter {
         back.node.set_pos(back_rect.x, back_rect.y);
         let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect: back_rect.hit() };
 
-        // ---- clean (display px from the mockup)
+        // ---- clean: the programs as cards (icon, name, one line, chevron);
+        // the whole card is the target.
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let mut t = caps(&mut page, fonts, 40);
         set_caps(&mut t, "CLEAN", 40);
-        let (left, right) = (32, W - 32);
-        let mut y = 92;
+        let (left, card_w, card_h, gap) = (24, W - 48, 84, 12);
+        let mut y = 80;
         let mut rows = [Rect { x: 0, y: 0, w: 0, h: 0 }; 3];
         let mut chevrons = Vec::new();
-        let row_h = 13 + fonts.body13_medium.line_height + fonts.small.line_height + 13;
-        Node::rect(&mut page, left, y, right - left, 1, 0, ROW_LINE);
         for (i, (_, name, line)) in CLEAN_ROWS.iter().enumerate() {
-            let mut n = Text::new(&mut page, fonts.body13_medium, color::TEXT);
+            let mut card = Node::container(&mut page, left, y, card_w, card_h);
+            card.set_radius(22);
+            card.set_bg(TILE_FILL, 1.0);
+            card.set_border(1, TILE_BORDER);
+            let kind = [IconKind::CardFlush, IconKind::CardBackflush, IconKind::CardDetergent][i];
+            let mut icon = Icon::new(&mut card, kind);
+            let (iw, ih) = (icon.w, icon.h);
+            icon.place(16, (card_h - ih) / 2);
+            let mut n = Text::new(&mut card, fonts.body13_medium, color::TEXT);
             n.set_text(name);
-            n.node().set_pos(left + 2, y + 13);
-            let mut l = Text::new(&mut page, fonts.small, color::MUTED);
+            let mut l = Text::new(&mut card, fonts.small, color::MUTED);
             l.set_text(line);
-            l.node().set_pos(left + 2, y + 13 + fonts.body13_medium.line_height);
-            let mut chev = Icon::new(&mut page, IconKind::Chevron);
+            let (l1, l2) = (n.font.line_height, l.font.line_height);
+            let ty = (card_h - l1 - l2) / 2;
+            n.node().set_pos(16 + iw + 14, ty);
+            l.node().set_pos(16 + iw + 14, ty + l1);
+            let mut chev = Icon::new(&mut card, IconKind::Chevron);
             let (cw, ch) = (chev.w, chev.h);
-            chev.place(right - 4 - cw, y + (row_h - ch) / 2);
+            chev.place(card_w - 16 - cw, (card_h - ch) / 2);
             chevrons.push(chev);
-            Node::rect(&mut page, left, y + row_h, right - left, 1, 0, ROW_LINE);
-            rows[i] = Rect { x: left, y, w: right - left, h: row_h };
-            y += row_h + 1;
+            chevrons.push(icon);
+            rows[i] = Rect { x: left, y, w: card_w, h: card_h };
+            y += card_h + gap;
         }
         let back_rect = back_pill(&mut page, fonts, W / 2);
         let clean = CleanPage { page, rows, back_rect, _chevrons: chevrons };
@@ -647,6 +656,17 @@ impl SystemCenter {
             let target = if page == p { 1.0 } else { 0.0 };
             self.page_fade[i] = self.page_fade[i].retarget(now, target, dur, Ease::Ease);
         }
+    }
+
+    /// Whether a touch at (x, y) lands on the Machine page's list (it scrolls).
+    pub fn list_hit(&self, x: i32, y: i32) -> bool {
+        self.open && self.page == Page::Machine && self.machine.in_list(x, y)
+    }
+
+    /// Scroll the Machine page's list: moved `dy` since the touch went down, or let go.
+    pub fn list_drag(&mut self, now: u32, dy: i32, end: bool) {
+        self.last_touch = now;
+        self.machine.scroll_drag(now, dy, end);
     }
 
     /// The slider a touch at (x, y) grabs, if any.
@@ -783,11 +803,13 @@ impl SystemCenter {
                 Some(UiEvent::TileTapped(Tile::Clean))
             }
             Page::Menu if self.menu.clean_shown == Some(Some(Tile::Machine)) && self.menu.machine.rect.contains(x, y) => {
+                self.machine.reset_scroll();
                 self.show_page(now, Page::Machine, false);
                 Some(UiEvent::TileTapped(Tile::Machine))
             }
             Page::Machine => match self.machine.tap(now, x, y)? {
                 MachineTap::Cmd(c) => Some(UiEvent::Machine(c)),
+                MachineTap::Pre(c) => Some(UiEvent::PreExtraction(c)),
                 MachineTap::Cleaning => {
                     self.show_page(now, Page::Clean, false);
                     None
@@ -1072,8 +1094,10 @@ impl SystemCenter {
             s.starting.node().set_opa(breathe(1600, s.starting_since, now));
         }
         // The coffee temperature goes out once the taps stop.
-        if let Some(c) = self.machine.update(now) {
-            return Some(UiEvent::Machine(c));
+        match self.machine.update(now) {
+            Some(MachineTap::Cmd(c)) => return Some(UiEvent::Machine(c)),
+            Some(MachineTap::Pre(c)) => return Some(UiEvent::PreExtraction(c)),
+            _ => {}
         }
         // The prep page's "Hold to start" filled: the logic starts the program.
         if self.prep.start.update(now) && self.open && self.page == Page::Prep {

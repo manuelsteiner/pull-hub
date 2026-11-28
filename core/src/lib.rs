@@ -10,6 +10,7 @@ pub mod curve;
 pub mod hub;
 pub mod micra;
 pub mod no_reed;
+pub mod preext;
 pub mod queue;
 pub mod reed;
 pub mod regs;

@@ -53,6 +53,15 @@ pub enum IconKind {
     MachineReady,
     /// Status row: the Micra in standby (muted power symbol), 12 x 12.
     MachineStandby,
+    /// Machine page and Clean page cards, 18 x 18 (tinted crema when on).
+    CardPower,
+    CardSteam,
+    /// Cleaning: the Clean tile's group head with water.
+    CardClean,
+    CardFlush,
+    CardBackflush,
+    CardDetergent,
+    CardPre,
 }
 
 struct Shape {
@@ -82,6 +91,15 @@ fn sun() -> Vec<Shape> {
     ]
 }
 
+/// The group head with water (Clean tile, Cleaning card).
+fn clean() -> Vec<Shape> {
+    use color::TEXT;
+    vec![
+        stroke("M5 6.5 H19 M7.5 4 H16.5", TEXT, 1.5),
+        stroke("M8 10 V13 M12 10 V15 M16 10 V13 M10 16 V18 M14 16 V18", TEXT, 1.5),
+    ]
+}
+
 /// (viewBox w, h), (size w, h in prototype px), shapes.
 fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
     use color::*;
@@ -105,9 +123,30 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M12 11 V16.5", TEXT, 1.5),
             fill("M12 7 A.8 .8 0 1 1 12 8.6 A.8 .8 0 1 1 12 7 Z", TEXT),
         ]),
-        IconKind::Clean => ((24.0, 24.0), (24.0, 24.0), vec![
-            stroke("M5 6.5 H19 M7.5 4 H16.5", TEXT, 1.5),
-            stroke("M8 10 V13 M12 10 V15 M16 10 V13 M10 16 V18 M14 16 V18", TEXT, 1.5),
+        IconKind::Clean => ((24.0, 24.0), (24.0, 24.0), clean()),
+        IconKind::CardClean => ((24.0, 24.0), (18.0, 18.0), clean()),
+        IconKind::CardPower => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M7.2 6.2 A7.5 7.5 0 1 0 16.8 6.2", TEXT, 1.6),
+            stroke("M12 3.5 V11", TEXT, 1.6),
+        ]),
+        IconKind::CardSteam => ((24.0, 24.0), (18.0, 18.0), vec![stroke(
+            "M8 20 Q6.5 18 8 16.5 Q9.5 15 8 13 M12 20 Q10.5 18 12 16.5 Q13.5 15 12 13 Q10.5 11 12 9.5 Q13.5 8 12 6 M16 20 Q14.5 18 16 16.5 Q17.5 15 16 13",
+            TEXT,
+            1.6,
+        )]),
+        IconKind::CardFlush => ((24.0, 24.0), (18.0, 18.0), vec![stroke("M12 3.5 Q17 9.5 17 13 A5 5 0 0 1 7 13 Q7 9.5 12 3.5 Z", TEXT, 1.6)]),
+        IconKind::CardBackflush => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M19 12 A7 7 0 1 1 17 7.1", TEXT, 1.6),
+            stroke("M17.5 3.5 V7.3 H13.7", TEXT, 1.6),
+        ]),
+        IconKind::CardDetergent => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M19 12 A7 7 0 1 1 17 7.1", TEXT, 1.6),
+            stroke("M17.5 3.5 V7.3 H13.7", TEXT, 1.6),
+            stroke("M12 9.8 A2.2 2.2 0 1 1 12 14.2 A2.2 2.2 0 1 1 12 9.8 Z", TEXT, 1.6),
+        ]),
+        IconKind::CardPre => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M12 3.5 Q15.5 7.5 15.5 10 A3.5 3.5 0 0 1 8.5 10 Q8.5 7.5 12 3.5 Z", TEXT, 1.6),
+            stroke("M6 17 H18 M8 20.5 H16", TEXT, 1.6),
         ]),
         IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
@@ -185,6 +224,8 @@ pub struct Icon {
     /// Canvas border around the icon (strokes and the swinging paddle).
     pub margin: i32,
     scale: f32,
+    /// Drawn in this colour instead of the shapes' own.
+    tint: Option<u32>,
 }
 
 impl Icon {
@@ -193,7 +234,7 @@ impl Icon {
         let (w, h) = (pxf(sw).round() as i32, pxf(sh).round() as i32);
         let margin = if kind == IconKind::MiniPaddle { pxf(4.0).round() as i32 } else { 2 };
         let canvas = VCanvas::new(parent, 0, 0, (w + 2 * margin) as u32, (h + 2 * margin) as u32);
-        let mut icon = Icon { canvas, kind, w, h, margin, scale: w as f32 / vw };
+        let mut icon = Icon { canvas, kind, w, h, margin, scale: w as f32 / vw, tint: None };
         if kind == IconKind::MiniPaddle {
             icon.draw_mini(35.0, color::TEXT);
         } else {
@@ -211,17 +252,29 @@ impl Icon {
         self.canvas.clear();
         for sh in spec(self.kind).2 {
             let p = Path::parse(sh.d).transformed(&m);
-            if let Some(c) = sh.fill {
+            let (fill, stroke) = match self.tint {
+                Some(t) => (sh.fill.map(|_| t), sh.stroke.map(|(_, w)| (t, w))),
+                None => (sh.fill, sh.stroke),
+            };
+            if let Some(c) = fill {
                 for sp in &p.subpaths {
                     self.canvas.fill(&sp.pts, c, 1.0);
                 }
             }
-            if let Some((c, w)) = sh.stroke {
+            if let Some((c, w)) = stroke {
                 let pieces: Vec<Vec<Pt>> = p.subpaths.iter().map(|s| s.pts.clone()).collect();
                 self.canvas.stroke(&pieces, w * self.scale, c, 1.0);
             }
         }
         self.canvas.commit();
+    }
+
+    /// Draw in `c` instead of the icon's own colours (`None`: its own).
+    pub fn tint(&mut self, c: Option<u32>) {
+        if c != self.tint {
+            self.tint = c;
+            self.draw();
+        }
     }
 
     /// Mini paddle at `deg` (35 = brew, -35 = released) in colour `c`.

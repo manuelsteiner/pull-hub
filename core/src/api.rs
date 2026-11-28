@@ -55,6 +55,10 @@ pub struct StateMachine {
     /// The Micra's Bluetooth token (`docs/micra.md`); never logged.
     #[serde(default)]
     pub ble_token: Option<String>,
+    /// Pre-brewing / pre-infusion through the server (`crate::preext`), kept
+    /// raw here (`HubState` is `Eq`; the numbers are floats).
+    #[serde(default)]
+    pub pre_extraction: serde_json::Value,
 }
 
 /// Never prints the token.
@@ -73,6 +77,11 @@ impl HubState {
     pub fn micra_token(&self) -> Option<String> {
         let t = self.machine.as_ref()?.ble_token.as_deref()?.trim();
         (!t.is_empty() && t.len() <= 128 && t.bytes().all(|b| (0x21..0x7f).contains(&b))).then(|| t.to_owned())
+    }
+
+    /// Pre-brewing / pre-infusion, if the server has a La Marzocco login.
+    pub fn pre_extraction(&self) -> Option<crate::preext::PreExtraction> {
+        crate::preext::PreExtraction::from_json(&self.machine.as_ref()?.pre_extraction)
     }
 
     pub fn beans(&self) -> Vec<Bean> {

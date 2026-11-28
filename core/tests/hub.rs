@@ -1074,6 +1074,49 @@ mod micra {
         assert_eq!(last.status.coffee.map(|c| c.target), Some(94.5));
     }
 
+    fn pre() -> pull_core::preext::PreExtraction {
+        use pull_core::preext::{PreExtraction, PreMode, Secs};
+        PreExtraction {
+            mode: Some(PreMode::PreInfusion),
+            prebrew_in: Some(Secs { value: 20, min: 10, max: 90 }),
+            prebrew_out: Some(Secs { value: 30, min: 10, max: 90 }),
+            preinfusion: Some(Secs { value: 40, min: 10, max: 250 }),
+            step: 1,
+            error: None,
+        }
+    }
+
+    fn last_view(s: &Sim) -> pull_core::ui::MachineView {
+        s.ui().into_iter().rev().find_map(|c| if let UiCommand::Machine(v) = c { Some(v) } else { None }).unwrap()
+    }
+
+    #[test]
+    fn pre_infusion_changes_show_at_once_and_fall_back_on_failure() {
+        use pull_core::preext::{PreChange, PreError};
+        let mut s = Sim::ready();
+        s.send(Input::PreExtraction(Some(pre())));
+        assert_eq!(last_view(&s).pre, Some(pre()));
+        s.clear();
+        s.send(Input::Ui(UiEvent::PreExtraction(PreChange::Preinfusion(60))));
+        assert_eq!(s.actions(), vec![Action::PreExtraction(PreChange::Preinfusion(60))]);
+        assert_eq!(last_view(&s).pre.unwrap().preinfusion.unwrap().value, 60);
+        // A state read from before the change does not undo it on the page.
+        s.send(Input::PreExtraction(Some(pre())));
+        assert_eq!(last_view(&s).pre.unwrap().preinfusion.unwrap().value, 60);
+        s.send(Input::PreExtractionFailed(PreError::Offline));
+        let v = last_view(&s).pre.unwrap();
+        assert_eq!((v.preinfusion.unwrap().value, v.error), (40, Some(PreError::Offline)));
+    }
+
+    #[test]
+    fn no_pre_infusion_without_a_login() {
+        use pull_core::preext::PreChange;
+        let mut s = Sim::ready();
+        s.clear();
+        s.send(Input::Ui(UiEvent::PreExtraction(PreChange::Preinfusion(60))));
+        assert!(s.actions().is_empty());
+    }
+
     #[test]
     fn the_info_page_and_the_machine_tile_follow_the_link() {
         let mut s = Sim::ready();

@@ -65,6 +65,9 @@ pub enum NetCmd {
     /// Download the available update into the other slot (the hub is going
     /// to sleep); answered with `NetEvent::UpdateDownloaded`.
     DownloadUpdate,
+    /// Change pre-brewing / pre-infusion (`PUT /hub/machine/pre-extraction`);
+    /// answered with `Input::PreExtractionSet` or `Input::PreExtractionFailed`.
+    PreExtraction(pull_core::preext::PreChange),
 }
 
 /// To the main loop: hub inputs and facts for the Info page.
@@ -306,6 +309,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
                 NetCmd::StartHotspot => net.start_hotspot(&sysloop),
                 NetCmd::StopHotspot => net.stop_hotspot(),
                 NetCmd::DownloadUpdate => net.download_update(),
+                NetCmd::PreExtraction(c) => net.put_pre_extraction(c),
             }
         }
         net.poll_hotspot();
@@ -429,6 +433,7 @@ impl Net {
                     self.send(NetEvent::Input(Input::WallClock { unix: st.server_time, tz_offset_s: st.tz_offset_s }));
                     self.send(NetEvent::Input(Input::Beans { beans: st.beans(), pick: st.pick() }));
                     self.send(NetEvent::MicraToken(st.micra_token()));
+                    self.send(NetEvent::Input(Input::PreExtraction(st.pre_extraction())));
                     if self.saved_version.as_deref() != Some(st.version.as_str()) {
                         bags::save_state(&body);
                         self.saved_version = Some(st.version.clone());
@@ -443,6 +448,27 @@ impl Net {
             }
             Ok((s, _)) => self.server_status(Some(format!("HTTP {s}"))),
             Err(e) => self.server_status(Some(short_error(&e))),
+        }
+    }
+
+    /// Not queued: a setting change is only worth sending now (the server
+    /// answers once La Marzocco shows it, up to 10 s).
+    fn put_pre_extraction(&mut self, c: pull_core::preext::PreChange) {
+        let body = c.json();
+        let res = call(&self.creds, Method::Put, "/hub/machine/pre-extraction", Some(&body));
+        let (status, bytes) = match &res {
+            Ok((s, b)) => (Some(*s), b.as_slice()),
+            Err(_) => (None, &[][..]),
+        };
+        match pull_core::preext::put_outcome(status, bytes) {
+            Ok(p) => {
+                info!("pre-extraction: {c:?} done");
+                self.send(NetEvent::Input(Input::PreExtractionSet(p)));
+            }
+            Err(e) => {
+                warn!("pre-extraction: {c:?} failed: {e:?} ({:?})", res.as_ref().map(|(s, _)| *s));
+                self.send(NetEvent::Input(Input::PreExtractionFailed(e)));
+            }
         }
     }
 

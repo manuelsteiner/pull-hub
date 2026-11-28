@@ -182,6 +182,9 @@ pub struct SystemInfo {
 pub struct MachineView {
     pub link: crate::micra::LinkState,
     pub status: crate::micra::MicraStatus,
+    /// Pre-brewing / pre-infusion through the server; `None`: no La Marzocco
+    /// login there (the page leaves it out).
+    pub pre: Option<crate::preext::PreExtraction>,
 }
 
 /// The Micra in the status row (not a problem, so not amber; "No water" is
@@ -320,6 +323,8 @@ pub enum UiEvent {
     PowerOffConfirmed,
     /// "Cancel" under the power-off slider.
     PowerOffCancelled,
+    /// Change pre-brewing / pre-infusion (the Machine page).
+    PreExtraction(crate::preext::PreChange),
 }
 
 /// The hub's colour theme. Dark is the design; light is the same design on

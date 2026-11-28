@@ -240,6 +240,13 @@ pub enum Input {
     Micra(MicraStatus),
     /// How the link to the Micra stands (sent when it changes).
     MicraLink(LinkState),
+    /// Pre-brewing / pre-infusion as the server has it (`GET /hub/state`, or
+    /// its answer to a change); `None`: no La Marzocco login there.
+    PreExtraction(Option<crate::preext::PreExtraction>),
+    /// The server took a change: this is the new state.
+    PreExtractionSet(crate::preext::PreExtraction),
+    /// A change of it did not go through.
+    PreExtractionFailed(crate::preext::PreError),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -267,6 +274,9 @@ pub enum Action {
     Remote(RemoteCmd),
     /// Send a command to the Micra (its next visit, at once).
     Micra(MicraCmd),
+    /// Change pre-brewing / pre-infusion through the server (not queued:
+    /// answered with `Input::PreExtraction` or `Input::PreExtractionFailed`).
+    PreExtraction(crate::preext::PreChange),
     StartHotspot,
     StopHotspot,
     /// Download the available update now (the sleep animation waits on its
@@ -411,6 +421,9 @@ pub struct Hub {
     /// What the status row says about it, and when "Ready" folds away.
     micra_line: Option<MachineLine>,
     micra_ready_until: Option<Ms>,
+    /// Pre-extraction as the server last said, and whether a change is out.
+    pre_server: Option<crate::preext::PreExtraction>,
+    pre_pending: bool,
 }
 
 impl Hub {
@@ -456,6 +469,8 @@ impl Hub {
             last_shot: None,
             micra: MachineView::default(),
             micra_line: None,
+            pre_server: None,
+            pre_pending: false,
             micra_ready_until: None,
         }
     }
@@ -555,6 +570,26 @@ impl Hub {
                 self.micra.status = s;
                 self.micra.link = LinkState::Ok;
                 self.micra_changed(now, &mut out);
+            }
+            Input::PreExtractionSet(p) => {
+                self.pre_pending = false;
+                self.pre_server = Some(p);
+                self.micra.pre = Some(p);
+                out.push(Action::Ui(UiCommand::Machine(self.micra)));
+            }
+            Input::PreExtraction(p) => {
+                self.pre_server = p;
+                // A state read while a change is out still has the old values.
+                if !self.pre_pending && self.micra.pre != p {
+                    self.micra.pre = p;
+                    out.push(Action::Ui(UiCommand::Machine(self.micra)));
+                }
+            }
+            Input::PreExtractionFailed(e) => {
+                // Back to what the server has, with why.
+                self.pre_pending = false;
+                self.micra.pre = self.pre_server.map(|p| crate::preext::PreExtraction { error: Some(e), ..p });
+                out.push(Action::Ui(UiCommand::Machine(self.micra)));
             }
             Input::MicraLink(l) => {
                 if l != self.micra.link {
@@ -1269,6 +1304,14 @@ impl Hub {
                 out.push(Action::Ui(UiCommand::Sleep { line: Some(BottomLine::PoweringOff) }));
             }
             (_, UiEvent::PowerOffCancelled) => self.cancel_power_confirm(out),
+            (_, UiEvent::PreExtraction(c)) => {
+                if let Some(p) = self.micra.pre {
+                    out.push(Action::PreExtraction(c));
+                    self.pre_pending = true;
+                    self.micra.pre = Some(p.with(c));
+                    out.push(Action::Ui(UiCommand::Machine(self.micra)));
+                }
+            }
             (_, UiEvent::Machine(cmd)) => {
                 out.push(Action::Micra(cmd));
                 // Shown at once; the next visit confirms (or corrects) it.

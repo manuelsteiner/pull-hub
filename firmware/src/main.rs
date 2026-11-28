@@ -357,6 +357,10 @@ impl App {
             Action::DownloadUpdate => {
                 let _ = self.net.send(NetCmd::DownloadUpdate);
             }
+            Action::PreExtraction(c) => {
+                info!("pre-extraction: {c:?}");
+                let _ = self.net.send(NetCmd::PreExtraction(c));
+            }
             Action::CancelDownload => {
                 info!("OTA: download cancelled, the hub is in use");
                 self.shared.cancel.store(true, Ordering::SeqCst);

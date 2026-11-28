@@ -609,9 +609,9 @@ fn main() {
         play_hub(&fb, &mut ui, "clean", 48_000, s);
     }
     if run("machine") {
-        // The Micra heats up (status row), the system center's Machine page:
-        // coffee +0.5 three times (one command a second later), standby,
-        // steam level 3, cleaning and back.
+        // The Micra heats up, the system center's Machine page: coffee +0.5
+        // three times (one command a second later), power off, the list
+        // scrolled to pre-infusion (pre-brew, water +), standby, cleaning, back.
         REFUSE.store(0, Ordering::Relaxed);
         let micra = |on: bool, coffee: f32, water: bool| {
             Input::Micra(pull_core::micra::MicraStatus {
@@ -622,9 +622,19 @@ fn main() {
                 standby: Some(pull_core::micra::SmartStandby { enabled: true, minutes: 30, mode: pull_core::micra::StandbyMode::LastBrewing }),
             })
         };
+        let secs = |value, min, max| Some(pull_core::preext::Secs { value, min, max });
+        let pre = pull_core::preext::PreExtraction {
+            mode: Some(pull_core::preext::PreMode::PreInfusion),
+            prebrew_in: secs(20, 10, 90),
+            prebrew_out: secs(30, 10, 90),
+            preinfusion: secs(40, 10, 250),
+            step: 1,
+            error: None,
+        };
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (2950, Step::Hub(Input::PreExtraction(Some(pre)))),
             (3000, Step::Hub(micra(true, 47.0, true))),
             (5000, Step::Hub(micra(true, 80.0, true))),
             (6500, Step::Hub(micra(true, 93.0, true))),
@@ -632,16 +642,18 @@ fn main() {
             (12500, Step::Hub(micra(true, 93.0, true))),
             (13000, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (14000, Step::Tap((74, 150))),   // Machine tile
-            (15000, Step::Tap((322, 152))),  // coffee +
-            (15300, Step::Tap((322, 152))),
-            (15600, Step::Tap((322, 152))),
-            (17200, Step::Tap((270, 104))),  // power off
-            (18000, Step::Hub(micra(false, 90.0, true))),
-            (19000, Step::Tap((318, 248))),  // steam level 3
-            (20000, Step::Tap((184, 344))),  // cleaning
-            (21000, Step::Tap((184, 413))),  // back to the Machine page
+            (15000, Step::Tap((302, 245))),  // coffee +
+            (15300, Step::Tap((302, 245))),
+            (15600, Step::Tap((302, 245))),
+            (17200, Step::Tap((100, 128))),  // power off
+            (18000, Step::Hub(micra(true, 93.0, true))),
+            (19000, Step::Drag { a: (184, 340), b: (184, 140), ms: 300 }),  // scroll down
+            (20500, Step::Tap((184, 197))),  // pre-brew
+            (21200, Step::Tap((322, 248))),  // water +
+            (22000, Step::Drag { a: (184, 340), b: (184, 40), ms: 250 }),   // to the end
+            (24000, Step::Drag { a: (184, 140), b: (184, 340), ms: 300 }),  // back up a bit
         ]);
-        play_hub(&fb, &mut ui, "machine", 22_500, s);
+        play_hub(&fb, &mut ui, "machine", 26_000, s);
     }
     if run("clean-flush") {
         let mut s = hub_boot(ALL_UP);

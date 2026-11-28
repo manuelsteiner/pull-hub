@@ -72,10 +72,12 @@ static SHOTS: AtomicU32 = AtomicU32::new(0);
 static THEMES: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static HOTSPOTS: AtomicU32 = AtomicU32::new(0);
-/// Internal RAM low-water mark (KB) per session, for the trend.
+/// Internal RAM low-water mark (KB) per session, the last `TREND_LEN`
+/// (a ring), for the trend.
 #[link_section = ".rtc_noinit"]
 static TREND: [AtomicU16; TREND_LEN] = [const { AtomicU16::new(0) }; TREND_LEN];
-/// What each session did besides swipes and the shot (`KIND_*`).
+/// What each session did besides swipes and the shot (`KIND_*`), the same
+/// ring.
 #[link_section = ".rtc_noinit"]
 static KIND: [AtomicU8; TREND_LEN] = [const { AtomicU8::new(0) }; TREND_LEN];
 /// The reset reasons of the other resets (ESP-IDF codes), the first few.
@@ -85,6 +87,18 @@ static RESETS: [AtomicU8; 8] = [const { AtomicU8::new(0) }; 8];
 #[link_section = ".rtc_noinit"]
 static WARNING_TEXT: [[AtomicU8; WARNING_LEN]; WARNINGS_KEPT] =
     [const { [const { AtomicU8::new(0) }; WARNING_LEN] }; WARNINGS_KEPT];
+/// Sum of the first `TREND_EDGE` sessions' internal RAM (KB).
+#[link_section = ".rtc_noinit"]
+static FIRST_SUM: AtomicU32 = AtomicU32::new(0);
+/// The session with the least internal RAM: KB, number (from 1), kind.
+#[link_section = ".rtc_noinit"]
+static LOWEST_KB: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static LOWEST_AT: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static LOWEST_KIND: AtomicU32 = AtomicU32::new(0);
+/// Sessions averaged at each end of the trend.
+const TREND_EDGE: usize = 8;
 const WARNINGS_KEPT: usize = 6;
 const WARNING_LEN: usize = 72;
 
@@ -126,10 +140,10 @@ pub fn armed() -> bool {
 
 /// Console `soak <days>`: from the next session on (the caller sleeps).
 pub fn start(days: u32, seed: u32, theme_before: u32) {
-    for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS] {
+    for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS, &FIRST_SUM, &LOWEST_AT, &LOWEST_KIND] {
         c.store(0, Relaxed);
     }
-    for c in [&MIN_INTERNAL, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK] {
+    for c in [&MIN_INTERNAL, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK, &LOWEST_KB] {
         c.store(u32::MAX, Relaxed);
     }
     for t in &TREND {
@@ -271,9 +285,7 @@ pub fn session() -> Vec<(u64, Step)> {
         60..=65 => KIND_HOTSPOT,
         _ => KIND_NONE,
     };
-    if let Some(slot) = KIND.get(n as usize) {
-        slot.store(kind, Relaxed);
-    }
+    KIND[n as usize % TREND_LEN].store(kind, Relaxed);
     if part < 25 {
         // Settings, the theme tile once or twice (each a full rebuild).
         THEMES.fetch_add(1, Relaxed);
@@ -333,8 +345,15 @@ pub fn end_session() {
     }
     MAX_WAKE_MS.fetch_max(crate::power::LAST_LATENCY_MS.load(Relaxed), Relaxed);
     let n = DONE.fetch_add(1, Relaxed) as usize;
-    if let Some(slot) = TREND.get(n) {
-        slot.store((internal_min / 1024).min(u32::from(u16::MAX)) as u16, Relaxed);
+    let kb = (internal_min / 1024).min(u32::from(u16::MAX));
+    TREND[n % TREND_LEN].store(kb as u16, Relaxed);
+    if n < TREND_EDGE {
+        FIRST_SUM.fetch_add(kb, Relaxed);
+    }
+    if kb < LOWEST_KB.load(Relaxed) {
+        LOWEST_KB.store(kb, Relaxed);
+        LOWEST_AT.store(n as u32 + 1, Relaxed);
+        LOWEST_KIND.store(u32::from(KIND[n % TREND_LEN].load(Relaxed)), Relaxed);
     }
     let _ = LEFT.fetch_update(Relaxed, Relaxed, |l| l.checked_sub(1));
     log::info!(
@@ -348,14 +367,12 @@ pub fn end_session() {
 
 /// Average of the first and the last few sessions' internal RAM (KB).
 fn trend() -> Option<(u32, u32)> {
-    let n = (DONE.load(Relaxed) as usize).min(TREND_LEN);
-    if n < 6 {
+    let n = DONE.load(Relaxed) as usize;
+    if n < 2 * TREND_EDGE {
         return None;
     }
-    let v: Vec<u32> = TREND[..n].iter().map(|a| u32::from(a.load(Relaxed))).collect();
-    let k = (n / 4).max(3);
-    let avg = |s: &[u32]| s.iter().sum::<u32>() / s.len() as u32;
-    Some((avg(&v[..k]), avg(&v[n - k..])))
+    let last: u32 = (n - TREND_EDGE..n).map(|i| u32::from(TREND[i % TREND_LEN].load(Relaxed))).sum();
+    Some((FIRST_SUM.load(Relaxed) / TREND_EDGE as u32, last / TREND_EDGE as u32))
 }
 
 /// The report: counts, minimums, the trend and whether it passed.
@@ -419,18 +436,14 @@ pub fn report() -> String {
 
 /// The session with the least internal RAM, and what it did.
 fn lowest_session() -> String {
-    let n = (DONE.load(Relaxed) as usize).min(TREND_LEN);
-    (0..n)
-        .min_by_key(|&i| TREND[i].load(Relaxed))
-        .map(|i| {
-            format!(
-                "\nlowest internal RAM: session {} ({} KB, {})",
-                i + 1,
-                TREND[i].load(Relaxed),
-                kind_name(KIND[i].load(Relaxed))
-            )
-        })
-        .unwrap_or_default()
+    match LOWEST_AT.load(Relaxed) {
+        0 => String::new(),
+        at => format!(
+            "\nlowest internal RAM: session {at} ({} KB, {})",
+            LOWEST_KB.load(Relaxed),
+            kind_name(LOWEST_KIND.load(Relaxed) as u8)
+        ),
+    }
 }
 
 fn resets(other: u32) -> String {

@@ -123,6 +123,5 @@ openssl ec -in ~/.config/pull-ota/hub-ota.key.pem -pubout -out keys/hub-ota.pub.
 ## The ShotStopper's updates
 
 The ShotStopper updates itself at power-on, without the hub. The hub reads its status (FF19)
-and shows it in the Info page's Stopper row: its version ("3.3.2"; "build 7" for the old
-hand-counted builds; "3.3.3, old host" when pull-web was unreachable and it fell back to the old
-host), "3.3.4 at power-on" once a new one is staged, "downloading 40%", or what went wrong ("Wi-Fi failed", "no server", ...).
+and shows it in the Info page's Stopper row: its version ("3.3.4"), "3.3.5 at power-on" once a
+new one is staged, "downloading 40%", or what went wrong ("Wi-Fi failed", "no server", ...).

@@ -7,10 +7,12 @@ import update as u
 
 class UpdateTests(unittest.TestCase):
     def test_status_layout(self):
-        s = u.Status(running=12, staged=13, blocked=0x0102, state=u.STAGED, progress=100, flags=3,
+        s = u.Status(running=3_003_004, staged=3_003_005, blocked=0x0102, state=u.STAGED, progress=100, flags=3,
                      free_heap=0x11223344, min_free_heap=5)
-        self.assertEqual(s.encode(), bytes([12, 0, 13, 0, 2, 1, 3, 100, 3, 0, 0x44, 0x33, 0x22, 0x11, 5, 0, 0, 0]))
-        self.assertEqual(len(u.Status().encode()), 18)
+        self.assertEqual(s.encode()[:16], (3_003_004).to_bytes(4, "little") + (3_003_005).to_bytes(4, "little")
+                         + bytes([2, 1, 0, 0, 3, 100, 3, 0]))
+        self.assertEqual(s.encode()[16:], bytes([0x44, 0x33, 0x22, 0x11, 5, 0, 0, 0]))
+        self.assertEqual(len(u.Status().encode()), 24)
 
     def test_a_staged_check_downloads_first(self):
         steps = u.check_steps(u.STAGED, 12)

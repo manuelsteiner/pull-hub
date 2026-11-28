@@ -47,7 +47,7 @@ answer "paddle on". A paddle shot shows in FF18 too: source 1, kind 0 until
 the latch (status 2), then 1.
 
 FF19 (its own update over Wi-Fi, the fork's `ota` branch) is there unless
-`--no-update`: 18 bytes, running build (`--build`, default 1), staged and
+`--no-update`: 24 bytes, running build (`--build`, default 3003004 = 3.3.4), staged and
 blocked build, state, progress, flags and two fixed heap values (`update.py`,
 tested by `test_update.py`). Like the firmware, a check starts 3 s after
 start-up; it ends as `--update` says (default `current`). `update <outcome>`
@@ -56,7 +56,7 @@ the others (`current`, `no-wifi`, `wifi-failed`, `server`, `bad-manifest`,
 `download-failed`, `aborted`, `low-memory`, `skipped`) end after 2 s.
 `update` alone prints the state. A scenario or a remote run started during
 a check or a download aborts it (state `aborted`), as on the machine.
-FF19 notifies only when its first 10 bytes change.
+FF19 notifies only when its first 16 bytes change (not for the heap).
 
 ## Check with a phone
 

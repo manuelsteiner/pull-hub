@@ -235,10 +235,10 @@ class ShotStopper:
     def set_update(self, **changes):
         # Like publishUpdateStatus(): notify when bytes 0-9 change (the heap
         # bytes stay put here, so heap-only notifications never happen).
-        old = self.up.encode()[:10]
+        old = self.up.encode()[:16]
         for k, v in changes.items():
             setattr(self.up, k, v)
-        if not self.with_update or self.up.encode()[:10] == old:
+        if not self.with_update or self.up.encode()[:16] == old:
             return
         ch = self.server.get_characteristic(self.u("update"))
         ch.value = bytearray(self.up.encode())
@@ -362,7 +362,7 @@ async def main():
     ap.add_argument("--no-manual", action="store_true", help="act like firmware before FF16 (no manual next shot)")
     ap.add_argument("--no-remote", action="store_true", help="act like firmware before FF17/FF18 (no remote runs)")
     ap.add_argument("--no-update", action="store_true", help="act like firmware before FF19 (no update over Wi-Fi)")
-    ap.add_argument("--build", type=int, default=1, help="running build in FF19")
+    ap.add_argument("--build", type=int, default=3_003_004, help="running build in FF19 (3.3.4 = 3003004)")
     ap.add_argument("--update", default="current", choices=sorted(update.OUTCOMES), help="how the power-on update check ends")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")

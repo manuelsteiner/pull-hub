@@ -2,8 +2,10 @@
 implements it (AcaiaArduinoBLE FORK.md "Updates over Wi-Fi", ota.h). Pure
 logic, no Bluetooth: sim.py drives it, test_update.py checks it.
 
-FF19, 18 bytes little endian: running build (2), staged build (2), blocked
-build (2), state, progress, flags, 0, free heap (4), min free heap (4)."""
+FF19, 24 bytes little endian (3.3.3 on; the 18-byte form of 3.3.1 is gone):
+running build (4), staged build (4), blocked build (4), state, progress,
+flags, 0, free heap (4), min free heap (4). Builds come from the version,
+three digits per part (3.3.4 = 3003004)."""
 
 from dataclasses import dataclass
 import struct
@@ -21,7 +23,7 @@ OUTCOMES = {n: s for s, n in enumerate(NAMES) if s not in (NOT_RUN, CHECKING, DO
 
 @dataclass
 class Status:
-    running: int = 1
+    running: int = 3_003_004
     staged: int = 0
     blocked: int = 0
     state: int = NOT_RUN
@@ -31,7 +33,7 @@ class Status:
     min_free_heap: int = 98_000
 
     def encode(self) -> bytes:
-        return struct.pack("<HHHBBBBII", self.running, self.staged, self.blocked, self.state,
+        return struct.pack("<IIIBBBBII", self.running, self.staged, self.blocked, self.state,
                            self.progress, self.flags, 0, self.free_heap, self.min_free_heap)
 
 

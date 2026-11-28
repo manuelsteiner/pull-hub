@@ -13,7 +13,7 @@
 //! | FF16   | u8         | Manual next shot: 1 = no latch, no stop at weight (read/write/notify) |
 //! | FF17   | 4 bytes    | Remote command `op, a, b, c` (write only), see [`RemoteCmd`] |
 //! | FF18   | 7 bytes    | Run state (read/notify), see [`RunState`] |
-//! | FF19   | 18 or 24 bytes | Its own update over Wi-Fi (read/notify), see [`UpdateStatus`] |
+//! | FF19   | 24 bytes   | Its own update over Wi-Fi (read/notify), see [`UpdateStatus`] |
 //! | FF1A   | 6 bytes    | Weight sample during a shot (notify): `seq` u16, `t` u16 0.1 s, `w` i16 0.1 g, see `crate::curve` |
 //!
 //! FF16 (fork commit 2655697) is read when a shot starts, RAM only, and goes
@@ -311,13 +311,10 @@ impl UpdateState {
     }
 }
 
-/// FF19: the ShotStopper's own update over Wi-Fi. Two layouts, told apart
-/// by length (heap fields left out):
-/// - v1, 18 bytes (up to 3.3.1): build, staged, blocked as u16 at 0, 2, 4;
-///   state 6, progress 7.
-/// - v2, 24 bytes (builds from the version, 3.3.2 = 3003002): build, staged,
-///   blocked as u32 at 0, 4, 8; state 12, progress 13, flags 14 (bit 3:
-///   pull-web was unreachable, the old host answered instead).
+/// FF19: the ShotStopper's own update over Wi-Fi, 24 bytes (from 3.3.3;
+/// the 18-byte form of 3.3.1 and older is gone): build, staged, blocked as
+/// u32 at 0, 4, 8 (builds from the version, 3.3.4 = 3003004); state 12,
+/// progress 13; flags and heap after them are left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub running: u32,
@@ -328,52 +325,35 @@ pub struct UpdateStatus {
     pub state: UpdateState,
     /// Download progress in percent.
     pub progress: u8,
-    /// The last check fell back to the old update host (v2 flags bit 3).
-    pub old_host: bool,
 }
 
 impl UpdateStatus {
-    /// Info page value (short, it shares the row with "Stopper"): "3.3.2",
-    /// "3.3.3 at power-on", "downloading 40%", "Wi-Fi failed".
+    /// Info page value (short, it shares the row with "Stopper"): "3.3.4",
+    /// "3.3.5 at power-on", "downloading 40%", "Wi-Fi failed".
     pub fn text(&self) -> String {
+        use crate::update::version_of;
         use UpdateState::*;
         match (self.state, self.staged) {
-            (Staged, Some(b)) => format!("{} at power-on", shown(b)),
+            (Staged, Some(b)) => format!("{} at power-on", version_of(b)),
             (Downloading, _) => format!("downloading {}%", self.progress),
-            (UpToDate | NotRun | NoWifiSet | Staged, _) if self.old_host => format!("{}, old host", shown(self.running)),
-            (UpToDate | NotRun | NoWifiSet | Staged, _) => shown(self.running),
+            (UpToDate | NotRun | NoWifiSet | Staged, _) => version_of(self.running),
             (s, _) => s.text().into(),
         }
     }
 }
 
-/// A build as people read it: the version for builds computed from one
-/// (`update::build_number`), "build 7" for the old hand-counted ones.
-fn shown(build: u32) -> String {
-    if build >= 1000 {
-        crate::update::version_of(build)
-    } else {
-        format!("build {build}")
-    }
-}
-
 fn decode_update(d: &[u8]) -> Result<UpdateStatus, DecodeError> {
-    let u16_at = |i: usize| u32::from(u16::from_le_bytes([d[i], d[i + 1]]));
+    if d.len() != 24 {
+        return Err(DecodeError::Length { expected: 24, got: d.len() });
+    }
     let u32_at = |i: usize| u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]);
-    let (builds, state_at) = match d.len() {
-        18 => ([u16_at(0), u16_at(2), u16_at(4)], 6),
-        24 => ([u32_at(0), u32_at(4), u32_at(8)], 12),
-        n => return Err(DecodeError::Length { expected: 24, got: n }),
-    };
     let some = |v: u32| (v != 0).then_some(v);
-    let raw = d[state_at];
     Ok(UpdateStatus {
-        running: builds[0],
-        staged: some(builds[1]),
-        blocked: some(builds[2]),
-        state: UpdateState::from_raw(raw).ok_or(DecodeError::UnknownUpdateState(raw))?,
-        progress: d[state_at + 1],
-        old_host: d.len() == 24 && d[14] & (1 << 3) != 0,
+        running: u32_at(0),
+        staged: some(u32_at(4)),
+        blocked: some(u32_at(8)),
+        state: UpdateState::from_raw(d[12]).ok_or(DecodeError::UnknownUpdateState(d[12]))?,
+        progress: d[13],
     })
 }
 
@@ -715,50 +695,37 @@ mod tests {
 
     #[test]
     fn decodes_the_update_status() {
-        let mut d = [0u8; 18];
-        d[..10].copy_from_slice(&[2, 0, 3, 0, 0, 0, 3, 100, 1, 0]);
-        d[10..14].copy_from_slice(&120_000u32.to_le_bytes()); // heap: ignored
-        let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u, UpdateStatus { running: 2, staged: Some(3), blocked: None, state: UpdateState::Staged, progress: 100, old_host: false });
-        assert_eq!(u.text(), "build 3 at power-on");
-        d[6] = 6;
-        let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert!(u.state.failed());
-        assert_eq!(u.text(), "Wi-Fi failed");
-        d[6] = 13;
-        assert_eq!(decode(Char::Update, &d), Err(DecodeError::UnknownUpdateState(13)));
-        assert_eq!(decode(Char::Update, &d[..17]), Err(DecodeError::Length { expected: 24, got: 17 }));
-    }
-
-    #[test]
-    fn decodes_the_24_byte_update_status_with_versions() {
         let mut d = [0u8; 24];
-        d[0..4].copy_from_slice(&3_003_002u32.to_le_bytes());
-        d[4..8].copy_from_slice(&3_003_003u32.to_le_bytes());
+        d[0..4].copy_from_slice(&3_003_004u32.to_le_bytes());
+        d[4..8].copy_from_slice(&3_003_005u32.to_le_bytes());
         d[12] = 3; // staged
         d[13] = 100;
         d[16..20].copy_from_slice(&120_000u32.to_le_bytes()); // heap: ignored
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u, UpdateStatus { running: 3_003_002, staged: Some(3_003_003), blocked: None, state: UpdateState::Staged, progress: 100, old_host: false });
-        assert_eq!(u.text(), "3.3.3 at power-on");
+        assert_eq!(u, UpdateStatus { running: 3_003_004, staged: Some(3_003_005), blocked: None, state: UpdateState::Staged, progress: 100 });
+        assert_eq!(u.text(), "3.3.5 at power-on");
         d[12] = 4; // up to date
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u.text(), "3.3.2");
-        d[14] = 1 << 3; // fell back to the old host
+        assert_eq!(u.text(), "3.3.4");
+        d[12] = 6;
         let Value::Update(u) = decode(Char::Update, &d).unwrap() else { panic!() };
-        assert_eq!(u.text(), "3.3.2, old host");
+        assert!(u.state.failed());
+        assert_eq!(u.text(), "Wi-Fi failed");
+        d[12] = 13;
+        assert_eq!(decode(Char::Update, &d), Err(DecodeError::UnknownUpdateState(13)));
+        assert_eq!(decode(Char::Update, &d[..18]), Err(DecodeError::Length { expected: 24, got: 18 }));
     }
 
     #[test]
     fn update_status_is_reported_on_change_only() {
         let mut c = StopperClient::new();
         c.connected();
-        let mut d = [0u8; 18];
+        let mut d = [0u8; 24];
         d[0] = 2;
-        d[6] = 4;
+        d[12] = 4;
         let o = c.value(&uuid128(0xFF19), &d).unwrap();
         assert!(matches!(o.inputs[..], [Input::StopperUpdate(Some(UpdateStatus { running: 2, .. }))]));
-        d[12] = 9; // only the heap changed
+        d[18] = 9; // only the heap changed
         assert!(c.value(&uuid128(0xFF19), &d).unwrap().inputs.is_empty());
         assert!(c.disconnected().inputs.contains(&Input::StopperUpdate(None)));
     }

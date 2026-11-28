@@ -65,7 +65,15 @@ The step-by-step plan with console commands and expected results is
   a moment with the CPU scaling (80 -> 240 MHz): if it shows, try 160 MHz minimum.
 - [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
 - [ ] **The Micra over Bluetooth** (built 2026-11-28, `docs/micra.md`), on a board near the
-  machine with the La Marzocco app closed, read-only first:
+  machine with the La Marzocco app closed, read-only first. 2026-11-28 on the dev board (pull-web
+  test instance, `PULL_SECRETS_FILE=backup/secrets-dev.rs PULL_FORCE_SERVER=1`): found as
+  MICRA_MR028257, token from the server, sign-in, the four reads, heating -> Ready on the ready
+  screen and no hold to start meanwhile, "No water" with the tank out (and its sounds): all fine.
+  A boot loop fixed on the way (two first `BLEDevice::take` at once, fab0dcf). Still open: the
+  commands below, steam level temperatures (switch levels in the La Marzocco app and read the
+  steam target over Bluetooth; the cloud only knows Level1-3), the Machine page on the panel
+  (looked fine to the user), pre-brewing changes from the hub (reads fine; this Micra offers
+  Off and pre-brewing only):
   - the token arrives from the server (Info: "not set up" turns into the machine's state);
   - visits: "MICRA_…" found in the 2 s scan, sign-in reads 0x01, the four reads parse
     (log `Micra: …`); none during a shot; the ShotStopper link unaffected;
@@ -92,8 +100,11 @@ The step-by-step plan with console commands and expected results is
 - [ ] BLE against the simulator, then the real ShotStopper.
 - [ ] Remote runs (hold to start, Clean): simulator first, then the
       ShotStopper on the `ota` firmware (contains `remote-start`; a reflash: ask first).
-- [ ] Hold to fill frame rate on the panel (ready, remote shot, cleaning: a
-      screen-sized disc with two feather rings redraws every frame while held).
+- [x] Hold to fill frame rate on the panel (2026-11-28, console `uislow N`): a full frame took
+      ~70 ms in 22-line strips and 180 ms with the disc's two soft rings. Now LVGL renders the
+      whole screen in one pass into PSRAM (copied to the panel through the DMA buffers) and the
+      disc is solid without rings: ~45 ms full, ~75 ms while it grows (the user: "okay"). CPU
+      clock and LVGL's -O2 were not it. Further: cheaper large circles, overlap the copy.
 - [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
 - [ ] OTA install, self-test and rollback; signed manifest from the update
       host, HTTPS with the certificate bundle and the HTTP fallback, the

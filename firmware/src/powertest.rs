@@ -23,9 +23,13 @@ pub const SLEEP_S: u32 = 20;
 
 /// What each step adds to the normal sleep (step 0). Rounds 1-3
 /// (2026-11-27) found the codec, its rail, the unused PMU rails and the touch
-/// controller's scan; `Board::prepare_sleep` now does those.
-pub const STEPS: [&str; 3] = [
+/// controller's scan; `Board::prepare_sleep` now does those. Round 4 on the
+/// battery connector at 3.8 V (2026-11-28): normal 0.88 mA; PMU gauge, ADC and
+/// battery detection off 0.88; touch sleep command 0.87; touch reset held low
+/// 1.34 (worse). None is worth it.
+pub const STEPS: [&str; 4] = [
     "the normal sleep",
+    "PMU fuel gauge, ADC and battery detection off",
     "touch sleep command (no touch wake)",
     "touch reset held low",
 ];
@@ -103,8 +107,13 @@ pub fn apply(b: &mut Board, k: u32) {
         }
     };
     match k {
-        1 => ok(touch_reset(b).and_then(|_| b.bus.write_reg(TOUCH, 0xE5, 0x03)), "touch sleep"),
-        2 => ok(b.expander.set(tca::TP_RESET, false), "touch reset"),
+        1 => {
+            ok(b.bus.update_reg(axp::ADDR, axp::CHARGE_GAUGE_WDT_CTRL, axp::GAUGE, 0), "gauge off");
+            ok(b.bus.write_reg(axp::ADDR, axp::ADC_CHANNEL_CTRL, 0), "ADC off");
+            ok(b.bus.update_reg(axp::ADDR, axp::BAT_DET_CTRL, 0x01, 0), "battery detection off");
+        }
+        2 => ok(touch_reset(b).and_then(|_| b.bus.write_reg(TOUCH, 0xE5, 0x03)), "touch sleep"),
+        3 => ok(b.expander.set(tca::TP_RESET, false), "touch reset"),
         _ => {}
     }
     for e in &errs {

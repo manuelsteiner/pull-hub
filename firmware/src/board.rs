@@ -74,6 +74,8 @@ impl Pmu {
         // ADC: battery (bit 0) and VBUS (bit 2) on, TS (bit 1) off.
         bus.update_reg(a, axp::ADC_CHANNEL_CTRL, 0b0000_0111, 0b0000_0101)?;
         bus.update_reg(a, axp::BAT_DET_CTRL, 0x01, 0x01)?;
+        // The gauge is on from the factory; a bench sleep step switches it off.
+        bus.update_reg(a, axp::CHARGE_GAUGE_WDT_CTRL, axp::GAUGE, axp::GAUGE)?;
         // Charging: 50 mA precharge, 100 mA constant current, 25 mA termination, 4.1 V.
         bus.update_reg(a, axp::IPRECHG_SET, 0x0F, 2)?;
         bus.update_reg(a, axp::ICC_CHG_SET, 0x1F, axp::charge_current_code(CHARGE_MA))?;

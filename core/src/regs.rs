@@ -55,6 +55,10 @@ pub mod axp2101 {
     pub const UNUSED_DCDCS: u8 = 0b0000_1110;
     pub const UNUSED_LDOS0: u8 = 0b1111_1110;
     pub const UNUSED_LDOS1: u8 = 0b0000_0001;
+    /// Bit 3: fuel gauge; bit 1: battery charging (XPowersLib
+    /// `enableCellbatteryCharge`); bit 0: watchdog. 0x0A from the factory.
+    pub const CHARGE_GAUGE_WDT_CTRL: u8 = 0x18;
+    pub const GAUGE: u8 = 1 << 3;
     pub const IRQ_LEVEL_CTRL: u8 = 0x27;
     pub const ADC_CHANNEL_CTRL: u8 = 0x30;
     pub const ADC_BATT_H: u8 = 0x34;

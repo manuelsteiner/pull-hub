@@ -135,6 +135,10 @@ fn main() {
         std::mem::forget(input_tx); // keeps the hub's input channel open
         (channel().0, channel().0)
     } else {
+        // NimBLE starts here, once: esp32-nimble's `BLEDevice::take` is a
+        // `static mut` Lazy, so two threads taking it first at once race
+        // ("Lazy instance has previously been poisoned").
+        esp32_nimble::BLEDevice::take();
         let token = settings.get_str(settings::MICRA_TOKEN).filter(|t| !t.is_empty());
         let micra = micra::start(token, input_tx.clone());
         (ble::start(input_tx), micra)

@@ -72,8 +72,7 @@ The step-by-step plan with console commands and expected results is
   A boot loop fixed on the way (two first `BLEDevice::take` at once, fab0dcf). Commands, the
   same day, each and back: coffee 93.0 -> 93.5 -> 93.0, steam level 1/2/3, standby 45/30 min,
   steam off/on, power standby/on: all taken ("success"). La Marzocco's cloud read 126 °C as
-  Level1 and 128 °C as Level2 (131 °C = Level3 not read yet: set it, wait 2-3 min, ask
-  pull-web to read). A command right after a visit failed to connect (0xFFFF) and went out 12 s
+  Level1, 128 °C as Level2 and 131 °C as Level3. A command right after a visit failed to connect (0xFFFF) and went out 12 s
   later: now 1.5 s between a disconnect and the next connect, a retry after 2 s. Still open: steam level temperatures (switch levels in the La Marzocco app and read the
   steam target over Bluetooth; the cloud only knows Level1-3), the Machine page on the panel
   (looked fine to the user), pre-brewing changes from the hub (reads fine; this Micra offers
@@ -81,8 +80,8 @@ The step-by-step plan with console commands and expected results is
   - the token arrives from the server (Info: "not set up" turns into the machine's state);
   - visits: "MICRA_…" found in the 2 s scan, sign-in reads 0x01, the four reads parse
     (log `Micra: …`); none during a shot; the ShotStopper link unaffected;
-  - `tankStatus` with an empty tank (which way round is it?), steam levels 1-3 against
-    their temperatures (`micra::STEAM_LEVELS` assumes 126 / 128 / 131 °C);
+  - [x] `tankStatus` with an empty tank (true = has water), steam levels 1-3 against their
+    temperatures (126 / 128 / 131 °C, confirmed through the cloud 2026-11-28);
   - then the commands, one at a time (ask first: they switch the machine): power, coffee
     target, steam on/off, steam level, smart standby;
   - heating on the ready screen's bottom line, Ready, standby; no hold to start then;

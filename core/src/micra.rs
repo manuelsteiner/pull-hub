@@ -37,8 +37,8 @@ pub const COFFEE_MAX: u16 = 1000;
 pub const COFFEE_STEP: u16 = 5;
 
 /// The Micra's steam levels 1-3 as steam boiler targets (°C): over Bluetooth
-/// steam is set by temperature. 128 °C was seen at the default level; the
-/// other two are TO CHECK on the machine (docs/micra.md).
+/// steam is set by temperature. Confirmed 2026-11-28: La Marzocco's cloud read
+/// each of these, set over Bluetooth, as Level1, Level2 and Level3.
 pub const STEAM_LEVELS: [u16; 3] = [126, 128, 131];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,7 +72,7 @@ pub struct MicraStatus {
     pub on: Option<bool>,
     pub coffee: Option<Boiler>,
     pub steam: Option<Boiler>,
-    /// `tankStatus`. TO CHECK which way round it is; taken as "has water".
+    /// `tankStatus`: true = has water (checked 2026-11-28 with the tank out).
     pub water: Option<bool>,
     pub standby: Option<SmartStandby>,
 }

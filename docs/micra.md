@@ -89,9 +89,10 @@ and disconnect (1-2 s each).
   `{"id":…,"message":"Success","status":"success"}`. Answers end at a NUL (sometimes with
   garbage after it).
 - Micra steam is set by level (pylamarzocco `Level1-3`); over BLE it is a steam boiler target
-  temperature. To check on the machine: which temperature each level is (128 °C seen; the
-  hub assumes 126 / 128 / 131, `micra::STEAM_LEVELS`), whether the level sticks while the
-  boiler is off, and what `tankStatus` true means (the hub takes it as "has water").
+  temperature: 126 / 128 / 131 °C = Level1 / Level2 / Level3 (`micra::STEAM_LEVELS`; each set over
+  Bluetooth and read back as that level from La Marzocco's cloud, 2026-11-28). `tankStatus`
+  true = has water (checked with the tank out the same day). Still to see: whether the level
+  sticks while the steam boiler is off.
 
 ## Order
 

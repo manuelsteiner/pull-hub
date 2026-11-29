@@ -49,6 +49,7 @@ commands:
   inval <n>            log the next n areas LVGL redraws (what changes when nothing should)
   drag <x> <y1> <y2> <steps>  a scripted finger drag, one sample per UI frame
                        (system center: drag 184 4 300 20; close: drag 184 300 4 20)
+  swipe <x1> <x2> <y> <steps>  the same sideways (next bean: swipe 300 60 224 12)
   hang                 stop the main loop (test: hold PWR 6 s, the PMU restarts the board)
   ota                  partitions and update state";
 

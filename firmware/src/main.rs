@@ -47,6 +47,8 @@ use settings::Settings;
 
 const TICK_MS: u64 = 50;
 const PMU_POLL_MS: u64 = 1_000;
+/// Before sleep, the longest wait for queued shots to reach the server.
+const FLUSH_WAIT_MS: u64 = 3_000;
 /// Set when the expander's INT pin is wired to GPIO18 (wake on motion).
 const MOTION_WIRE: bool = false;
 
@@ -466,9 +468,28 @@ impl App {
         if since < 500 {
             thread::sleep(Duration::from_millis(500 - since));
         }
+        self.flush_queue();
         self.board.prepare_sleep(MOTION_WIRE);
         thread::sleep(Duration::from_millis(50)); // let the log drain
         power::deep_sleep_for(MOTION_WIRE, timer_s);
+    }
+
+    /// Before sleep: a shot still waiting to go up gets up to
+    /// [`FLUSH_WAIT_MS`] to reach the server (the net thread uploads it), so
+    /// it is there now, not on the next wake. Only with Wi-Fi up and an
+    /// upload due (not while backing off after a failure); the queue is in
+    /// flash either way, nothing is lost by sleeping.
+    fn flush_queue(&mut self) {
+        let due = |q: &store::SharedQueue| q.lock().map(|q| q.next(now_ms()).is_some()).unwrap_or(false);
+        if !ota::WIFI_OK.load(Ordering::SeqCst) || !due(&self.shared.queue) {
+            return;
+        }
+        let until = now_ms() + FLUSH_WAIT_MS;
+        while now_ms() < until && due(&self.shared.queue) {
+            thread::sleep(Duration::from_millis(100));
+        }
+        let left = self.shared.queue.lock().map(|q| q.len()).unwrap_or(0);
+        info!("sleep: queue {}", if left == 0 { "sent".to_string() } else { format!("{left} left for the next wake") });
     }
 
     fn update_queue_count(&mut self) {

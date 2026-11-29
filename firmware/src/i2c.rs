@@ -11,6 +11,22 @@ use esp_idf_svc::sys::{self, esp, EspError};
 const TIMEOUT_MS: i32 = 50;
 const SPEED_HZ: u32 = 400_000;
 
+/// Run a transfer, and once more after a timeout. The 50 ms include waiting
+/// for the bus, which touch, PMU, RTC, codec and IMU share; two soak runs
+/// each had one timeout about 8 s after boot (RTC write, then a PMU read,
+/// 2026-11-29). Every transfer here is safe to repeat (register reads,
+/// whole-register writes).
+fn retry(addr: u8, mut f: impl FnMut() -> Result<(), EspError>) -> Result<(), EspError> {
+    match f() {
+        Err(e) if e.code() == sys::ESP_ERR_TIMEOUT => {
+            log::info!("I2C 0x{addr:02X}: timed out, trying again");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            f()
+        }
+        r => r,
+    }
+}
+
 pub struct Bus {
     handle: sys::i2c_master_bus_handle_t,
     /// Device handles by 7-bit address (created on first use, kept).
@@ -73,13 +89,13 @@ impl Bus {
     pub fn write(&self, addr: u8, data: &[u8]) -> Result<(), EspError> {
         let dev = self.dev(addr)?;
         // SAFETY: valid device handle; data outlives the blocking call.
-        esp!(unsafe { sys::i2c_master_transmit(dev, data.as_ptr(), data.len(), TIMEOUT_MS) })
+        retry(addr, || esp!(unsafe { sys::i2c_master_transmit(dev, data.as_ptr(), data.len(), TIMEOUT_MS) }))
     }
 
     pub fn write_read(&self, addr: u8, out: &[u8], into: &mut [u8]) -> Result<(), EspError> {
         let dev = self.dev(addr)?;
         // SAFETY: valid device handle; both buffers outlive the blocking call.
-        esp!(unsafe { sys::i2c_master_transmit_receive(dev, out.as_ptr(), out.len(), into.as_mut_ptr(), into.len(), TIMEOUT_MS) })
+        retry(addr, || esp!(unsafe { sys::i2c_master_transmit_receive(dev, out.as_ptr(), out.len(), into.as_mut_ptr(), into.len(), TIMEOUT_MS) }))
     }
 
     pub fn read_reg(&self, addr: u8, reg: u8) -> Result<u8, EspError> {

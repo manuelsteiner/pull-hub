@@ -4,16 +4,32 @@
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use esp_idf_svc::sys;
 use log::{error, info};
-use pull_core::ui::{UiCommand, UiEvent};
+use pull_core::ui::{Theme, UiCommand, UiEvent};
 use pull_ui::platform::{self, DisplayConfig, Rect};
 
 /// Scripted touch samples from the console (`drag`), one per UI loop; they
 /// win over the touch controller while there are any left.
 static FAKE_TOUCH: Mutex<VecDeque<(i32, i32)>> = Mutex::new(VecDeque::new());
+
+/// The theme the UI showed last, kept through deep sleep: the next wake builds
+/// its screens in it straight away instead of in dark and then again (0.4 s
+/// more before the first frame, 2026-11-29). `THEME_TAG` + 0 dark, + 1 light;
+/// anything else (power on) means dark.
+#[link_section = ".rtc_noinit"]
+static LAST_THEME: AtomicU32 = AtomicU32::new(0);
+const THEME_TAG: u32 = 0x5448_4d00;
+
+/// Remember the theme the UI is told to show (call for every command sent).
+pub fn note(cmd: &UiCommand) {
+    if let UiCommand::Theme(t) = cmd {
+        LAST_THEME.store(THEME_TAG + u32::from(*t == Theme::Light), Relaxed);
+    }
+}
 
 /// Queue a straight drag from (x, y1) to (x, y2) in `steps` samples.
 pub fn drag(x: i32, y1: i32, y2: i32, steps: u32) {
@@ -47,6 +63,10 @@ pub const UI_STACK: usize = 36 * 1024;
 
 pub fn start(v2: bool, i2c_bus: sys::i2c_master_bus_handle_t) -> (Sender<UiCommand>, Receiver<UiEvent>) {
     let bus = i2c_bus as usize; // raw handle crosses into the UI thread
+    if LAST_THEME.load(Relaxed) == THEME_TAG + 1 {
+        info!("UI: starts in the light theme (the last one shown)");
+        pull_ui::theme::color::set_theme(Theme::Light);
+    }
     let cfg = DisplayConfig { buffer_lines: LINES, swap_bytes: true, even_areas: true, log_fps: true, render_lines: RENDER_LINES };
     // The UI thread runs on core 1 (Wi-Fi and BLE are pinned to core 0) above
     // the other app threads (priority 5): animations are what the user sees.

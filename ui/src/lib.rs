@@ -136,6 +136,10 @@ pub struct Ui {
 /// system center builds one of its waiting pages, then waits this long again.
 /// A build takes 0.15 to 0.25 s on the board; on a still screen nothing shows.
 const IDLE_BUILD_MS: u32 = 1_500;
+/// Not before this long after the wake: Wi-Fi, the clock and the update check
+/// are done by then (both I2C timeouts seen in soak runs came about 8 s in,
+/// once during such a build).
+const IDLE_BUILD_FIRST_MS: u32 = 12_000;
 
 impl Ui {
     /// Build every screen. Call after `lv_init()` and display registration.
@@ -535,7 +539,7 @@ impl Ui {
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
         self.update_dip(now);
-        if now >= self.build_after && self.current == Screen::Ready && self.system.progress(now) <= 0.0 && self.dip.is_none() && self.system.build_one() {
+        if now >= self.build_after.max(IDLE_BUILD_FIRST_MS) && self.current == Screen::Ready && self.system.progress(now) <= 0.0 && self.dip.is_none() && self.system.build_one() {
             self.build_after = now + IDLE_BUILD_MS;
         }
         self.power.update(now);

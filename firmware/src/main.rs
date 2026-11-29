@@ -320,6 +320,7 @@ impl App {
                 if let Some(s) = audio::for_command(&c, &mut self.problems_heard) {
                     self.audio.play(s);
                 }
+                display::note(&c);
                 let _ = self.ui.send(c);
             }
             Action::SaveShot(r) => {

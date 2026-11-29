@@ -71,8 +71,17 @@ The step-by-step plan with console commands and expected results is
     first use, or one at a time once the ready screen has held still 1.5 s. After: theme switch
     0.6 s (rebuild 0.41 s), first frame after boot at 1.86 s instead of 2.63 s. An idle build
     is one step of up to 0.4 s on a still ready screen. Logged now: "theme: rebuilt in", "UI
-    step took" (over 250 ms), "UI: first frame drawn". The RTC write is tried a second time
-    after 20 ms before it warns.
+    step took" (over 250 ms), "UI: first frame drawn".
+  - Run 6, 0.1.45, 2026-11-29 18:20 UTC: PASSED, 30 sessions (22 shots, 7 theme switches, 4
+    hotspots), 0 panics; 30 console resets (the serial logger stayed attached and resets the
+    board at every reconnect, so no deep-sleep wakes this run). Internal RAM 30 -> 30 KB, 18 KB
+    with the hotspot; slowest UI step 823 ms (a theme switch on the Settings page, which builds
+    that page at once). Found: every wake in light (or Auto by day) built the screens in dark
+    and then again (0.4 s); the UI now starts in the theme it showed last (RTC memory, checked
+    on the board). One I2C timeout, a PMU read at 8.1 s, during the first idle page build
+    (the RTC write timeout of run 5 was also ~8 s in): every I2C transfer is now tried once
+    more after a timeout (logged "I2C 0x..: timed out, trying again"), and idle builds wait
+    until 12 s after the wake.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

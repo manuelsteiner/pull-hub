@@ -50,6 +50,19 @@ The step-by-step plan with console commands and expected results is
     while another thread stopped Wi-Fi for deep sleep (it now idles once the sleep starts),
     and the hotspot's way back to station mode could leave the driver stopped (it now
     starts it again). Check with the next soak run: those warnings should be gone.
+  - Run 5, 0.1.44, 2026-11-29 13:15 CET: PASSED, 30 sessions (21 shots, 7 theme switches, 4
+    hotspots), 0 panics, 1 other reset (the console), 2 warnings (the Wi-Fi fixes worked: no
+    more "connect failed: NOT_STARTED"; one SSE drop left, and "RTC write failed:
+    ESP_ERR_TIMEOUT" once: the clock chip write over I2C timed out, retried at the next time
+    update). Internal RAM low 30 KB (20 KB with the hotspot), largest block 21 KB; UI stack
+    free 19488 B, main 8832 B; slowest wake 732 ms; trend 31 -> 29 KB. New measurements,
+    stack free low (B): net 8764, sse 4836, ble 8724, micra 6020, reed 2904, console 4580,
+    nimble_host 5256, wifi 3224, tiT 1436 (lwIP, 3 KB stack: the tightest, still above the
+    1 KB limit), sys_evt 2116, esp_timer 2976. UI: slowest step 1518 ms (most likely a theme
+    rebuild: worth a look, it is a visible freeze), 5673 steps under 30 frames/s, 189 a
+    session (out of roughly 2500 frames; where they come from needs `uislow` on the board).
+    Report reached staging at 13:42:40 CET (the watcher missed it: journalctl --since in the
+    UTC container needs UTC times).
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

@@ -315,8 +315,8 @@ impl Ui {
                 self.switch(now, Screen::Flush, false);
             }
             UiCommand::ShotYield { yield_dg } => self.done.set_yield(yield_dg),
-            UiCommand::Done { tenths, yield_dg, bean_name, saved } => {
-                self.done.show(now, tenths, yield_dg, &bean_name, saved);
+            UiCommand::Done { tenths, yield_dg, bean_name, saved, prev_tenths } => {
+                self.done.show(now, tenths, yield_dg, &bean_name, saved, prev_tenths);
                 self.switch(now, Screen::Done, false);
             }
             UiCommand::SystemInfo(info) => {
@@ -340,6 +340,7 @@ impl Ui {
             UiCommand::Volume { level, muted } => self.system.set_volume(level, muted),
             UiCommand::AutoOff(m) => self.system.set_auto_off(m),
             UiCommand::IdleSleep(s) => self.system.set_idle_sleep(s),
+            UiCommand::Compare(on) => self.system.set_compare(on),
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
             UiCommand::Notice(n) => self.ready.notice(now, n),
@@ -677,6 +678,7 @@ impl Ui {
         fresh.system.set_volume(self.system.volume(), self.system.muted());
         fresh.system.set_auto_off(self.system.auto_off());
         fresh.system.set_idle_sleep(self.system.idle_sleep());
+        fresh.system.set_compare(self.system.compare());
         fresh.events = core::mem::take(&mut self.events);
         fresh.pos = self.pos;
         fresh.dip = self.dip;

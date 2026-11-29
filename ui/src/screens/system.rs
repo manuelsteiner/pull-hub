@@ -380,6 +380,7 @@ struct Values {
     percent: u8,
     auto_off: u16,
     idle_sleep: u16,
+    compare: bool,
 }
 
 impl SystemCenter {
@@ -552,6 +553,7 @@ impl SystemCenter {
                 percent: pull_core::ui::BRIGHTNESS_DEFAULT,
                 auto_off: pull_core::ui::AUTO_OFF_DEFAULT,
                 idle_sleep: pull_core::ui::IDLE_SLEEP_DEFAULT,
+                compare: true,
             },
             last_info: None,
             machine_view: Default::default(),
@@ -614,6 +616,7 @@ impl SystemCenter {
                 s.set_brightness(v.percent);
                 s.set_auto_off(v.auto_off);
                 s.set_idle_sleep(v.idle_sleep);
+                s.set_compare(v.compare);
                 self.settings = Some(s);
             }
             _ => {}
@@ -776,6 +779,18 @@ impl SystemCenter {
         self.settings.as_ref().map_or(self.values.idle_sleep, |s| s.idle_sleep())
     }
 
+    /// The done screen's comparison with the bag's previous shot.
+    pub fn set_compare(&mut self, on: bool) {
+        self.values.compare = on;
+        if let Some(s) = &mut self.settings {
+            s.set_compare(on);
+        }
+    }
+
+    pub fn compare(&self) -> bool {
+        self.settings.as_ref().map_or(self.values.compare, |s| s.compare())
+    }
+
     pub fn muted(&self) -> bool {
         self.settings.as_ref().map_or(self.values.muted, |s| s.muted())
     }
@@ -846,6 +861,7 @@ impl SystemCenter {
                 SettingsTap::Volume(v) => Some(UiEvent::VolumeSet(v)),
                 SettingsTap::AutoOff(m) => Some(UiEvent::AutoOffSet(m)),
                 SettingsTap::IdleSleep(s) => Some(UiEvent::IdleSleepSet(s)),
+                SettingsTap::Compare(on) => Some(UiEvent::CompareSet(on)),
                 SettingsTap::Setup => {
                     if self.hotspot.is_none() {
                         self.setup_starting(now);

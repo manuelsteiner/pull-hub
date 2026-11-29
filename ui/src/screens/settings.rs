@@ -28,6 +28,7 @@ pub enum Tap {
     Volume(u8),
     /// Seconds idle before the ready screen sleeps (0 = never).
     IdleSleep(u16),
+    Compare(bool),
     /// Minutes asleep before the hub switches off (0 = never).
     AutoOff(u16),
     Setup,
@@ -39,6 +40,7 @@ pub struct SettingsPage {
     list: ScrollList,
     appearance: Toggle,
     sound: Toggle,
+    compare: Toggle,
     brightness: Labelled,
     brightness_row: StepRow,
     volume: Labelled,
@@ -48,11 +50,13 @@ pub struct SettingsPage {
     setup: NavCard,
     /// Tile tops in the list (content coordinates).
     y_toggles: i32,
+    y_compare: i32,
     y_brightness: i32,
     y_volume: i32,
     y_setup: i32,
     theme: ThemeMode,
     muted: bool,
+    compare_on: bool,
     level: u8,
     percent: u8,
     _title: Text,
@@ -75,6 +79,7 @@ impl SettingsPage {
         let appearance =
             Toggle::new(content, fonts, SIDE, half, &[IconKind::CardThemeDark, IconKind::CardThemeLight, IconKind::CardThemeAuto], "Theme");
         let sound = Toggle::new(content, fonts, SIDE + half + GAP, half, &[IconKind::CardSpeaker, IconKind::CardSpeakerMuted], "Sound");
+        let compare = Toggle::new(content, fonts, SIDE, CW, &[IconKind::CardTimer], "Compare");
         let mid = step_mid(fonts);
         let mut brightness = labelled(content, fonts, "Brightness", 0);
         let brightness_row = StepRow::new(&mut brightness.node, fonts, mid);
@@ -88,6 +93,7 @@ impl SettingsPage {
             list,
             appearance,
             sound,
+            compare,
             brightness,
             brightness_row,
             volume,
@@ -96,11 +102,13 @@ impl SettingsPage {
             auto_off,
             setup,
             y_toggles: 0,
+            y_compare: 0,
             y_brightness: 0,
             y_volume: 0,
             y_setup: 0,
             theme: ThemeMode::Dark,
             muted: false,
+            compare_on: true,
             level: 50,
             percent: pull_core::ui::BRIGHTNESS_DEFAULT,
             _title: title,
@@ -116,6 +124,9 @@ impl SettingsPage {
         self.y_toggles = y;
         self.appearance.node.set_pos(self.appearance.x, y);
         self.sound.node.set_pos(self.sound.x, y);
+        y += TOGGLE_H + GAP;
+        self.y_compare = y;
+        self.compare.node.set_pos(SIDE, y);
         y += TOGGLE_H + GAP;
         self.y_brightness = y;
         self.brightness.node.set_pos(SIDE, y);
@@ -147,6 +158,7 @@ impl SettingsPage {
         self.appearance.set(Some(false), self.theme.label(), true);
         self.sound.show_icon(usize::from(self.muted));
         self.sound.set(Some(!self.muted), if self.muted { "Muted" } else { "On" }, true);
+        self.compare.set(Some(self.compare_on), if self.compare_on { "With the bag's last shot" } else { "Off" }, true);
         self.brightness_row.set(&format!("{} %", self.percent), "", true);
         self.volume_row.set(&format!("{} %", self.level), "", !self.muted);
         self.volume.set_note(if self.muted { "Muted" } else { "" }, color::MUTED);
@@ -177,6 +189,13 @@ impl SettingsPage {
     }
     pub fn theme_mode(&self) -> ThemeMode {
         self.theme
+    }
+    pub fn set_compare(&mut self, on: bool) {
+        self.compare_on = on;
+        self.draw();
+    }
+    pub fn compare(&self) -> bool {
+        self.compare_on
     }
     pub fn set_volume(&mut self, level: u8, muted: bool) {
         self.level = level;
@@ -232,6 +251,11 @@ impl SettingsPage {
                 return Some(Tap::Mute(self.muted));
             }
             return None;
+        }
+        if within(self.y_compare, TOGGLE_H).is_some() {
+            self.compare_on = !self.compare_on;
+            self.draw();
+            return Some(Tap::Compare(self.compare_on));
         }
         if let Some(cy) = within(self.y_brightness, step_h) {
             let d = self.brightness_row.hit(tx, cy);

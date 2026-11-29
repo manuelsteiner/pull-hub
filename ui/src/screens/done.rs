@@ -62,7 +62,23 @@ pub struct DoneScreen {
     /// The countdown restarts on a bean swipe; the rest of the screen does not.
     countdown: u32,
     finished: bool,
+    /// The shot's time and the difference to the bag's previous shot (tenths;
+    /// `None`: nothing to compare, or a bean swipe made it another bag's shot).
+    tenths: u32,
+    delta: Option<i32>,
+    /// The time turned into the difference; the number's opacity and offset
+    /// last applied (set only on change: every change redraws it).
+    morphed: bool,
+    applied: (f32, f32),
 }
+
+/// Late in the countdown (the time is the result: it stays up the longer,
+/// ~4.7 s, the difference the last ~2.4 s) the time turns into the difference
+/// to the bag's previous shot, muted: the time fades out, the difference
+/// rises in like the ready screen's hint. Off in Settings (Compare).
+const MORPH_AT: u32 = 4_700;
+const MORPH_OUT_MS: u32 = 150;
+const MORPH_IN_MS: u32 = 300;
 
 /// Countdown timings (ms after the countdown starts).
 const CREMA_START: u32 = 1200;
@@ -110,11 +126,17 @@ impl DoneScreen {
             started: 0,
             countdown: 0,
             finished: false,
+            tenths: 0,
+            delta: None,
+            morphed: false,
+            applied: (1.0, 0.0),
         }
     }
 
-    pub fn show(&mut self, now: u32, tenths: u32, yield_dg: Option<u16>, bean: &str, saved: SaveState) {
-        self.time.set(&format!("{}.{}", tenths / 10, tenths % 10));
+    pub fn show(&mut self, now: u32, tenths: u32, yield_dg: Option<u16>, bean: &str, saved: SaveState, prev_tenths: Option<u32>) {
+        self.tenths = tenths;
+        self.delta = prev_tenths.map(|p| tenths as i32 - p as i32).filter(|d| *d != 0);
+        self.show_time();
         self.name.set_text(bean);
         self.slide = None;
         self.yield_dg = yield_dg;
@@ -135,6 +157,36 @@ impl DoneScreen {
         self.countdown = now;
         self.finished = false;
         self.update(now);
+    }
+
+    /// The shot's time, as it first shows.
+    fn show_time(&mut self) {
+        let t = self.tenths;
+        self.time.set(&format!("{}.{}", t / 10, t % 10));
+        self.time.set_num_color(color::TEXT);
+        self.morphed = false;
+    }
+
+    /// The number's opacity and its offset (display px, down) for the morph.
+    fn morph(&mut self, now: u32) -> (f32, f32) {
+        let Some(d) = self.delta else { return (1.0, 0.0) };
+        let at = self.countdown + MORPH_AT;
+        if now < at {
+            return (1.0, 0.0);
+        }
+        let t = now - at;
+        if t < MORPH_OUT_MS {
+            return (1.0 - Ease::Ease.apply(t as f32 / MORPH_OUT_MS as f32), 0.0);
+        }
+        if !self.morphed {
+            self.morphed = true;
+            let sign = if d > 0 { "+" } else { "\u{2212}" };
+            let a = d.unsigned_abs();
+            self.time.set(&format!("{sign}{}.{}", a / 10, a % 10));
+            self.time.set_num_color(color::MUTED);
+        }
+        let e = Ease::Ease.apply(((t - MORPH_OUT_MS) as f32 / MORPH_IN_MS as f32).min(1.0));
+        (e, pxf(6.0) * (1.0 - e))
     }
 
     fn set_prefix(&mut self) {
@@ -159,6 +211,11 @@ impl DoneScreen {
         self.slide = Some((Slide { start: now, dir: d, from_dx, from_opa }, bean.to_owned()));
         self.countdown = now;
         self.finished = false;
+        // Now another bag's shot: no comparison (its previous shot is not here).
+        self.delta = None;
+        if self.morphed {
+            self.show_time();
+        }
     }
 
     /// The finger moved the bean name by `dx` display px; `at_end` = no bean that way.
@@ -212,7 +269,12 @@ impl DoneScreen {
         let c0 = self.countdown;
         // Final time lifts 30 px (.8s ease-out, delay .15s).
         let lift = Tween::new(t0 + 150, 800, 0.0, -30.0, Ease::Out).at(now);
-        self.time.transform(pxf(lift), 1.0);
+        let (opa, dy) = self.morph(now);
+        self.time.transform(pxf(lift) + dy, 1.0);
+        if (opa, dy) != self.applied {
+            self.applied = (opa, dy);
+            self.time.node().set_opa(opa);
+        }
         Rise::new(t0 + 500, 600).apply(&mut self.details, now);
         if let Some((slide, bean)) = &mut self.slide {
             let (dx, opa, swapped, finished) = slide.at(now);

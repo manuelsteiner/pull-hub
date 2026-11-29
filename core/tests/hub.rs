@@ -88,6 +88,7 @@ fn bean(id: &str, name: &str, g: u16, added_days: i64, pulled_days: Option<i64>)
         target_g: g,
         added_at: NOW_UNIX - added_days * DAY,
         last_pulled_at: pulled_days.map(|d| NOW_UNIX - d * DAY),
+        last_shot_ds: None,
     }
 }
 
@@ -234,7 +235,7 @@ fn warm_shot_latches_saves_and_sleeps_after_the_countdown() {
     assert_eq!(clocks.first(), Some(&0));
     assert!(clocks.windows(2).all(|w| w[1] == w[0] + 1), "clock skips or repeats");
     assert!(ui.contains(&UiCommand::ShotPhase(ShotPhase::Latched)));
-    let done = ui.iter().find_map(|c| if let UiCommand::Done { tenths, yield_dg, bean_name, saved } = c { Some((*tenths, *yield_dg, bean_name.clone(), *saved)) } else { None });
+    let done = ui.iter().find_map(|c| if let UiCommand::Done { tenths, yield_dg, bean_name, saved, .. } = c { Some((*tenths, *yield_dg, bean_name.clone(), *saved)) } else { None });
     assert_eq!(done, Some((279, Some(362), "Gatomboya".into(), SaveState::Server)));
 
     let actions = s.actions();
@@ -473,6 +474,29 @@ mod power_off {
         assert!(s.ui().contains(&UiCommand::PowerConfirm(false)));
         assert!(s.ui().iter().any(|c| matches!(c, UiCommand::ShotStart { .. })));
     }
+}
+
+#[test]
+fn the_done_screen_gets_the_bags_previous_shot_time() {
+    let prev = |s: &Sim| s.ui().iter().find_map(|c| if let UiCommand::Done { prev_tenths, .. } = c { Some(*prev_tenths) } else { None });
+    let mut s = Sim::ready();
+    // From the server: the bag's last shot took 27.7 s.
+    let mut b = beans();
+    b[2].last_shot_ds = Some(277);
+    s.send(Input::Beans { beans: b, pick: Some(PhonePick { bean_id: "gatomboya".into(), at: NOW_UNIX - 600 }) });
+    s.clear();
+    let start = s.t;
+    s.run(start + 20_000, true);
+    s.run(start + 20_100, false);
+    assert_eq!(prev(&s), Some(Some(277)));
+    let first = s.ui().iter().find_map(|c| if let UiCommand::Done { tenths, .. } = c { Some(*tenths) } else { None }).unwrap();
+    // Back to ready; the next shot compares with this one, before the server knows it.
+    s.send(Input::Ui(UiEvent::CountdownFinished));
+    s.clear();
+    let start = s.t;
+    s.run(start + 22_000, true);
+    s.run(start + 22_100, false);
+    assert_eq!(prev(&s), Some(Some(first)));
 }
 
 #[test]

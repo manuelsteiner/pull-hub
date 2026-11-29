@@ -167,6 +167,7 @@ fn main() {
     let _ = ui.send(UiCommand::Volume { level: volume, muted });
     let _ = ui.send(UiCommand::AutoOff(auto_off_choice(auto_off_minutes(&settings))));
     let _ = ui.send(UiCommand::IdleSleep(idle_sleep_seconds(&settings)));
+    let _ = ui.send(UiCommand::Compare(settings.get_u32(settings::COMPARE) != Some(0)));
     let mut app = App {
         hub,
         board,
@@ -311,6 +312,7 @@ impl App {
             self.input(Input::StayAwake(true));
         }
         self.input(Input::IdleSleep(idle_sleep_seconds(&self.settings)));
+        self.input(Input::Compare(self.settings.get_u32(settings::COMPARE) != Some(0)));
         self.input(Input::Boot { cause: self.wake.cause(), battery_percent: self.battery, updated_to });
     }
 
@@ -694,6 +696,10 @@ impl App {
                         if let UiEvent::AutoOffSet(m) = e {
                             info!("automatic power off: {}", if m == 0 { "never".to_string() } else { format!("after {m} min asleep") });
                             self.settings.set_u32(settings::AUTO_OFF, u32::from(m));
+                        }
+                        if let UiEvent::CompareSet(on) = e {
+                            info!("compare with the last shot: {}", if on { "on" } else { "off" });
+                            self.settings.set_u32(settings::COMPARE, u32::from(on));
                         }
                         if let UiEvent::IdleSleepSet(s) = e {
                             info!("automatic sleep: {}", if s == 0 { "never".to_string() } else { format!("after {s} s idle") });

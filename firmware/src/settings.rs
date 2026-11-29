@@ -71,6 +71,9 @@ pub const AUTO_OFF: &str = "auto_off";
 /// Automatic sleep: seconds idle on the ready screen, 0 = never (Settings
 /// page; absent: `IDLE_SLEEP_DEFAULT`).
 pub const IDLE_SLEEP: &str = "idle_sleep";
+/// The done screen compares with the bag's previous shot: 0 = off (Settings
+/// page; absent: on).
+pub const COMPARE: &str = "compare";
 /// Console `powertest`: run the sleep-current steps from the next power-on.
 pub const POWERTEST: &str = "powertest";
 /// The Micra's Bluetooth token, the server's copy (`docs/micra.md`).

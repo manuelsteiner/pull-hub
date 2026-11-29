@@ -18,6 +18,9 @@ pub struct StateBean {
     pub added_at: Option<Unix>,
     #[serde(default)]
     pub last_pulled_at: Option<Unix>,
+    /// The bag's most recent shot time (tenths of a second).
+    #[serde(default)]
+    pub last_shot_ds: Option<u32>,
     /// Path of the bag image (`/hub/beans/{id}/image?v=…`); changes with every
     /// upload, `None` without one.
     #[serde(default)]
@@ -98,6 +101,7 @@ impl HubState {
                 target_g: b.target_g,
                 added_at: b.added_at.unwrap_or(0),
                 last_pulled_at: b.last_pulled_at,
+                last_shot_ds: b.last_shot_ds,
             })
             .collect()
     }

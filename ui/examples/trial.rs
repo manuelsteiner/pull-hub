@@ -281,6 +281,7 @@ fn hub_beans() -> Input {
         target_g: g,
         added_at: now - added * 86_400,
         last_pulled_at: pulled.map(|d| now - d * 86_400),
+        last_shot_ds: Some(277),
     };
     Input::Beans {
         beans: vec![
@@ -327,6 +328,7 @@ fn bag_beans() -> Vec<(u32, Step)> {
         target_g: 36,
         added_at: now - added * 86_400,
         last_pulled_at: pulled.map(|d| now - d * 86_400),
+        last_shot_ds: Some(277),
     };
     let mut s: Vec<(u32, Step)> = [("forever", [206, 161, 198]), ("zarza", [222, 96, 60]), ("choco", [214, 70, 120])]
         .into_iter()
@@ -452,7 +454,7 @@ fn main() {
     }
     if run("done-swipe") {
         play(&fb, &mut ui, "done-swipe", 9000, vec![
-            (0, UiCommand::Done { tenths: 286, yield_dg: None, bean_name: "Gatomboya".into(), saved: SaveState::HubOnly }),
+            (0, UiCommand::Done { tenths: 286, yield_dg: None, bean_name: "Gatomboya".into(), saved: SaveState::HubOnly, prev_tenths: None }),
             (3000, UiCommand::ShotYield { yield_dg: 362 }),
             (4000, UiCommand::ShowBean { bean: b[3].clone(), pos: pos(3), dir: Direction::Next }),
         ]);
@@ -464,7 +466,7 @@ fn main() {
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             // Settings: brightness down a step, then back to the menu.
             (4000, Step::Tap((184, 145))), // Settings tile
-            (4500, Step::Tap((66, 220))),  // Brightness −
+            (4500, Step::Tap((66, 304))),  // Brightness −
             (4900, Step::Tap((184, 402))), // Back
             // The ShotStopper staged its own update (FF19): the Stopper row says so.
             (3000, Step::Hub(Input::StopperUpdate(Some(UpdateStatus { running: 12, staged: Some(13), blocked: None, state: UpdateState::Staged, progress: 100 })))),
@@ -744,7 +746,7 @@ fn main() {
     if run("done") {
         // The countdown empties at 7.1 s; the logic answers with the ready screen.
         play(&fb, &mut ui, "done", 8400, vec![
-            (0, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server }),
+            (0, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server, prev_tenths: Some(277) }),
             (7110, ready.clone()),
         ]);
     }

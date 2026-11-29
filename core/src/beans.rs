@@ -21,6 +21,9 @@ pub struct Bean {
     pub added_at: Unix,
     /// Last shot pulled with this bean.
     pub last_pulled_at: Option<Unix>,
+    /// That shot's time (tenths of a second): the done screen compares the
+    /// next shot of this bag with it.
+    pub last_shot_ds: Option<u32>,
 }
 
 /// What the phone picked, and when.
@@ -133,6 +136,7 @@ mod tests {
             target_g: 36,
             added_at: NOW - added_days_ago * DAY,
             last_pulled_at: pulled_days_ago.map(|d| NOW - d * DAY),
+            last_shot_ds: None,
         }
     }
 

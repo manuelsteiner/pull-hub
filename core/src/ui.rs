@@ -262,7 +262,9 @@ pub enum UiCommand {
     /// Under 8 s: "FLUSH, Not logged".
     Flush,
     /// Shot finished and saved.
-    Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState },
+    /// `prev_tenths`: the time of the bag's previous shot, to compare with
+    /// (halfway through the countdown the time turns into the difference).
+    Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState, prev_tenths: Option<u32> },
     /// The ShotStopper reported the final yield (about 3 s after the end).
     ShotYield { yield_dg: u16 },
     /// Sleep animation (logo undraws), optional bottom line.
@@ -293,6 +295,9 @@ pub enum UiCommand {
     /// The automatic sleep setting in seconds idle on the ready screen (0 =
     /// never), for the Settings page. Sent by the firmware.
     IdleSleep(u16),
+    /// The done screen compares the time with the bag's previous shot (the
+    /// Settings page's Compare tile). Sent by the firmware.
+    Compare(bool),
     /// The next shot is manual (sent after `Ready` when it is armed, and on
     /// every change): target muted, hint "Manual: stop with the paddle".
     Manual(bool),
@@ -353,6 +358,8 @@ pub enum UiEvent {
     AutoOffSet(u16),
     /// The automatic sleep was changed: seconds idle (0 = never).
     IdleSleepSet(u16),
+    /// The Compare tile was tapped: the new setting.
+    CompareSet(bool),
     /// The target weight on the ready screen was tapped (manual next shot on/off).
     TargetTapped,
     /// "Hold to start" on the ready screen filled: start a shot from the hub.

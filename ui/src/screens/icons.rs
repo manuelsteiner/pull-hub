@@ -78,6 +78,8 @@ pub enum IconKind {
     CardWifi,
     /// Info page cards, 18 x 18: the hub (its display), the Bluetooth devices.
     CardHub,
+    /// A stopwatch: the Settings page's Compare tile.
+    CardTimer,
     CardBluetooth,
 }
 
@@ -221,6 +223,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
             stroke("M10.5 17 H13.5", TEXT, 1.6),
         ]),
         IconKind::CardBluetooth => ((24.0, 24.0), (18.0, 18.0), vec![stroke("M7 7.5 L16.5 15.8 L12 20 V4 L16.5 8.2 L7 16.5", TEXT, 1.6)]),
+        IconKind::CardTimer => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M19.5 13.5 A7.5 7.5 0 1 1 4.5 13.5 A7.5 7.5 0 1 1 19.5 13.5 Z", TEXT, 1.6),
+            stroke("M10 2.5 H14 M12 2.5 V6 M12 13.5 L15 10.5", TEXT, 1.6),
+        ]),
         IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),

@@ -215,6 +215,9 @@ pub enum Input {
     StayAwake(bool),
     /// The stored automatic sleep at boot: seconds idle, 0 = never.
     IdleSleep(u16),
+    /// The stored Compare setting at boot (the done screen's difference to
+    /// the bag's previous shot).
+    Compare(bool),
     /// BOOT or a short PWR press (awake): sleep now, from the ready screen.
     SleepButton,
     /// The update download asked for with `Action::DownloadUpdate` ended
@@ -383,6 +386,8 @@ pub struct Hub {
     power: crate::ui::Power,
     /// The automatic sleep is set to never (Settings).
     idle_never: bool,
+    /// The done screen compares with the bag's previous shot (Settings).
+    compare: bool,
     /// "Slide to power off" shows until then (PWR held 1.5 s on the ready screen).
     power_confirm_until: Option<Ms>,
     beans: Vec<Bean>,
@@ -455,6 +460,7 @@ impl Hub {
             stay_awake: false,
             power: crate::ui::Power::Battery,
             idle_never: false,
+            compare: true,
             power_confirm_until: None,
             beans: Vec::new(),
             pick: None,
@@ -649,6 +655,7 @@ impl Hub {
                 self.last_activity = now;
             }
             Input::IdleSleep(s) => self.set_idle_sleep(s),
+            Input::Compare(on) => self.compare = on,
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -1248,6 +1255,12 @@ impl Hub {
             pre_brew: self.pre_brew_now(),
             boiler: self.boiler_at(shot.start),
         };
+        // The bag's previous shot, to compare with; then this one is its last.
+        let mut prev_tenths = None;
+        if let Some(b) = shot.bean_id.as_ref().and_then(|bid| self.beans.iter_mut().find(|b| &b.id == bid)) {
+            prev_tenths = b.last_shot_ds.filter(|_| self.compare);
+            b.last_shot_ds = Some(tenths);
+        }
         // The pulled bean becomes the default (until the phone picks another).
         if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {
             if let Some(b) = self.beans.iter_mut().find(|b| &b.id == bid) {
@@ -1263,7 +1276,7 @@ impl Hub {
         self.last_shot = Some(id.clone());
         let bean_name = self.selected().map_or_else(String::new, |b| b.name.clone());
         let saved = if self.links.server { SaveState::Server } else { SaveState::HubOnly };
-        out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved }));
+        out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved, prev_tenths }));
         self.state = State::Done { id };
     }
 
@@ -1476,6 +1489,7 @@ impl Hub {
             (_, UiEvent::StopHotspotTapped) => self.stop_hotspot(out),
             // The view already shows it; only persist.
             (_, UiEvent::IdleSleepSet(s)) => self.set_idle_sleep(s),
+            (_, UiEvent::CompareSet(on)) => self.compare = on,
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
             // Manual next shot: only where auto-stop would happen otherwise.
             (State::Ready, UiEvent::TargetTapped) if self.manual_armed || (self.manual_available && self.links.problems().auto_stop()) => {

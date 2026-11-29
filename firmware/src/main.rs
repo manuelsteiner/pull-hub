@@ -1036,23 +1036,20 @@ fn auto_off_minutes(settings: &Settings) -> u32 {
 }
 
 /// The automatic power-off's timer ran out: switch off through the PMU, so
-/// only PWR starts the hub again. On USB it sleeps on instead (asleep costs
-/// nothing there, and the paddle keeps waking it).
+/// only PWR starts the hub again, on USB too (a hub that should stay
+/// wakeable by the paddle has the setting at Never). Still running after
+/// the switch-off (the PMU did not take it): asleep again.
 fn auto_off(board: &mut Board, settings: &Settings) -> ! {
-    let usb = board.pmu.as_ref().and_then(|p| p.status().ok()).is_some_and(|s| s.vbus);
-    if !usb {
-        if let Some(p) = &board.pmu {
-            info!("automatic power off");
-            thread::sleep(Duration::from_millis(50)); // let the log drain
-            match p.power_off() {
-                // Still running after this: USB came in meanwhile, sleep on.
-                Ok(()) => thread::sleep(Duration::from_secs(2)),
-                Err(e) => warn!("automatic power off failed: {e}; asleep again"),
-            }
+    if let Some(p) = &board.pmu {
+        info!("automatic power off");
+        thread::sleep(Duration::from_millis(50)); // let the log drain
+        match p.power_off() {
+            Ok(()) => thread::sleep(Duration::from_secs(2)),
+            Err(e) => warn!("automatic power off failed: {e}"),
         }
     }
     let m = auto_off_minutes(settings);
-    info!("automatic power off: on USB, asleep again");
+    warn!("automatic power off did not happen: asleep again");
     board.prepare_sleep(MOTION_WIRE);
     power::arm_auto_off(m > 0);
     power::deep_sleep_for(MOTION_WIRE, (m > 0).then(|| m * 60));

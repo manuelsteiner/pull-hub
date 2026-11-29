@@ -352,6 +352,12 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
                 }
             }
         }
+        // Wi-Fi is being stopped for deep sleep (another thread): no more
+        // connects or requests, they would only fail ("Wi-Fi not started").
+        if crate::power::GOING_TO_SLEEP.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         net.poll_hotspot();
         net.poll_scan();
         let connected = net.wifi.is_connected().unwrap_or(false);
@@ -840,6 +846,13 @@ impl Net {
         let _ = self.wifi.disconnect();
         if let Err(e) = self.wifi.set_configuration(&Configuration::Client(self.client_cfg())) {
             warn!("back to station mode: {e}");
+        }
+        // The station must be running for the next connect (a mode change can
+        // leave the driver stopped: "Wi-Fi: connect failed: ESP_ERR_WIFI_NOT_STARTED").
+        if !self.wifi.is_started().unwrap_or(true) {
+            if let Err(e) = self.wifi.start() {
+                warn!("back to station mode: start: {e}");
+            }
         }
         info!("hotspot stopped");
     }

@@ -45,8 +45,11 @@ The step-by-step plan with console commands and expected results is
     internal RAM low 30 KB (21 KB with the hotspot), largest block 22 KB, UI stack free 19296 B,
     main 8720 B, slowest wake 732 ms, trend 31 -> 30 KB. The report reached staging ("hub logs
     received hub=dev reason=soak", 12:39). Released to production. Open: "Wi-Fi: connect
-    failed: ESP_ERR_WIFI_NOT_STARTED" three times (likely around the 3 hotspot sessions) and
-    the SSE warnings left: look at the hotspot's way back to station mode.
+    failed: ESP_ERR_WIFI_NOT_STARTED" three times and the SSE warnings left. Two causes
+    possible, both handled since (untested on the board): the net thread tried to reconnect
+    while another thread stopped Wi-Fi for deep sleep (it now idles once the sleep starts),
+    and the hotspot's way back to station mode could leave the driver stopped (it now
+    starts it again). Check with the next soak run: those warnings should be gone.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

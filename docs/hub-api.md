@@ -104,8 +104,9 @@ pre-brewing.
 `boiler` (added 2026-11-29, left out when not known): `{"current": 92.5, "target": 93.0}`,
 the Micra's coffee boiler in °C at the pull: its last reading, at most 30 s before
 (the hub reads it every 10 s while awake and never during a shot), only while the
-machine is on. Needs pull-web to accept it first (an unknown field must not turn into
-a 400, which would drop the shot from the queue).
+machine is on. pull-web stores it from 4df62d6 (`boiler_current_c`, `boiler_target_c`)
+and shows "Boiler 92.5 °C (target 93.0)"; unknown fields were always ignored (201),
+a malformed `boiler` is dropped and the shot still stored.
 
 | Status | Meaning | Queue |
 |---|---|---|

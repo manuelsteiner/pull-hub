@@ -147,9 +147,9 @@ The step-by-step plan with console commands and expected results is
   Bench on the battery connector with `autooff 1` (`backup/power/batt-autooff.csv`): awake 71 s,
   asleep 59 s at 0.92 mA, the timer wake 1.1 s at ~47 mA, then off at 0.09 mA. Not yet seen:
   the USB case (the console's reconnect resets the board, so it cannot be watched there).
-  To check: does the PMU stay off with USB plugged in, or start again at once? Test: on USB,
-  `autooff 1`, wait 3 min without touching it; then a tap must not wake it, PWR must. If it
-  restarts at once, the firmware sleeps again after 2 s (logged "did not happen").
+  Checked on USB 2026-11-29 (0.1.44, default 60 min, asleep from ~13:43 after soak run 5):
+  the PMU stayed off with USB plugged in. The port was gone, a tap did nothing, PWR started it.
+  If it ever restarts at once, the firmware sleeps again after 2 s (logged "did not happen").
   Awake (same setup, dark ready screen ~102 mA): the powered codec 13 mA (only closing it
   saves that, and a closed ES8311 needs hundreds of ms to play again: closed only when
   muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,

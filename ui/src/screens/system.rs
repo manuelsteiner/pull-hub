@@ -393,12 +393,14 @@ impl SystemCenter {
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
         let lh_small = fonts.small.line_height;
         let tiles = px(84.0);
-        // Column: "PULL", 16, tiles, 16, the battery line, placed as when the
-        // update pill sat under it (10 + the pill's height kept), so it stays
-        // where it always was. The pill itself sits apart at the bottom, above
-        // the handle.
+        // Column: "PULL", 16, tiles, 16, the battery line. Placed where it sat
+        // when the brightness and volume rows (15 + 24 + 15, then 16) were
+        // under the tiles and the update pill under the battery line (10 + the
+        // pill's height): both moved away (Settings page, bottom), and "PULL"
+        // and the tiles stay where they always were.
         let pill_h = fonts.body.line_height + 2 * px(4.0) + 2;
-        let col = lh_small + px(16.0) + tiles + px(16.0) + lh_small + px(10.0) + pill_h;
+        let old_rows = 2 * px(15.0) + px(24.0) + px(16.0);
+        let col = lh_small + px(16.0) + tiles + px(16.0) + old_rows + lh_small + px(10.0) + pill_h;
         let top = (H - col) / 2;
         small_caps(&mut page, fonts, "PULL", top);
         let tiles_top = top + lh_small + px(16.0);

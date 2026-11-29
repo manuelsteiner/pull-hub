@@ -319,7 +319,7 @@ pub fn session() -> Vec<(u64, Step)> {
         // Settings, the theme tile once or twice (each a full rebuild).
         THEMES.fetch_add(1, Relaxed);
         add(&mut s, &mut t, pull_down, 1_500);
-        add(&mut s, &mut t, tap(184, 198), 1_500);
+        add(&mut s, &mut t, tap(184, 145), 1_500);
         for _ in 0..r.range(1, 2) {
             add(&mut s, &mut t, tap(100, 108), 3_000);
         }
@@ -327,20 +327,20 @@ pub fn session() -> Vec<(u64, Step)> {
     } else if part < 45 {
         // Machine page, a scroll.
         add(&mut s, &mut t, pull_down, 1_500);
-        add(&mut s, &mut t, tap(75, 198), 1_500);
+        add(&mut s, &mut t, tap(75, 145), 1_500);
         add(&mut s, &mut t, Step::Drag { x1: 184, y1: 380, x2: 184, y2: 150, steps: 12 }, 1_500);
         add(&mut s, &mut t, push_up, 2_000);
     } else if part < 60 {
         // Info page.
         add(&mut s, &mut t, pull_down, 1_500);
-        add(&mut s, &mut t, tap(295, 198), 2_000);
+        add(&mut s, &mut t, tap(295, 145), 2_000);
         add(&mut s, &mut t, push_up, 2_000);
     } else if part < 66 {
         // The setup hotspot (its server needs the most internal RAM), then
         // closing stops it.
         HOTSPOTS.fetch_add(1, Relaxed);
         add(&mut s, &mut t, pull_down, 1_500);
-        add(&mut s, &mut t, tap(184, 198), 1_500);
+        add(&mut s, &mut t, tap(184, 145), 1_500);
         add(&mut s, &mut t, Step::Drag { x1: 184, y1: 400, x2: 184, y2: 100, steps: 12 }, 1_500);
         add(&mut s, &mut t, tap(60, 315), 15_000);
         add(&mut s, &mut t, push_up, 3_000);

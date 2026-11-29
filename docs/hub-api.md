@@ -142,8 +142,10 @@ server can't use never fails the request: the answer is 200 with
 
 The hub's log, so problems can be looked at without a USB cable
 (pull-web fd36c97). `Content-Type: text/plain; charset=utf-8`, at most 64 KB
-(413 above). Headers `X-Pull-Reason: request|crash`, `X-Pull-Build: <int>`,
-`X-Pull-Uptime-Ms: <int>`. Answers 201 `{"id"}`; 400 for another reason,
+(413 above). Headers `X-Pull-Reason: <reason>` (`request`, `crash`, `soak` for the
+bench soak test's report; any `[a-z][a-z-]{0,23}` since 2026-11-29, shown as-is in the
+log list; before that only request and crash, and "soak test" was refused),
+`X-Pull-Build: <int>`, `X-Pull-Uptime-Ms: <int>`. Answers 201 `{"id"}`; 400 for a malformed reason,
 401 without a hub token, 429 `{"error":"rate_limited"}` after 30 uploads from
 one hub in an hour (the hub drops it, no retry).
 

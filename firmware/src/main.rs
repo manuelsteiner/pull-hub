@@ -433,7 +433,7 @@ impl App {
         for line in soak::report().lines() {
             info!("{line}");
         }
-        let _ = self.net.send(NetCmd::SendLogs("soak test".into()));
+        let _ = self.net.send(NetCmd::SendLogs("soak".into()));
     }
 
     /// One step of the soak test's session.

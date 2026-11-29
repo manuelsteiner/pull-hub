@@ -55,7 +55,10 @@ pub fn start(inputs: Sender<Input>) -> Sender<BleCmd> {
     std::thread::Builder::new()
         .name("ble".into())
         .stack_size(12 * 1024)
-        .spawn(move || run(inputs, cmd_rx, ready_tx))
+        .spawn(move || {
+            let _task = crate::diag::register_task("ble");
+            run(inputs, cmd_rx, ready_tx)
+        })
         .expect("spawn ble thread");
     if ready_rx.recv_timeout(Duration::from_secs(5)).is_err() {
         warn!("BLE: not up after 5 s, starting Wi-Fi anyway");

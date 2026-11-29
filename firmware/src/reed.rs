@@ -30,6 +30,7 @@ pub fn start(tx: Sender<ValveEvent>, woke_on_reed: bool) {
         .name("reed".into())
         .stack_size(4096)
         .spawn(move || {
+            let _task = crate::diag::register_task("reed");
             // SAFETY: plain GPIO configuration of a pin nothing else uses.
             unsafe {
                 sys::rtc_gpio_deinit(REED_GPIO); // after deep sleep the pin is still an RTC GPIO

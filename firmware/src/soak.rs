@@ -9,7 +9,9 @@
 //!
 //! Measured per session, kept in RTC memory through deep sleep and panic
 //! restarts: internal RAM (lowest since boot, largest block), PSRAM, the UI
-//! and main stacks' low-water marks, the wake latency, warnings and errors in
+//! and main stacks' low-water marks and those of the other threads and
+//! ESP-IDF's tasks (`diag::STACK_TASKS`), the slowest UI step and the steps
+//! under 30 frames/s, the wake latency, warnings and errors in
 //! the log, panics and other resets, and internal RAM per session for the
 //! trend (a leak). Console `soak report`; at the end the report goes into the
 //! hub log and the log to the server (pull-web, hub logs).
@@ -30,6 +32,9 @@ pub const GAP_S: u32 = 4;
 /// (largest block 17 KB) while the hotspot ran, 60 times without a failure;
 /// the limits sit a few KB under that, to catch a regression.
 const MIN_STACK_FREE: u32 = 4 * 1024;
+/// The other tasks' stacks (crate::diag::STACK_TASKS): ESP-IDF's own are
+/// small by design (esp_timer 3.5 KB), so the limit is a margin, not a size.
+const MIN_TASK_STACK_FREE: u32 = 1024;
 const MIN_INTERNAL_KB: u32 = 24;
 const MIN_HOTSPOT_KB: u32 = 14;
 
@@ -71,6 +76,14 @@ static MIN_PSRAM: AtomicU32 = AtomicU32::new(0);
 static MIN_UI_STACK: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static MIN_MAIN_STACK: AtomicU32 = AtomicU32::new(0);
+/// Lowest free stack per `crate::diag::STACK_TASKS` entry (u32::MAX: never seen).
+#[link_section = ".rtc_noinit"]
+static MIN_TASKS: [AtomicU32; crate::diag::STACK_TASKS.len()] = [const { AtomicU32::new(0) }; crate::diag::STACK_TASKS.len()];
+/// The slowest UI loop step (ms) and the steps under 30 frames/s, over the run.
+#[link_section = ".rtc_noinit"]
+static MAX_STEP_MS: AtomicU32 = AtomicU32::new(0);
+#[link_section = ".rtc_noinit"]
+static SLOW_STEPS: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static MAX_WAKE_MS: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
@@ -147,7 +160,10 @@ pub fn armed() -> bool {
 
 /// Console `soak <days>`: from the next session on (the caller sleeps).
 pub fn start(days: u32, seed: u32, theme_before: u32) {
-    for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS, &FIRST_SUM, &LOWEST_AT, &LOWEST_KIND] {
+    for c in MIN_TASKS.iter() {
+        c.store(u32::MAX, Relaxed);
+    }
+    for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_STEP_MS, &SLOW_STEPS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS, &FIRST_SUM, &LOWEST_AT, &LOWEST_KIND] {
         c.store(0, Relaxed);
     }
     for c in [&MIN_INTERNAL, &MIN_HOTSPOT, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK, &LOWEST_KB] {
@@ -356,6 +372,14 @@ pub fn end_session() {
         lower(&MIN_UI_STACK, ui);
     }
     MAX_WAKE_MS.fetch_max(crate::power::LAST_LATENCY_MS.load(Relaxed), Relaxed);
+    for (slot, free) in MIN_TASKS.iter().zip(crate::diag::task_stacks()) {
+        if let Some(f) = free {
+            lower(slot, f);
+        }
+    }
+    // The UI's counters start at zero with each boot (one session).
+    MAX_STEP_MS.fetch_max(pull_ui::SLOWEST_STEP_US.load(Relaxed) / 1000, Relaxed);
+    SLOW_STEPS.fetch_add(pull_ui::SLOW_STEPS.swap(0, Relaxed), Relaxed);
     let n = DONE.fetch_add(1, Relaxed) as usize;
     let kb = (internal_min / 1024).min(u32::from(u16::MAX));
     TREND[n % TREND_LEN].store(kb as u16, Relaxed);
@@ -409,6 +433,12 @@ pub fn report() -> String {
             fails.push(format!("{name} stack {v} B free"));
         }
     }
+    for (name, a) in crate::diag::STACK_TASKS.iter().zip(&MIN_TASKS) {
+        let v = a.load(Relaxed);
+        if v != u32::MAX && v < MIN_TASK_STACK_FREE {
+            fails.push(format!("{name} stack {v} B free"));
+        }
+    }
     if MIN_INTERNAL.load(Relaxed) != u32::MAX && kb(&MIN_INTERNAL) < MIN_INTERNAL_KB {
         fails.push(format!("internal RAM down to {} KB", kb(&MIN_INTERNAL)));
     }
@@ -430,6 +460,8 @@ pub fn report() -> String {
         "soak: {verdict}\n\
          sessions {done} done, {left} left ({} shots, {} theme switches, {} hotspots); {} boots, {panics} panics, {other} other resets, {} warnings/errors logged\n\
          internal RAM low {} KB ({} with the hotspot), largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
+         other stacks free low: {}\n\
+         UI: slowest step {} ms, {} steps under 30 frames/s ({:.1} a session; theme rebuilds are some)\n\
          internal RAM trend (first vs last sessions): {}{}{}{}",
         SHOTS.load(Relaxed),
         THEMES.load(Relaxed),
@@ -446,11 +478,27 @@ pub fn report() -> String {
         stack(&MIN_UI_STACK),
         stack(&MIN_MAIN_STACK),
         MAX_WAKE_MS.load(Relaxed),
+        task_stacks_text(),
+        MAX_STEP_MS.load(Relaxed),
+        SLOW_STEPS.load(Relaxed),
+        SLOW_STEPS.load(Relaxed) as f32 / done.max(1) as f32,
         trend.map_or("too few sessions".into(), |(a, b)| format!("{a} -> {b} KB")),
         lowest_session(),
         resets(other),
         warnings(),
     )
+}
+
+fn task_stacks_text() -> String {
+    let parts: Vec<String> = crate::diag::STACK_TASKS
+        .iter()
+        .zip(&MIN_TASKS)
+        .filter_map(|(n, a)| match a.load(Relaxed) {
+            u32::MAX => None,
+            v => Some(format!("{n} {v}")),
+        })
+        .collect();
+    if parts.is_empty() { "none seen".into() } else { format!("{} B", parts.join(", ")) }
 }
 
 /// The session with the least internal RAM, and what it did.

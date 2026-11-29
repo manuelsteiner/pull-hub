@@ -26,7 +26,8 @@ commands:
   ble <on|off>         Bluetooth on or off from the next wake (stored; off for a bench board)
   updates <url>        update host or folder, e.g. https://host/hub/dev (stored, from the next wake)
   crash                bench: panic now (tests the crash log sent to the server after the restart)
-  stack                the UI thread's stack that was never used (a theme switch rebuilds the UI: the peak)
+  stack                stack never used: the UI thread (a theme switch rebuilds the UI: the peak),
+                       then the other threads and ESP-IDF's tasks (diag::STACK_TASKS)
   boot                 wake cause, reset reason (4 = panic), uptime, autocycle counts
   autocycle <n|stop>   bench: sleep 3 s and wake by itself n times, counting panics (no USB needed)
   soak <days|report|stop>  bench: a day of coffee, 30 sessions a day like real use (swipes, shots,
@@ -64,6 +65,7 @@ pub fn start(tx: Sender<String>) {
         .name("console".into())
         .stack_size(6 * 1024)
         .spawn(move || {
+            let _task = crate::diag::register_task("console");
             let stdin = std::io::stdin();
             for line in stdin.lock().lines().map_while(Result::ok) {
                 let line = line.trim().to_owned();

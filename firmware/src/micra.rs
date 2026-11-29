@@ -85,7 +85,10 @@ pub fn start(token: Option<String>, inputs: Sender<Input>) -> Sender<MicraMsg> {
     std::thread::Builder::new()
         .name("micra".into())
         .stack_size(10 * 1024)
-        .spawn(move || run(token, rx, inputs))
+        .spawn(move || {
+            let _task = crate::diag::register_task("micra");
+            run(token, rx, inputs)
+        })
         .expect("spawn micra thread");
     tx
 }

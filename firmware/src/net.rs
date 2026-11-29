@@ -158,6 +158,7 @@ pub fn start(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefault
         .name("net".into())
         .stack_size(16 * 1024)
         .spawn(move || {
+            let _task = crate::diag::register_task("net");
             if let Err(e) = run(modem, sysloop, nvs, shared, events, rx) {
                 warn!("net thread ended: {e}");
             }
@@ -428,15 +429,18 @@ impl Net {
         }
         self.sse_started = true;
         let (creds, refresh) = (self.creds.clone(), self.refresh.clone());
-        let _ = thread::Builder::new().name("sse".into()).stack_size(8 * 1024).spawn(move || loop {
-            if let Err(e) = listen(&creds, &refresh) {
-                if crate::power::GOING_TO_SLEEP.load(Ordering::SeqCst) {
-                    info!("SSE: closed for sleep ({e})");
-                } else {
-                    warn!("SSE: {e}");
+        let _ = thread::Builder::new().name("sse".into()).stack_size(8 * 1024).spawn(move || {
+            let _task = crate::diag::register_task("sse");
+            loop {
+                if let Err(e) = listen(&creds, &refresh) {
+                    if crate::power::GOING_TO_SLEEP.load(Ordering::SeqCst) {
+                        info!("SSE: closed for sleep ({e})");
+                    } else {
+                        warn!("SSE: {e}");
+                    }
                 }
+                thread::sleep(Duration::from_secs(5));
             }
-            thread::sleep(Duration::from_secs(5));
         });
     }
 

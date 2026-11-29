@@ -699,6 +699,14 @@ pub static SLOW_LOG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 /// Bench (awake current): a longer frame period than LVGL asks for; 0 = off.
 pub static MIN_FRAME_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The slowest UI loop step since start (µs): touch, update and LVGL's
+/// render of one frame. For the bench soak test.
+pub static SLOWEST_STEP_US: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// UI loop steps since start that took [`SLOW_STEP_US`] or longer (under
+/// 30 frames/s; a theme rebuild is one).
+pub static SLOW_STEPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub const SLOW_STEP_US: u32 = 33_000;
+
 pub fn run(
     mut ui: Box<Ui>,
     rx: Receiver<UiCommand>,
@@ -731,6 +739,10 @@ pub fn run(
         platform::UPDATE_US.fetch_add((t1 - t0).as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
         platform::HANDLER_US.fetch_add(t1.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
         let total = t0.elapsed().as_micros() as u32;
+        SLOWEST_STEP_US.fetch_max(total, std::sync::atomic::Ordering::Relaxed);
+        if total >= SLOW_STEP_US {
+            SLOW_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         if total >= 25_000 && SLOW_LOG.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             SLOW_LOG.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             let (px, flush_us) = platform::frame_area();

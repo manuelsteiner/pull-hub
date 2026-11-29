@@ -873,10 +873,15 @@ impl App {
             }
             ["clock"] => self.clock(),
             ["crash"] => panic!("console crash test"),
-            ["stack"] => match diag::ui_stack_free() {
-                Some(b) => println!("UI thread: {b} of {} KB stack never used", display::UI_STACK / 1024),
-                None => println!("UI thread: not started"),
-            },
+            ["stack"] => {
+                match diag::ui_stack_free() {
+                    Some(b) => println!("UI thread: {b} of {} KB stack never used", display::UI_STACK / 1024),
+                    None => println!("UI thread: not started"),
+                }
+                let others: Vec<String> =
+                    diag::STACK_TASKS.iter().zip(diag::task_stacks()).filter_map(|(n, f)| f.map(|f| format!("{n} {f}"))).collect();
+                println!("never used (B): {}", others.join(", "));
+            }
             // SAFETY: plain ESP-IDF call.
             ["boot"] => println!(
                 "boot: wake {:?}, reset reason {}, up {} ms, wake-to-app {} ms (timer wakes); {}",

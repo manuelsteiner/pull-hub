@@ -39,6 +39,14 @@ The step-by-step plan with console commands and expected results is
     24 KB in ordinary sessions, 14 KB with the hotspot. The 663 warnings were almost all
     "SSE: ESP_FAIL" at each sleep (Wi-Fi stopping cuts the event stream); that is logged as
     info now.
+  - Run 3 (0.1.40) stopped early (the user pulled a shot). Run 4, 0.1.42, 2026-11-29 12:13 CET,
+    `soak 1`: PASSED, 30 sessions (20 shots, 5 theme switches, 3 hotspots), 0 panics, 2 other
+    resets (both the console), 10 warnings (35 in run 1: the SSE drop at sleep is info now);
+    internal RAM low 30 KB (21 KB with the hotspot), largest block 22 KB, UI stack free 19296 B,
+    main 8720 B, slowest wake 732 ms, trend 31 -> 30 KB. The report reached staging ("hub logs
+    received hub=dev reason=soak", 12:39). Released to production. Open: "Wi-Fi: connect
+    failed: ESP_ERR_WIFI_NOT_STARTED" three times (likely around the 3 hotspot sessions) and
+    the SSE warnings left: look at the hotspot's way back to station mode.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

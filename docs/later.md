@@ -1,0 +1,38 @@
+# Later
+
+Ideas talked through with the user and kept for a possible later version.
+Nothing here is planned or designed yet. pull-web keeps its own list
+(its `docs/open-questions.md`, "Later").
+
+## Hub
+
+- **Live weight curve on the shot screen.** Decided against for now
+  (2026-11-29): the screen is small, and the curve matters most afterwards,
+  to compare shots, which pull-web does. If it comes back, the phone app's
+  mockup is the starting point (`pull-app-notes.md`, "Later": a thin crema
+  line growing under the clock, fixed 0-35 s axis). Watch the frame rate:
+  the shot screen shares the CPU with LVGL's full-screen fades.
+- **Bag image composited onto the background.** A bean swipe runs at about
+  25 frames/s because LVGL blends the bag's alpha channel every frame
+  (BOARD-TODO, run 8). Looks fine on the board; the fix is in BOARD-TODO
+  if it ever stops looking fine.
+
+## ShotStopper
+
+- **Scale battery warning.** The Acaia scale reports its battery level; the
+  fork could pass it on (a new characteristic or a byte in an existing one)
+  and the hub could show "Scale battery low" in the problem row. Low
+  priority: the scale's battery lasts a long time.
+
+## pull-web (kept here so the whole picture is in one place)
+
+- **Grind suggestion** per bean ("last 3 shots ran long, try finer").
+  Open: how to tell a deliberate change (dialling in, a taste adjustment)
+  from drift, what counts as within margin, and whether to name finer or
+  coarser only or real clicks (the grinders all have numbered settings).
+- **Export**: CSV, maybe Beanconqueror's format.
+
+## Infrastructure
+
+- **The final domains**: pull-web behind its public name, the update host
+  proxied to it, staging names to decide.

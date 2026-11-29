@@ -879,6 +879,23 @@ mod system_center {
     }
 
     #[test]
+    fn a_boot_sends_only_the_stored_modes_theme() {
+        use pull_core::ui::{Theme, ThemeMode};
+        // As the firmware boots: the clock (RTC), the location, then the stored mode.
+        // Only that mode's theme goes out: a first "dark" from the default mode
+        // would build the screens once more on every wake in light.
+        let noon = 1_795_219_200 + 8 * 3600; // Vienna, 08:00 UTC
+        let themes = |s: &Sim| s.ui().into_iter().filter(|c| matches!(c, UiCommand::Theme(_))).collect::<Vec<_>>();
+        for (mode, want) in [(ThemeMode::Light, Theme::Light), (ThemeMode::Auto, Theme::Light), (ThemeMode::Dark, Theme::Dark)] {
+            let mut s = Sim::new();
+            s.send(Input::WallClock { unix: noon, tz_offset_s: 3600 });
+            s.send(Input::Location { lat: 48.2, lon: 16.37 });
+            s.send(Input::ThemeMode(mode));
+            assert_eq!(themes(&s), vec![UiCommand::Theme(want)], "{mode:?}");
+        }
+    }
+
+    #[test]
     fn auto_switches_on_its_own_at_sunset() {
         use pull_core::ui::{Theme, ThemeMode};
         let mut s = Sim::ready();

@@ -404,7 +404,9 @@ pub struct Hub {
     last_activity: Ms,
     system_center_open: bool,
     hotspot_until: Option<Ms>,
-    theme_mode: crate::ui::ThemeMode,
+    /// `None` until the stored mode arrives: no theme goes out before it, so
+    /// a boot sends one theme, the right one.
+    theme_mode: Option<crate::ui::ThemeMode>,
     /// (lat, lon) for Auto.
     location: (f64, f64),
     /// The theme the view shows.
@@ -468,9 +470,11 @@ impl Hub {
             last_activity: 0,
             system_center_open: false,
             hotspot_until: None,
-            theme_mode: crate::ui::ThemeMode::Dark,
+            theme_mode: None,
             location: crate::sun::VIENNA,
-            theme_shown: Some(crate::ui::Theme::Dark), // the view starts dark
+            // Not known: the view starts in the theme it showed last (the
+            // firmware keeps it through deep sleep), so the first is always sent.
+            theme_shown: None,
             next_theme_check: 0,
             manual_available: false,
             manual_armed: false,
@@ -563,7 +567,7 @@ impl Hub {
             Input::LatchMs(ms) => self.latch_ms = ms,
             Input::Brightness(p) => out.push(Action::Ui(UiCommand::Brightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100)))),
             Input::ThemeMode(m) => {
-                self.theme_mode = m;
+                self.theme_mode = Some(m);
                 out.push(Action::Ui(UiCommand::ThemeMode(m)));
                 self.update_theme(now, &mut out);
             }
@@ -1479,7 +1483,7 @@ impl Hub {
                 self.set_manual(on, true, out);
             }
             (_, UiEvent::ThemeModeSet(m)) => {
-                self.theme_mode = m;
+                self.theme_mode = Some(m);
                 out.push(Action::StoreThemeMode(m));
                 self.update_theme(now, out);
             }
@@ -1494,7 +1498,8 @@ impl Hub {
     fn update_theme(&mut self, now: Ms, out: &mut Vec<Action>) {
         use crate::ui::{Theme, ThemeMode};
         self.next_theme_check = now + THEME_CHECK_MS;
-        let theme = match self.theme_mode {
+        let Some(mode) = self.theme_mode else { return };
+        let theme = match mode {
             ThemeMode::Dark => Theme::Dark,
             ThemeMode::Light => Theme::Light,
             ThemeMode::Auto => match self.wall_at(now) {

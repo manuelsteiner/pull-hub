@@ -139,12 +139,17 @@ pub fn boot_latency_ms() -> Option<u64> {
     Some(ms)
 }
 
+/// Set just before Wi-Fi stops for deep sleep: connections dropping then
+/// (the SSE stream) are expected, not worth a warning.
+pub static GOING_TO_SLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// ESP-IDF requires Wi-Fi stopped before deep sleep: otherwise its task may be
 /// switching the radio off at the same moment (an interrupt watchdog in
 /// esp_phy_disable, 2026-11-27). The stop can also hang while the net thread
 /// is inside a request (seen once: it never returned after "lmac stop hw
 /// txq"), so it runs on its own thread and the hub sleeps after 1 s at most.
 fn stop_wifi() {
+    GOING_TO_SLEEP.store(true, Relaxed);
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new().name("wifi-stop".into()).stack_size(4096).spawn(move || {
         // SAFETY: plain ESP-IDF call; harmless when Wi-Fi was never started.

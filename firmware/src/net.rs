@@ -424,7 +424,11 @@ impl Net {
         let (creds, refresh) = (self.creds.clone(), self.refresh.clone());
         let _ = thread::Builder::new().name("sse".into()).stack_size(8 * 1024).spawn(move || loop {
             if let Err(e) = listen(&creds, &refresh) {
-                warn!("SSE: {e}");
+                if crate::power::GOING_TO_SLEEP.load(Ordering::SeqCst) {
+                    info!("SSE: closed for sleep ({e})");
+                } else {
+                    warn!("SSE: {e}");
+                }
             }
             thread::sleep(Duration::from_secs(5));
         });

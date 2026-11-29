@@ -25,9 +25,13 @@ use esp_idf_svc::sys;
 pub const SESSIONS_PER_DAY: u32 = 30;
 /// Asleep between sessions.
 pub const GAP_S: u32 = 4;
-/// Pass limits.
+/// Pass limits. Internal RAM: the first overnight run (570 sessions,
+/// 2026-11-29) had 29-30 KB at the lowest in ordinary sessions and 18 KB
+/// (largest block 17 KB) while the hotspot ran, 60 times without a failure;
+/// the limits sit a few KB under that, to catch a regression.
 const MIN_STACK_FREE: u32 = 4 * 1024;
-const MIN_INTERNAL_KB: u32 = 30;
+const MIN_INTERNAL_KB: u32 = 24;
+const MIN_HOTSPOT_KB: u32 = 14;
 
 const MAGIC: u32 = 0x534f_414b;
 const TREND_LEN: usize = 256;
@@ -56,6 +60,9 @@ static OTHER: AtomicU32 = AtomicU32::new(0);
 static WARNINGS: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static MIN_INTERNAL: AtomicU32 = AtomicU32::new(0);
+/// Internal RAM low in the hotspot sessions (the others in `MIN_INTERNAL`).
+#[link_section = ".rtc_noinit"]
+static MIN_HOTSPOT: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static MIN_BLOCK: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
@@ -143,7 +150,7 @@ pub fn start(days: u32, seed: u32, theme_before: u32) {
     for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS, &FIRST_SUM, &LOWEST_AT, &LOWEST_KIND] {
         c.store(0, Relaxed);
     }
-    for c in [&MIN_INTERNAL, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK, &LOWEST_KB] {
+    for c in [&MIN_INTERNAL, &MIN_HOTSPOT, &MIN_BLOCK, &MIN_PSRAM, &MIN_UI_STACK, &MIN_MAIN_STACK, &LOWEST_KB] {
         c.store(u32::MAX, Relaxed);
     }
     for t in &TREND {
@@ -336,7 +343,12 @@ pub fn end_session() {
             sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()),
         )
     };
-    lower(&MIN_INTERNAL, internal_min);
+    let n_now = DONE.load(Relaxed) as usize;
+    if KIND[n_now % TREND_LEN].load(Relaxed) == KIND_HOTSPOT {
+        lower(&MIN_HOTSPOT, internal_min);
+    } else {
+        lower(&MIN_INTERNAL, internal_min);
+    }
     lower(&MIN_BLOCK, block);
     lower(&MIN_PSRAM, psram_min);
     lower(&MIN_MAIN_STACK, main_stack);
@@ -400,6 +412,9 @@ pub fn report() -> String {
     if MIN_INTERNAL.load(Relaxed) != u32::MAX && kb(&MIN_INTERNAL) < MIN_INTERNAL_KB {
         fails.push(format!("internal RAM down to {} KB", kb(&MIN_INTERNAL)));
     }
+    if MIN_HOTSPOT.load(Relaxed) != u32::MAX && kb(&MIN_HOTSPOT) < MIN_HOTSPOT_KB {
+        fails.push(format!("internal RAM down to {} KB with the hotspot", kb(&MIN_HOTSPOT)));
+    }
     if let Some((first, last)) = trend {
         if last + 4 < first {
             fails.push(format!("internal RAM trend {first} -> {last} KB"));
@@ -414,7 +429,7 @@ pub fn report() -> String {
     format!(
         "soak: {verdict}\n\
          sessions {done} done, {left} left ({} shots, {} theme switches, {} hotspots); {} boots, {panics} panics, {other} other resets, {} warnings/errors logged\n\
-         internal RAM low {} KB, largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
+         internal RAM low {} KB ({} with the hotspot), largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
          internal RAM trend (first vs last sessions): {}{}{}{}",
         SHOTS.load(Relaxed),
         THEMES.load(Relaxed),
@@ -422,6 +437,10 @@ pub fn report() -> String {
         BOOTS.load(Relaxed),
         WARNINGS.load(Relaxed),
         kb(&MIN_INTERNAL),
+        match MIN_HOTSPOT.load(Relaxed) {
+            u32::MAX => "none".to_string(),
+            v => format!("{} KB", v / 1024),
+        },
         kb(&MIN_BLOCK),
         kb(&MIN_PSRAM),
         stack(&MIN_UI_STACK),

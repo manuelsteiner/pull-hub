@@ -302,6 +302,42 @@ fn after_the_detergent_backflush_the_water_one_starts_from_the_done_screen() {
 }
 
 #[test]
+fn a_completed_backflush_goes_into_the_care_log_and_is_no_longer_due() {
+    use pull_core::queue::CareKind;
+    use pull_core::ui::{CareLine, CareView};
+    let cares = |s: &Sim| s.log.iter().filter_map(|(_, a)| if let Action::SaveCare(c) = a { Some(c.clone()) } else { None }).collect::<Vec<_>>();
+    let mut s = Sim::new(true);
+    let due = CareLine { due: true, shots: true, since: 22, left: 0, every: 20 };
+    let later = CareLine { due: false, shots: true, since: 22, left: 38, every: 60 };
+    s.send(Input::Care(CareView { backflush: Some(due), detergent: Some(later) }));
+    assert!(s.has_ui(&UiCommand::Care(CareView { backflush: Some(due), detergent: Some(later) })));
+    // Stopped early: not logged, still due.
+    s.clear();
+    s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
+    play_backflush(&mut s, 5, 5, Some(2));
+    assert!(cares(&s).is_empty());
+    assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::Care(_))));
+    s.ui(UiEvent::CountdownFinished);
+    // To the end: logged, and water is not due any more (detergent unchanged).
+    s.clear();
+    s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
+    play_backflush(&mut s, 5, 5, None);
+    let c = cares(&s);
+    assert_eq!(c.len(), 1);
+    assert_eq!((c[0].kind, c[0].cycles), (CareKind::Backflush, 5));
+    assert!((80..=100).contains(&c[0].duration_s), "{}", c[0].duration_s);
+    let fresh = CareLine { due: false, since: 0, left: 20, ..due };
+    assert!(s.has_ui(&UiCommand::Care(CareView { backflush: Some(fresh), detergent: Some(later) })));
+    s.ui(UiEvent::CountdownFinished);
+    // Detergent resets both.
+    s.clear();
+    s.ui(UiEvent::CleanStart(CleanProgram::DetergentBackflush));
+    play_backflush(&mut s, 4, 8, None);
+    assert_eq!(cares(&s)[0].kind, CareKind::Detergent);
+    assert!(s.has_ui(&UiCommand::Care(CareView { backflush: Some(fresh), detergent: Some(CareLine { since: 0, left: 60, ..later }) })));
+}
+
+#[test]
 fn holding_stop_ends_a_backflush_early() {
     let mut s = Sim::new(true);
     s.ui(UiEvent::CleanStart(CleanProgram::DetergentBackflush));

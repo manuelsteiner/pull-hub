@@ -658,6 +658,10 @@ fn main() {
         let mut s = hub_boot(ALL_UP);
         s.extend([
             (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (2920, Step::Hub(Input::Care(pull_core::ui::CareView {
+                backflush: Some(pull_core::ui::CareLine { due: true, shots: true, since: 22, left: 0, every: 20 }),
+                detergent: Some(pull_core::ui::CareLine { due: false, shots: true, since: 22, left: 38, every: 60 }),
+            }))),
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (4800, Step::Tap((74, 150))),   // Machine tile
             (5300, Step::Drag { a: (184, 400), b: (184, 40), ms: 250 }),  // to the end of the list

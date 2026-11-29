@@ -27,7 +27,7 @@ use std::sync::Arc;
 use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::curve::{Curve, CurveData};
-use crate::queue::{ShotId, ShotRecord, StoppedBy};
+use crate::queue::{CareKind, CareRecord, ShotId, ShotRecord, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
 use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState, UpdateStatus};
 use crate::micra::{LinkState, MicraCmd, MicraStatus};
@@ -256,6 +256,8 @@ pub enum Input {
     PreExtraction(Option<crate::preext::PreExtraction>),
     /// The server took a change: this is the new state.
     PreExtractionSet(crate::preext::PreExtraction),
+    /// How far the backflushes are from due (`GET /hub/state`, `machine.care`).
+    Care(crate::ui::CareView),
     /// A change of it did not go through.
     PreExtractionFailed(crate::preext::PreError),
 }
@@ -265,6 +267,8 @@ pub enum Action {
     Ui(UiCommand),
     /// Queue (and persist) a new shot.
     SaveShot(ShotRecord),
+    /// Queue (and persist) a completed cleaning run for the care log.
+    SaveCare(crate::queue::CareRecord),
     /// Correct the bean of a saved shot.
     SetShotBean { id: ShotId, bean_id: Option<String> },
     /// The final yield of a saved shot arrived.
@@ -440,6 +444,8 @@ pub struct Hub {
     micra_at: Option<Ms>,
     /// What the status row says about it, and when "Ready" folds away.
     micra_line: Option<MachineLine>,
+    /// The backflushes' due state as last shown.
+    care: crate::ui::CareView,
     micra_ready_until: Option<Ms>,
     /// Pre-extraction as the server last said, and whether a change is out.
     pre_server: Option<crate::preext::PreExtraction>,
@@ -495,6 +501,7 @@ impl Hub {
             micra: MachineView::default(),
             micra_at: None,
             micra_line: None,
+            care: Default::default(),
             pre_server: None,
             pre_pending: false,
             micra_ready_until: None,
@@ -604,6 +611,7 @@ impl Hub {
                 self.micra.pre = Some(p);
                 out.push(Action::Ui(UiCommand::Machine(self.micra)));
             }
+            Input::Care(c) => self.set_care(c, &mut out),
             Input::PreExtraction(p) => {
                 self.pre_server = p;
                 // A state read while a change is out still has the old values.
@@ -859,6 +867,31 @@ impl Hub {
 
     fn clean_finished(&mut self, now: Ms, program: CleanProgram, stopped: bool, out: &mut Vec<Action>) {
         self.last_activity = now;
+        // A run that went to the end goes into the care log; one stopped early does not.
+        if let (State::Clean(c), false) = (&self.state, stopped) {
+            let kind = match program {
+                CleanProgram::Flush => CareKind::Flush,
+                CleanProgram::Backflush => CareKind::Backflush,
+                CleanProgram::DetergentBackflush => CareKind::Detergent,
+            };
+            let duration_s = (now.saturating_sub(c.sent_at) / 1000).min(Ms::from(u16::MAX)) as u16;
+            let id = self.next_id();
+            out.push(Action::SaveCare(CareRecord { id, kind, at: self.wall_at(now), cycles: program.cycles(), duration_s }));
+            // Not due any more, at once (the server's count follows when it has the run).
+            let mut care = self.care;
+            let reset = |l: &mut Option<crate::ui::CareLine>| {
+                if let Some(l) = l {
+                    *l = crate::ui::CareLine { due: false, since: 0, left: l.every, ..*l };
+                }
+            };
+            if kind != CareKind::Flush {
+                reset(&mut care.backflush);
+            }
+            if kind == CareKind::Detergent {
+                reset(&mut care.detergent);
+            }
+            self.set_care(care, out);
+        }
         if program == CleanProgram::Flush {
             // No done screen: back to the Clean page.
             self.enter_ready(now, out);
@@ -1006,6 +1039,13 @@ impl Hub {
                 Some(MachineLine::Heating { current: whole(c.current), target: whole(c.target) })
             }
             _ => None,
+        }
+    }
+
+    fn set_care(&mut self, c: crate::ui::CareView, out: &mut Vec<Action>) {
+        if c != self.care {
+            self.care = c;
+            out.push(Action::Ui(UiCommand::Care(c)));
         }
     }
 

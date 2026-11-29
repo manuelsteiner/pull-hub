@@ -263,6 +263,14 @@ pub struct NavCard {
     _keep: (Icon, Text, Text, Icon),
 }
 
+impl NavCard {
+    /// The line under the name, and its colour.
+    pub fn set_line(&mut self, line: &str, c: u32) {
+        self._keep.2.set_text(line);
+        self._keep.2.set_color(c);
+    }
+}
+
 pub fn nav_card(parent: &mut Node, fonts: &Fonts, kind: IconKind, name: &str, line: &str) -> NavCard {
     let mut node = card(parent, NAV_H);
     let mut ci = Icon::new(&mut node, kind);

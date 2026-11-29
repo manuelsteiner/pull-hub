@@ -66,6 +66,33 @@ pub struct StateMachine {
     /// raw here (`HubState` is `Eq`; the numbers are floats).
     #[serde(default)]
     pub pre_extraction: serde_json::Value,
+    /// How far the backflushes are from due (the server's care log).
+    #[serde(default)]
+    pub care: Option<StateCare>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+pub struct StateCare {
+    #[serde(default)]
+    pub backflush: Option<StateCareLine>,
+    #[serde(default)]
+    pub detergent: Option<StateCareLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StateCareLine {
+    pub due: bool,
+    /// "shots" or "days".
+    pub unit: String,
+    pub since: u32,
+    pub left: u32,
+    pub every: u32,
+}
+
+impl StateCareLine {
+    fn view(&self) -> crate::ui::CareLine {
+        crate::ui::CareLine { due: self.due, shots: self.unit != "days", since: self.since, left: self.left, every: self.every }
+    }
 }
 
 /// Never prints the token.
@@ -87,6 +114,15 @@ impl HubState {
     }
 
     /// Pre-brewing / pre-infusion, if the server has a La Marzocco login.
+    /// The backflushes' due state; empty without a machine or a care log.
+    pub fn care(&self) -> crate::ui::CareView {
+        let c = self.machine.as_ref().and_then(|m| m.care.as_ref());
+        crate::ui::CareView {
+            backflush: c.and_then(|c| c.backflush.as_ref()).map(StateCareLine::view),
+            detergent: c.and_then(|c| c.detergent.as_ref()).map(StateCareLine::view),
+        }
+    }
+
     pub fn pre_extraction(&self) -> Option<crate::preext::PreExtraction> {
         crate::preext::PreExtraction::from_json(&self.machine.as_ref()?.pre_extraction)
     }
@@ -183,6 +219,11 @@ pub fn request(op: &Op) -> Request {
             method: Method::Patch,
             path: format!("/hub/shots/{id}"),
             body: serde_json::json!({ "samples": curve.samples, "samples_total": curve.total }).to_string(),
+        },
+        Op::Care(c) => Request {
+            method: Method::Post,
+            path: "/hub/care".into(),
+            body: serde_json::json!({ "id": c.id.as_str(), "kind": c.kind.name(), "at": c.at, "cycles": c.cycles, "duration_s": c.duration_s }).to_string(),
         },
     }
 }
@@ -369,5 +410,34 @@ mod tests {
         assert_eq!(HubState::parse(none).unwrap().micra_token(), None);
         let bad = br#"{"version":"1","server_time":1,"beans":[],"machine":{"ble_token":"has space"}}"#;
         assert_eq!(HubState::parse(bad).unwrap().micra_token(), None);
+    }
+
+    #[test]
+    fn the_care_state_and_a_care_run() {
+        use crate::ui::{CareLine, CareView};
+        // As pull-web sends it (`machine.care`, 2026-11-29).
+        let json = br#"{"version":"1","server_time":1,"beans":[],"machine":{"id":"m1","ble_token":null,"care":{
+            "backflush":{"due":true,"unit":"shots","since":52,"left":0,"every":20,"last_at":1795900000},
+            "detergent":{"due":false,"unit":"shots","since":40,"left":140,"every":180,"last_at":null}}}}"#;
+        let s = HubState::parse(json).unwrap();
+        assert_eq!(
+            s.care(),
+            CareView {
+                backflush: Some(CareLine { due: true, shots: true, since: 52, left: 0, every: 20 }),
+                detergent: Some(CareLine { due: false, shots: true, since: 40, left: 140, every: 180 }),
+            }
+        );
+        // Days, and no detergent interval: left out.
+        let days = br#"{"version":"1","server_time":1,"beans":[],"machine":{"id":"m1","care":{"backflush":{"due":false,"unit":"days","since":3,"left":4,"every":7,"last_at":null}}}}"#;
+        assert_eq!(HubState::parse(days).unwrap().care(), CareView { backflush: Some(CareLine { due: false, shots: false, since: 3, left: 4, every: 7 }), detergent: None });
+        // No care log (an older server): nothing tracked.
+        let old = br#"{"version":"1","server_time":1,"beans":[],"machine":{"id":"m1"}}"#;
+        assert_eq!(HubState::parse(old).unwrap().care(), CareView::default());
+
+        let id = crate::queue::ShotId::parse("abcdefghij12345").unwrap();
+        let r = request(&Op::Care(crate::queue::CareRecord { id, kind: crate::queue::CareKind::Detergent, at: Some(1_795_990_000), cycles: 8, duration_s: 150 }));
+        assert_eq!((r.method, r.path.as_str()), (Method::Post, "/hub/care"));
+        let body: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(body, serde_json::json!({"id": "abcdefghij12345", "kind": "detergent", "at": 1_795_990_000, "cycles": 8, "duration_s": 150}));
     }
 }

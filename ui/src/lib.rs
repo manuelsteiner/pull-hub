@@ -341,6 +341,7 @@ impl Ui {
             UiCommand::AutoOff(m) => self.system.set_auto_off(m),
             UiCommand::IdleSleep(s) => self.system.set_idle_sleep(s),
             UiCommand::Compare(on) => self.system.set_compare(on),
+            UiCommand::Care(c) => self.system.set_care(c),
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
             UiCommand::Notice(n) => self.ready.notice(now, n),
@@ -679,6 +680,7 @@ impl Ui {
         fresh.system.set_auto_off(self.system.auto_off());
         fresh.system.set_idle_sleep(self.system.idle_sleep());
         fresh.system.set_compare(self.system.compare());
+        fresh.system.set_care(self.system.care());
         fresh.events = core::mem::take(&mut self.events);
         fresh.pos = self.pos;
         fresh.dip = self.dip;

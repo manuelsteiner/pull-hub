@@ -70,6 +70,22 @@ or 502 with `signin | policy | unreachable | offline | rejected | timeout`. The 
 the net thread, not queued (`Action::PreExtraction`, answered with `Input::PreExtractionSet` or
 `Input::PreExtractionFailed`).
 
+`machine.care` (pull-web, 2026-11-29): how far the backflushes are from due, from the server's
+care log. One unit per machine (`shots` or `days`), set on the web; a kind without an interval
+is left out (the hub then shows the programs' own lines). Backflush counts from the last
+backflush or detergent backflush, detergent from the last detergent one; a flush resets
+neither. A new shot or a logged run changes `version`. Parsed by `HubState::care`.
+
+```json
+"care": {
+  "backflush": {"due": true,  "unit": "shots", "since": 22, "left": 0,  "every": 20, "last_at": 1795900000},
+  "detergent": {"due": false, "unit": "shots", "since": 22, "left": 38, "every": 60, "last_at": null}
+}
+```
+
+`last_pulled_at` and `last_shot_ds` (the bag's most recent shot time, tenths of a second,
+2026-11-29) per bean; the done screen compares the next shot of the bag with `last_shot_ds`.
+
 `image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
 `v` parameter is the file name, which changes with every upload, so the hub
 fetches an image only when the path is new.
@@ -144,6 +160,19 @@ lost over Bluetooth. At most 3000 samples. A repeat replaces the curve. A curve 
 server can't use never fails the request: the answer is 200 with
 `"samples_ignored": true`. Stored in `shot_curves`; the test backend shows them on
 `GET /pull/shots` (no login, LAN only).
+
+## POST /hub/care
+
+A cleaning run the hub completed (queued and retried like shots, `Op::Care`):
+
+```json
+{"id": "<15 chars [a-z0-9]>", "kind": "flush" | "backflush" | "detergent", "at": 1795990000, "cycles": 5, "duration_s": 50}
+```
+
+`at` (unix seconds) may be `null` without a wall clock: the server uses the time it arrives.
+Idempotent per id: 201 new, 200 again; 409 for another device's id or a hub without a machine;
+400 for a malformed body. Only local: nothing goes to La Marzocco's cloud. A run stopped early
+is not sent.
 
 ## POST /hub/logs
 

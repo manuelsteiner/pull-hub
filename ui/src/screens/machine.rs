@@ -165,6 +165,15 @@ impl MachinePage {
         self.draw();
     }
 
+    /// The Cleaning row's line: crema "Backflush due" when one is due.
+    pub fn set_care_due(&mut self, due: bool) {
+        if due {
+            self.cleaning.set_line("Backflush due", color::CREMA);
+        } else {
+            self.cleaning.set_line("Flush and backflush", color::MUTED);
+        }
+    }
+
     /// Whether cleaning is offered (the ShotStopper takes remote runs).
     pub fn set_cleaning(&mut self, on: bool) {
         if on != self.cleaning_shown {

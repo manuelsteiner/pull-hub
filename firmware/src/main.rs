@@ -330,6 +330,11 @@ impl App {
                 store::with(&self.shared.queue, |q| q.push_shot(r));
                 self.update_queue_count();
             }
+            Action::SaveCare(c) => {
+                info!("care log: {} ({} cycles, {} s)", c.kind.name(), c.cycles, c.duration_s);
+                store::with(&self.shared.queue, |q| q.push_care(c));
+                self.update_queue_count();
+            }
             Action::SetShotBean { id, bean_id } => store::with(&self.shared.queue, |q| q.set_bean(&id, bean_id)),
             Action::SetShotYield { id, yield_dg } => store::with(&self.shared.queue, |q| q.set_yield(&id, yield_dg)),
             Action::SetShotCurve { id, curve } => {

@@ -469,8 +469,13 @@ Hub:
   if three in a row feels crowded, a "Clean the machine" pill under the
   battery line (it then shares that slot with "Install update"). The Clean
   page lists Flush (2 s, nothing in the group, into the drip tray),
-  Backflush (water only, daily) and Backflush with detergent (weekly), each
-  with a one-line description and a Back pill, like Info. A flush clears the
+  Backflush (water only) and Detergent backflush, each with a one-line
+  description and a Back pill, like Info. When the server tracks them (its care log, 2026-11-29),
+  the backflushes' lines say when they are due instead: "Due · 22 shots since the last" (crema)
+  or "In 38 shots" (muted), in shots or days as set for the machine on the web (defaults: every
+  20 and 60 shots). The Machine page's Cleaning row then reads "Backflush due" in crema. A run
+  that goes to the end is logged (`POST /hub/care`) and its count starts again at once on the
+  hub; one stopped early is not logged. The intervals are set on the web and in the app only. A flush clears the
   shower screen; a backflush uses the blind basket so the pressure pushes water
   back through the group and out of the valve. ("Rinse" was dropped as a name:
   it sounds like a flush.)

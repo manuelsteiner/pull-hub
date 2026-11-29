@@ -232,6 +232,27 @@ pub enum MachineLine {
     Standby,
 }
 
+/// How far a backflush kind is from due (the server counts, `GET /hub/state`
+/// `machine.care`): the Clean page's lines and the Machine page's Cleaning row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CareLine {
+    pub due: bool,
+    /// Shots (true) or days, one unit per machine.
+    pub shots: bool,
+    /// Since the last one, and left until due (0 when due).
+    pub since: u32,
+    pub left: u32,
+    /// The interval.
+    pub every: u32,
+}
+
+/// Water and detergent backflush; `None`: not tracked (no interval set).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CareView {
+    pub backflush: Option<CareLine>,
+    pub detergent: Option<CareLine>,
+}
+
 /// The Wi-Fi setup hotspot (Setup page).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HotspotInfo {
@@ -295,6 +316,8 @@ pub enum UiCommand {
     /// The automatic sleep setting in seconds idle on the ready screen (0 =
     /// never), for the Settings page. Sent by the firmware.
     IdleSleep(u16),
+    /// How far the backflushes are from due (on every change).
+    Care(CareView),
     /// The done screen compares the time with the bag's previous shot (the
     /// Settings page's Compare tile). Sent by the firmware.
     Compare(bool),

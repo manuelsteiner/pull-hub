@@ -7,7 +7,7 @@
 //! countdown) and the read-only Info page. The update is one pill,
 //! "Install update 0.3.2".
 
-use pull_core::ui::{CleanProgram, HotspotInfo, InfoCard, Power, SystemInfo, ThemeMode, Tile, UiEvent};
+use pull_core::ui::{CareLine, CareView, CleanProgram, HotspotInfo, InfoCard, Power, SystemInfo, ThemeMode, Tile, UiEvent};
 
 use crate::theme::color::theme;
 
@@ -269,6 +269,24 @@ struct CleanPage {
     back_rect: Rect,
     /// Owned so their pixels outlive the canvases.
     _chevrons: Vec<Icon>,
+    /// Each card's line (Backflush and Detergent backflush say when they are due).
+    lines: Vec<Text>,
+}
+
+/// A backflush's line on the Clean page: "Due · 52 shots since the last"
+/// (crema) or "In 140 shots" (muted).
+fn care_line(l: CareLine) -> (String, u32) {
+    let unit = |n: u32| match (l.shots, n == 1) {
+        (true, true) => "shot",
+        (true, false) => "shots",
+        (false, true) => "day",
+        (false, false) => "days",
+    };
+    if l.due {
+        (format!("Due \u{b7} {} {} since the last", l.since, unit(l.since)), color::CREMA)
+    } else {
+        (format!("In {} {}", l.left, unit(l.left)), color::MUTED)
+    }
 }
 
 /// A backflush prep page: the blind basket from above, what to do, how long,
@@ -289,7 +307,7 @@ struct PrepPage {
 const CLEAN_ROWS: [(CleanProgram, &str, &str); 3] = [
     (CleanProgram::Flush, "Flush", "2 s through the group"),
     (CleanProgram::Backflush, "Backflush", "Water, 5 \u{d7} 10 s"),
-    (CleanProgram::DetergentBackflush, "With detergent", "Detergent, 8 \u{d7} 10 s"),
+    (CleanProgram::DetergentBackflush, "Detergent backflush", "Detergent, 8 \u{d7} 10 s"),
 ];
 
 fn prep_text(p: CleanProgram) -> (&'static str, &'static str) {
@@ -358,6 +376,7 @@ pub struct SystemCenter {
     last_info: Option<SystemInfo>,
     machine_view: pull_core::ui::MachineView,
     cleaning: bool,
+    care: CareView,
     fonts: Fonts,
     page: Page,
     page_fade: [Tween; 7],
@@ -492,6 +511,7 @@ impl SystemCenter {
         let mut y = 80;
         let mut rows = [Rect { x: 0, y: 0, w: 0, h: 0 }; 3];
         let mut chevrons = Vec::new();
+        let mut lines = Vec::new();
         for (i, (_, name, line)) in CLEAN_ROWS.iter().enumerate() {
             let mut card = Node::container(&mut page, left, y, card_w, card_h);
             card.set_radius(22);
@@ -514,11 +534,12 @@ impl SystemCenter {
             chev.place(card_w - 16 - cw, (card_h - ch) / 2);
             chevrons.push(chev);
             chevrons.push(icon);
+            lines.push(l);
             rows[i] = Rect { x: left, y, w: card_w, h: card_h };
             y += card_h + gap;
         }
         let back_rect = back_pill(&mut page, fonts, W / 2);
-        let clean = CleanPage { page, rows, back_rect, _chevrons: chevrons };
+        let clean = CleanPage { page, rows, back_rect, _chevrons: chevrons, lines };
 
         // ---- prep
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
@@ -558,6 +579,7 @@ impl SystemCenter {
             last_info: None,
             machine_view: Default::default(),
             cleaning: false,
+            care: CareView::default(),
             fonts: *fonts,
             page: Page::Menu,
             page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
@@ -605,6 +627,7 @@ impl SystemCenter {
                 m.page.set_hidden(true);
                 m.set_view(self.machine_view);
                 m.set_cleaning(self.cleaning);
+                m.set_care_due(Self::any_due(&self.care));
                 self.machine = Some(m);
             }
             Page::Settings if self.settings.is_none() => {
@@ -934,6 +957,29 @@ impl SystemCenter {
             }
             _ => None,
         }
+    }
+
+    fn any_due(c: &CareView) -> bool {
+        [c.backflush, c.detergent].iter().flatten().any(|l| l.due)
+    }
+
+    /// How far the backflushes are from due: the Clean page's lines (the
+    /// program's own line when one is not tracked) and the Cleaning row.
+    pub fn set_care(&mut self, c: CareView) {
+        self.care = c;
+        for (i, line) in [None, c.backflush, c.detergent].into_iter().enumerate() {
+            let (text, col) = line.map_or_else(|| (CLEAN_ROWS[i].2.to_string(), color::MUTED), care_line);
+            let t = &mut self.clean.lines[i];
+            t.set_text(&text);
+            t.set_color(col);
+        }
+        if let Some(m) = &mut self.machine {
+            m.set_care_due(Self::any_due(&c));
+        }
+    }
+
+    pub fn care(&self) -> CareView {
+        self.care
     }
 
     /// The Micra's state for the Machine page.

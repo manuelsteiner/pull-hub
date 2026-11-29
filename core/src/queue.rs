@@ -82,6 +82,38 @@ pub struct ShotRecord {
     pub boiler: Option<BoilerTemp>,
 }
 
+/// A cleaning run the hub completed (`POST /hub/care`): the server keeps a
+/// care log per machine and counts when the next backflush is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CareKind {
+    Flush,
+    /// With water.
+    Backflush,
+    /// With detergent.
+    Detergent,
+}
+
+impl CareKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            CareKind::Flush => "flush",
+            CareKind::Backflush => "backflush",
+            CareKind::Detergent => "detergent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareRecord {
+    /// Same form as a shot id (15 lowercase letters and digits).
+    pub id: ShotId,
+    pub kind: CareKind,
+    /// Wall-clock end (Unix seconds), if the clock was set.
+    pub at: Option<i64>,
+    pub cycles: u8,
+    pub duration_s: u16,
+}
+
 /// Coffee boiler temperatures, tenths of a °C.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoilerTemp {
@@ -104,6 +136,10 @@ pub enum Op {
     SetYield { id: ShotId, yield_dg: u16 },
     /// The shot's weight curve (sent after the shot, see `crate::curve`).
     SetCurve { id: ShotId, curve: CurveData },
+    /// A completed cleaning run. Tag 7 in the stored queue: firmware older
+    /// than 0.1.49 cannot read a queue holding one (a rollback keeps the
+    /// bytes aside, see `decode`).
+    Care(CareRecord),
 }
 
 impl Op {
@@ -111,6 +147,7 @@ impl Op {
         match self {
             Op::Create(r) => &r.id,
             Op::SetBean { id, .. } | Op::SetYield { id, .. } | Op::SetCurve { id, .. } => id,
+            Op::Care(c) => &c.id,
         }
     }
 }
@@ -158,6 +195,10 @@ impl Queue {
 
     pub fn push_shot(&mut self, r: ShotRecord) {
         self.push(Op::Create(r));
+    }
+
+    pub fn push_care(&mut self, c: CareRecord) {
+        self.push(Op::Care(c));
     }
 
     /// Correct the bean of a shot. Folded into the shot's `Create` if that has
@@ -315,6 +356,18 @@ impl Queue {
                         w.u16(wt as u16);
                     }
                 }
+                Op::Care(c) => {
+                    w.u8(7);
+                    w.str(c.id.as_str());
+                    w.u8(match c.kind {
+                        CareKind::Flush => 0,
+                        CareKind::Backflush => 1,
+                        CareKind::Detergent => 2,
+                    });
+                    w.opt_i64(c.at);
+                    w.u8(c.cycles);
+                    w.u16(c.duration_s);
+                }
             }
         }
         w.0
@@ -376,6 +429,16 @@ impl Queue {
                         samples.push((r.u16()?, r.u16()? as i16));
                     }
                     Op::SetCurve { id, curve: CurveData { samples, total } }
+                }
+                7 => {
+                    let id = r.id()?;
+                    let kind = match r.u8()? {
+                        0 => CareKind::Flush,
+                        1 => CareKind::Backflush,
+                        2 => CareKind::Detergent,
+                        _ => return Err(DecodeError::Invalid),
+                    };
+                    Op::Care(CareRecord { id, kind, at: r.opt_i64()?, cycles: r.u8()?, duration_s: r.u16()? })
                 }
                 _ => return Err(DecodeError::Invalid),
             };
@@ -665,8 +728,11 @@ mod tests {
         q.push_shot(ShotRecord { stopped_by: StoppedBy::Hub, ..shot(3, None) });
         q.set_bean(&id(9), None);
         q.set_yield(&id(8), 355);
+        q.push_care(CareRecord { id: id(7), kind: CareKind::Detergent, at: Some(1_795_990_000), cycles: 8, duration_s: 150 });
+        q.push_care(CareRecord { id: id(6), kind: CareKind::Flush, at: None, cycles: 1, duration_s: 2 });
         let bytes = q.encode();
         assert_eq!(Queue::decode(&bytes), Ok(q.clone()));
+        assert_eq!(q.queued_shots(), 3, "care runs are not shots");
     }
 
     #[test]

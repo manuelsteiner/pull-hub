@@ -82,6 +82,14 @@ The step-by-step plan with console commands and expected results is
     (the RTC write timeout of run 5 was also ~8 s in): every I2C transfer is now tried once
     more after a timeout (logged "I2C 0x..: timed out, trying again"), and idle builds wait
     until 12 s after the wake.
+  - Run 7, 0.1.46 then 0.1.47 (the dev board updated itself from staging mid-run), 2026-11-29
+    19:08 UTC, logger detached (real deep-sleep wakes): PASSED, 30 sessions (24 shots, 6 theme
+    switches, 7 hotspots), 0 panics, 2 other resets (console, the update's restart), slowest wake
+    733 ms, internal RAM 30 -> 30 KB (20 KB with the hotspot), no I2C timeout, 6 SSE drops
+    (more hotspot sessions this run). 0.1.47 fixes what 0.1.46 got wrong: the hub took the view
+    to start dark and never sent dark at boot, so a board that last showed light stayed light
+    with the setting on Dark; it now sends nothing until the stored mode is known, then always
+    the first theme (test `a_boot_sends_only_the_stored_modes_theme`). 0.1.47 to production.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

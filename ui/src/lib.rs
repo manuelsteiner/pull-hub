@@ -127,7 +127,15 @@ pub struct Ui {
     dip: Option<(u32, Theme, bool)>,
     /// A theme asked for while a shot or the done screen shows: applied at the next wake.
     pending_theme: Option<Theme>,
+    /// The system center builds its pages that wait no sooner than this:
+    /// while the ready screen holds still (see [`IDLE_BUILD_MS`]).
+    build_after: u32,
 }
+
+/// The ready screen held still this long (no screen change, no touch): the
+/// system center builds one of its waiting pages, then waits this long again.
+/// A build takes 0.15 to 0.25 s on the board; on a still screen nothing shows.
+const IDLE_BUILD_MS: u32 = 1_500;
 
 impl Ui {
     /// Build every screen. Call after `lv_init()` and display registration.
@@ -164,6 +172,7 @@ impl Ui {
             last_hotspot: None,
             dip: None,
             pending_theme: None,
+            build_after: 0,
         };
         for s in SCREENS {
             let n = ui.node(s);
@@ -201,6 +210,7 @@ impl Ui {
             }
         }
         self.current = to;
+        self.build_after = now + IDLE_BUILD_MS;
     }
 
     pub fn current(&self) -> Screen {
@@ -339,6 +349,9 @@ impl Ui {
 
     /// One touch sample: `Some((x, y))` while a finger is down, `None` after.
     pub fn touch(&mut self, now: u32, sample: Option<(i32, i32)>) {
+        if sample.is_some() {
+            self.build_after = now + IDLE_BUILD_MS;
+        }
         let Some(t) = self.gestures.sample(sample) else { return };
         if matches!(t, Touch::Down { .. } | Touch::Release { .. } | Touch::Tap { .. }) {
             self.events.push(UiEvent::Touched);
@@ -522,6 +535,9 @@ impl Ui {
     /// Advance all animations to `now` (ms). Call before `lv_timer_handler`.
     pub fn update(&mut self, now: u32) {
         self.update_dip(now);
+        if now >= self.build_after && self.current == Screen::Ready && self.system.progress(now) <= 0.0 && self.dip.is_none() && self.system.build_one() {
+            self.build_after = now + IDLE_BUILD_MS;
+        }
         self.power.update(now);
         if let Some(e) = self.system.update(now) {
             self.events.push(e);
@@ -627,9 +643,11 @@ impl Ui {
         let sheet_open = self.system.is_open();
         // The theme is set on the Settings page: come back to it there.
         let page = self.system.page();
+        let t0 = std::time::Instant::now();
         lvx::clear_screen();
         theme::color::set_theme(t);
         let mut fresh = Ui::new(self.renderer);
+        let built = t0.elapsed();
         fresh.backlight = self.backlight.take();
         fresh.brightness = self.brightness;
         fresh.system.set_brightness(self.brightness.max(pull_core::ui::BRIGHTNESS_MIN));
@@ -668,7 +686,9 @@ impl Ui {
             fresh.power.show(now, true);
         }
         // The old screens' widgets are gone; dropping them now frees their buffers.
+        let t1 = std::time::Instant::now();
         *self = fresh;
+        log::info!("theme: rebuilt in {} ms (new screens {} ms, old ones freed in {} ms)", t0.elapsed().as_millis(), built.as_millis(), t1.elapsed().as_millis());
     }
 
     pub fn take_events(&mut self) -> Vec<UiEvent> {
@@ -706,6 +726,8 @@ pub static SLOWEST_STEP_US: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 /// 30 frames/s; a theme rebuild is one).
 pub static SLOW_STEPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub const SLOW_STEP_US: u32 = 33_000;
+/// A step this long is a visible freeze: always logged, with where it went.
+const VERY_SLOW_STEP_US: u32 = 250_000;
 
 pub fn run(
     mut ui: Box<Ui>,
@@ -715,6 +737,7 @@ pub fn run(
     mut touch: impl FnMut() -> Option<(i32, i32)>,
     mut backlight: impl FnMut(u8),
 ) {
+    let mut first = true;
     loop {
         let t0 = std::time::Instant::now();
         loop {
@@ -736,12 +759,20 @@ pub fn run(
             }
         }
         let next = lv_timer_handler();
+        if std::mem::take(&mut first) {
+            // How soon the screen shows after a wake (every wake is a boot):
+            // the log line's own time stamp.
+            log::info!("UI: first frame drawn");
+        }
         platform::UPDATE_US.fetch_add((t1 - t0).as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
         platform::HANDLER_US.fetch_add(t1.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
         let total = t0.elapsed().as_micros() as u32;
         SLOWEST_STEP_US.fetch_max(total, std::sync::atomic::Ordering::Relaxed);
         if total >= SLOW_STEP_US {
             SLOW_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if total >= VERY_SLOW_STEP_US {
+            log::info!("UI step took {} ms (update {} ms, LVGL {} ms)", total / 1000, (t1 - t0).as_millis(), t1.elapsed().as_millis());
         }
         if total >= 25_000 && SLOW_LOG.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             SLOW_LOG.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);

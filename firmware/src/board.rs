@@ -215,8 +215,18 @@ impl Rtc {
         Ok(rtc::decode(r))
     }
 
-    /// Set the clock (running, 24-hour mode).
+    /// Set the clock (running, 24-hour mode). Tried twice: the bus is shared
+    /// with touch, PMU, codec and IMU, and one write in a soak run timed out
+    /// (2026-11-29).
     pub fn write(&self, unix: i64) -> Result<(), EspError> {
+        self.write_once(unix).or_else(|e| {
+            info!("RTC write failed ({e}), trying again");
+            thread::sleep(Duration::from_millis(20));
+            self.write_once(unix)
+        })
+    }
+
+    fn write_once(&self, unix: i64) -> Result<(), EspError> {
         self.bus.update_reg(rtc::ADDR, rtc::CTRL1, rtc::CTRL1_STOP | rtc::CTRL1_12H, 0)?;
         let mut data = [0u8; 8];
         data[0] = rtc::SECONDS;

@@ -210,6 +210,39 @@ struct InfoPage {
     rows: Vec<InfoRowView>,
 }
 
+impl InfoPage {
+    fn new(sheet: &mut Node, fonts: &Fonts) -> InfoPage {
+        let mut page = Node::container(sheet, 0, 0, W, H);
+        let mut list = ScrollList::new(&mut page, fonts, INFO_HEAD);
+        let content = &mut list.content;
+        let mut title = caps(content, fonts, 36);
+        set_caps(&mut title, "INFO", 36);
+        let mut cards = Vec::new();
+        for _ in 0..INFO_CARDS {
+            let mut node = card(content, 0);
+            let mut icons: Vec<Icon> = InfoCard::ALL.iter().map(|k| Icon::new(&mut node, info_icon(*k))).collect();
+            let name = Text::new(&mut node, fonts.body13_medium, color::TEXT);
+            let lh = name.font.line_height;
+            for i in &mut icons {
+                let h = i.h;
+                i.place(PAD, INFO_CARD_TOP + (lh - h) / 2);
+            }
+            node.set_hidden(true);
+            cards.push(InfoCardView { node, icons, name });
+        }
+        let mut rows = Vec::new();
+        for _ in 0..INFO_ROWS {
+            let label = Text::new(content, fonts.small, color::MUTED);
+            let value = Text::new(content, fonts.body13, color::TEXT);
+            let dot = Node::rect(content, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
+            let line = Node::rect(content, 0, 0, CW - 2 * PAD, 1, 0, TILE_BORDER);
+            rows.push(InfoRowView { label, value, dot, line });
+        }
+        page.set_hidden(true);
+        InfoPage { page, list, cards, rows }
+    }
+}
+
 /// An Info card's icon for its kind.
 fn info_icon(k: InfoCard) -> IconKind {
     match k {
@@ -312,11 +345,19 @@ pub struct SystemCenter {
     grab: Node,
     menu: Menu,
     setup: Setup,
-    info: InfoPage,
+    // Info, Machine and Settings are built on first use or while the ready
+    // screen is idle (`build_one`), not with the rest: on the board they took
+    // ~0.6 s of every wake and theme switch (2026-11-29). Until then their
+    // state waits here.
+    info: Option<InfoPage>,
     clean: CleanPage,
     prep: PrepPage,
-    machine: Box<MachinePage>,
-    settings: Box<SettingsPage>,
+    machine: Option<Box<MachinePage>>,
+    settings: Option<Box<SettingsPage>>,
+    values: Values,
+    last_info: Option<SystemInfo>,
+    machine_view: pull_core::ui::MachineView,
+    cleaning: bool,
     fonts: Fonts,
     page: Page,
     page_fade: [Tween; 7],
@@ -329,6 +370,16 @@ pub struct SystemCenter {
     /// The hotspot stopped without a tap (timed out, or the phone saved the
     /// settings): close straight to the ready screen.
     close_to_ready: bool,
+}
+
+/// The Settings page's values while it is not built yet.
+struct Values {
+    theme: ThemeMode,
+    level: u8,
+    muted: bool,
+    percent: u8,
+    auto_off: u16,
+    idle_sleep: u16,
 }
 
 impl SystemCenter {
@@ -429,35 +480,6 @@ impl SystemCenter {
             status_since: 0,
         };
 
-        // ---- info
-        let mut page = Node::container(&mut sheet, 0, 0, W, H);
-        let mut list = ScrollList::new(&mut page, fonts, INFO_HEAD);
-        let content = &mut list.content;
-        let mut title = caps(content, fonts, 36);
-        set_caps(&mut title, "INFO", 36);
-        let mut cards = Vec::new();
-        for _ in 0..INFO_CARDS {
-            let mut node = card(content, 0);
-            let mut icons: Vec<Icon> = InfoCard::ALL.iter().map(|k| Icon::new(&mut node, info_icon(*k))).collect();
-            let name = Text::new(&mut node, fonts.body13_medium, color::TEXT);
-            let lh = name.font.line_height;
-            for i in &mut icons {
-                let h = i.h;
-                i.place(PAD, INFO_CARD_TOP + (lh - h) / 2);
-            }
-            node.set_hidden(true);
-            cards.push(InfoCardView { node, icons, name });
-        }
-        let mut rows = Vec::new();
-        for _ in 0..INFO_ROWS {
-            let label = Text::new(content, fonts.small, color::MUTED);
-            let value = Text::new(content, fonts.body13, color::TEXT);
-            let dot = Node::rect(content, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
-            let line = Node::rect(content, 0, 0, CW - 2 * PAD, 1, 0, TILE_BORDER);
-            rows.push(InfoRowView { label, value, dot, line });
-        }
-        let info = InfoPage { page, list, cards, rows };
-
         // ---- clean: the programs as cards (icon, name, one line, chevron);
         // the whole card is the target.
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
@@ -511,18 +533,27 @@ impl SystemCenter {
         std::mem::forget(hint);
         let back_rect = back_pill(&mut page, fonts, W / 2);
         let prep = PrepPage { page, title: ptitle, art, text, sub, back_rect, start, program: CleanProgram::Backflush };
-        let machine = Box::new(MachinePage::new(&mut sheet, fonts));
-        let settings = Box::new(SettingsPage::new(&mut sheet, fonts));
         let mut sc = SystemCenter {
             sheet,
             grab,
             menu,
             setup,
-            info,
+            info: None,
             clean,
             prep,
-            machine,
-            settings,
+            machine: None,
+            settings: None,
+            values: Values {
+                theme: ThemeMode::Dark,
+                level: 50,
+                muted: false,
+                percent: pull_core::ui::BRIGHTNESS_DEFAULT,
+                auto_off: pull_core::ui::AUTO_OFF_DEFAULT,
+                idle_sleep: pull_core::ui::IDLE_SLEEP_DEFAULT,
+            },
+            last_info: None,
+            machine_view: Default::default(),
+            cleaning: false,
             fonts: *fonts,
             page: Page::Menu,
             page_fade: [Tween::hold(1.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0), Tween::hold(0.0)],
@@ -552,6 +583,55 @@ impl SystemCenter {
 
     pub fn page(&self) -> Page {
         self.page
+    }
+
+    /// Build page `p` now if it waits (it shows next).
+    fn ensure(&mut self, p: Page) {
+        let fonts = self.fonts;
+        match p {
+            Page::Info if self.info.is_none() => {
+                self.info = Some(InfoPage::new(&mut self.sheet, &fonts));
+                if let Some(info) = self.last_info.take() {
+                    self.set_rows(&info);
+                    self.last_info = Some(info);
+                }
+            }
+            Page::Machine if self.machine.is_none() => {
+                let mut m = Box::new(MachinePage::new(&mut self.sheet, &fonts));
+                m.page.set_hidden(true);
+                m.set_view(self.machine_view);
+                m.set_cleaning(self.cleaning);
+                self.machine = Some(m);
+            }
+            Page::Settings if self.settings.is_none() => {
+                let mut s = Box::new(SettingsPage::new(&mut self.sheet, &fonts));
+                s.page.set_hidden(true);
+                let v = &self.values;
+                s.set_theme_mode(v.theme);
+                s.set_volume(v.level, v.muted);
+                s.set_brightness(v.percent);
+                s.set_auto_off(v.auto_off);
+                s.set_idle_sleep(v.idle_sleep);
+                self.settings = Some(s);
+            }
+            _ => {}
+        }
+    }
+
+    /// Build the next page that waits, if any (one per call: each takes
+    /// 0.15 to 0.25 s on the board). Returns whether it built one.
+    pub fn build_one(&mut self) -> bool {
+        let next = if self.settings.is_none() {
+            Page::Settings
+        } else if self.machine.is_none() {
+            Page::Machine
+        } else if self.info.is_none() {
+            Page::Info
+        } else {
+            return false;
+        };
+        self.ensure(next);
+        true
     }
 
     /// 0 (closed) .. 1 (open), for the screen behind it.
@@ -593,6 +673,7 @@ impl SystemCenter {
     }
 
     fn show_page(&mut self, now: u32, p: Page, instant: bool) {
+        self.ensure(p);
         self.page = p;
         let dur = if instant { 0 } else { PAGE_MS };
         if p != Page::Prep {
@@ -626,9 +707,9 @@ impl SystemCenter {
     pub fn list_hit(&self, x: i32, y: i32) -> bool {
         self.open
             && match self.page {
-                Page::Machine => self.machine.in_list(x, y),
-                Page::Settings => self.settings.in_list(x, y),
-                Page::Info => self.info.list.in_list(x, y),
+                Page::Machine => self.machine.as_ref().is_some_and(|m| m.in_list(x, y)),
+                Page::Settings => self.settings.as_ref().is_some_and(|s| s.in_list(x, y)),
+                Page::Info => self.info.as_ref().is_some_and(|i| i.list.in_list(x, y)),
                 _ => false,
             }
     }
@@ -639,59 +720,74 @@ impl SystemCenter {
     pub fn list_drag(&mut self, now: u32, dy: i32, end: bool) -> bool {
         self.last_touch = now;
         match self.page {
-            Page::Settings => self.settings.scroll_drag(now, dy, end),
-            Page::Info => self.info.list.drag(now, dy, end),
-            _ => self.machine.scroll_drag(now, dy, end),
+            Page::Settings => self.settings.as_mut().is_some_and(|s| s.scroll_drag(now, dy, end)),
+            Page::Info => self.info.as_mut().is_some_and(|i| i.list.drag(now, dy, end)),
+            _ => self.machine.as_mut().is_some_and(|m| m.scroll_drag(now, dy, end)),
         }
     }
 
     pub fn volume(&self) -> u8 {
-        self.settings.volume()
+        self.settings.as_ref().map_or(self.values.level, |s| s.volume())
     }
 
     /// The stored volume and mute.
     pub fn set_volume(&mut self, level: u8, muted: bool) {
-        self.settings.set_volume(level, muted);
+        (self.values.level, self.values.muted) = (level, muted);
+        if let Some(s) = &mut self.settings {
+            s.set_volume(level, muted);
+        }
     }
 
     pub fn brightness(&self) -> u8 {
-        self.settings.brightness()
+        self.settings.as_ref().map_or(self.values.percent.max(pull_core::ui::BRIGHTNESS_MIN), |s| s.brightness())
     }
 
     /// Brightness from the logic (stored setting, console).
     pub fn set_brightness(&mut self, percent: u8) {
-        self.settings.set_brightness(percent);
+        self.values.percent = percent;
+        if let Some(s) = &mut self.settings {
+            s.set_brightness(percent);
+        }
     }
 
     /// The automatic power-off (minutes asleep, 0 = never).
     pub fn set_auto_off(&mut self, minutes: u16) {
-        self.settings.set_auto_off(minutes);
+        self.values.auto_off = minutes;
+        if let Some(s) = &mut self.settings {
+            s.set_auto_off(minutes);
+        }
     }
 
     pub fn auto_off(&self) -> u16 {
-        self.settings.auto_off()
+        self.settings.as_ref().map_or(self.values.auto_off, |s| s.auto_off())
     }
 
     /// The automatic sleep (seconds idle, 0 = never).
     pub fn set_idle_sleep(&mut self, seconds: u16) {
-        self.settings.set_idle_sleep(seconds);
+        self.values.idle_sleep = seconds;
+        if let Some(s) = &mut self.settings {
+            s.set_idle_sleep(seconds);
+        }
     }
 
     pub fn idle_sleep(&self) -> u16 {
-        self.settings.idle_sleep()
+        self.settings.as_ref().map_or(self.values.idle_sleep, |s| s.idle_sleep())
     }
 
     pub fn muted(&self) -> bool {
-        self.settings.muted()
+        self.settings.as_ref().map_or(self.values.muted, |s| s.muted())
     }
 
     /// The appearance setting.
     pub fn set_theme_mode(&mut self, m: ThemeMode) {
-        self.settings.set_theme_mode(m);
+        self.values.theme = m;
+        if let Some(s) = &mut self.settings {
+            s.set_theme_mode(m);
+        }
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.settings.theme_mode()
+        self.settings.as_ref().map_or(self.values.theme, |s| s.theme_mode())
     }
 
     pub fn open_now(&mut self, now: u32) {
@@ -735,11 +831,13 @@ impl SystemCenter {
         self.last_touch = now;
         match self.page {
             Page::Menu if self.menu.settings.rect.contains(x, y) => {
-                self.settings.reset_scroll();
                 self.show_page(now, Page::Settings, false);
+                if let Some(s) = &mut self.settings {
+                    s.reset_scroll();
+                }
                 Some(UiEvent::TileTapped(Tile::Settings))
             }
-            Page::Settings => match self.settings.tap(x, y)? {
+            Page::Settings => match self.settings.as_mut()?.tap(x, y)? {
                 SettingsTap::Theme(m) => Some(UiEvent::ThemeModeSet(m)),
                 SettingsTap::Mute(m) => Some(UiEvent::MuteSet(m)),
                 SettingsTap::Brightness(p) => Some(UiEvent::BrightnessSet(p)),
@@ -763,11 +861,13 @@ impl SystemCenter {
                 Some(UiEvent::TileTapped(Tile::Clean))
             }
             Page::Menu if self.menu.clean_shown == Some(Some(Tile::Machine)) && self.menu.machine.rect.contains(x, y) => {
-                self.machine.reset_scroll();
                 self.show_page(now, Page::Machine, false);
+                if let Some(m) = &mut self.machine {
+                    m.reset_scroll();
+                }
                 Some(UiEvent::TileTapped(Tile::Machine))
             }
-            Page::Machine => match self.machine.tap(now, x, y)? {
+            Page::Machine => match self.machine.as_mut()?.tap(now, x, y)? {
                 MachineTap::Cmd(c) => Some(UiEvent::Machine(c)),
                 MachineTap::Pre(c) => Some(UiEvent::PreExtraction(c)),
                 MachineTap::Cleaning => {
@@ -780,8 +880,10 @@ impl SystemCenter {
                 }
             },
             Page::Menu if self.menu.info.rect.contains(x, y) => {
-                self.info.list.reset();
                 self.show_page(now, Page::Info, false);
+                if let Some(i) = &mut self.info {
+                    i.list.reset();
+                }
                 Some(UiEvent::TileTapped(Tile::Info))
             }
             Page::Menu if self.menu.update_rect.w > 0 && self.menu.update_rect.contains(x, y) => Some(UiEvent::InstallUpdateTapped),
@@ -789,7 +891,7 @@ impl SystemCenter {
                 self.show_page(now, Page::Settings, false);
                 Some(UiEvent::StopHotspotTapped)
             }
-            Page::Info if self.info.list.back_hit(x, y) => {
+            Page::Info if self.info.as_ref().is_some_and(|i| i.list.back_hit(x, y)) => {
                 self.show_page(now, Page::Menu, false);
                 None
             }
@@ -818,7 +920,10 @@ impl SystemCenter {
 
     /// The Micra's state for the Machine page.
     pub fn set_machine(&mut self, view: pull_core::ui::MachineView) {
-        self.machine.set_view(view);
+        self.machine_view = view;
+        if let Some(m) = &mut self.machine {
+            m.set_view(view);
+        }
     }
 
     pub fn set_info(&mut self, info: &SystemInfo) {
@@ -826,7 +931,10 @@ impl SystemCenter {
         // Clean while the Micra was not heard from yet invited a mistaken flush.
         let first = Some(Tile::Machine);
         self.layout_tiles(first);
-        self.machine.set_cleaning(info.clean);
+        self.cleaning = info.clean;
+        if let Some(m) = &mut self.machine {
+            m.set_cleaning(info.clean);
+        }
         let m = &mut self.menu;
         let lh = self.fonts.small.line_height;
         // Battery line: the battery's level (and a bolt while charging), then
@@ -870,6 +978,7 @@ impl SystemCenter {
             }
             None => m.update_rect = Rect { x: 0, y: 0, w: 0, h: 0 },
         }
+        self.last_info = Some(info.clone());
         self.set_rows(info);
     }
 
@@ -902,7 +1011,7 @@ impl SystemCenter {
 
     fn set_rows(&mut self, info: &SystemInfo) {
         let fonts = self.fonts;
-        let page = &mut self.info;
+        let Some(page) = &mut self.info else { return };
         let (lh_l, lh_v) = (fonts.small.line_height, fonts.body13.line_height);
         let row_h = lh_v.max(lh_l) + 22;
         let mut y = INFO_HEAD;
@@ -1041,10 +1150,17 @@ impl SystemCenter {
         let p = self.progress(now);
         self.sheet.set_hidden(p <= 0.0);
         self.sheet.set_translate(0.0, (p - 1.0) * H as f32);
-        for (i, page) in [&mut self.menu.page, &mut self.settings.page, &mut self.setup.page, &mut self.info.page, &mut self.clean.page, &mut self.prep.page, &mut self.machine.page]
-            .into_iter()
-            .enumerate()
-        {
+        let pages = [
+            Some(&mut self.menu.page),
+            self.settings.as_mut().map(|s| &mut s.page),
+            Some(&mut self.setup.page),
+            self.info.as_mut().map(|i| &mut i.page),
+            Some(&mut self.clean.page),
+            Some(&mut self.prep.page),
+            self.machine.as_mut().map(|m| &mut m.page),
+        ];
+        for (i, page) in pages.into_iter().enumerate() {
+            let Some(page) = page else { continue };
             let o = self.page_fade[i].at(now);
             page.set_hidden(o <= 0.0);
             page.set_opa(o);
@@ -1068,10 +1184,14 @@ impl SystemCenter {
             let s = &mut self.setup;
             s.starting.node().set_opa(breathe(1600, s.starting_since, now));
         }
-        self.settings.update(now);
-        self.info.list.update(now);
+        if let Some(s) = &mut self.settings {
+            s.update(now);
+        }
+        if let Some(i) = &mut self.info {
+            i.list.update(now);
+        }
         // The coffee temperature goes out once the taps stop.
-        match self.machine.update(now) {
+        match self.machine.as_mut().and_then(|m| m.update(now)) {
             Some(MachineTap::Cmd(c)) => return Some(UiEvent::Machine(c)),
             Some(MachineTap::Pre(c)) => return Some(UiEvent::PreExtraction(c)),
             _ => {}

@@ -31,6 +31,7 @@ pub enum Tap {
     /// Seconds idle before the ready screen sleeps (0 = never).
     IdleSleep(u16),
     Compare(bool),
+    Curve(bool),
     /// Minutes asleep before the hub switches off (0 = never).
     AutoOff(u16),
     Setup,
@@ -43,6 +44,7 @@ pub struct SettingsPage {
     appearance: Toggle,
     sound: Toggle,
     compare: Toggle,
+    curve: Toggle,
     brightness: Labelled,
     brightness_row: StepRow,
     volume: Labelled,
@@ -53,12 +55,14 @@ pub struct SettingsPage {
     /// Tile tops in the list (content coordinates).
     y_toggles: i32,
     y_compare: i32,
+    y_curve: i32,
     y_brightness: i32,
     y_volume: i32,
     y_setup: i32,
     theme: ThemeMode,
     muted: bool,
     compare_on: bool,
+    curve_on: bool,
     level: u8,
     percent: u8,
     _title: Text,
@@ -84,6 +88,7 @@ impl SettingsPage {
             Toggle::new(content, fonts, SIDE, half, &[IconKind::CardThemeDark, IconKind::CardThemeLight, IconKind::CardThemeAuto], "Theme");
         let sound = Toggle::new(content, fonts, SIDE + half + GAP, half, &[IconKind::CardSpeaker, IconKind::CardSpeakerMuted], "Sound");
         let compare = Toggle::new(content, fonts, SIDE, CW, &[IconKind::CardTimer], "Compare pull times");
+        let curve = Toggle::new(content, fonts, SIDE, CW, &[IconKind::CardCurve], "Pull curve");
         let sections = ["DISPLAY AND SOUND", "SHOTS", "HUB"].map(|t| {
             let mut h = caps(content, fonts, 0);
             h.set_text(t);
@@ -103,6 +108,7 @@ impl SettingsPage {
             appearance,
             sound,
             compare,
+            curve,
             brightness,
             brightness_row,
             volume,
@@ -112,12 +118,14 @@ impl SettingsPage {
             setup,
             y_toggles: 0,
             y_compare: 0,
+            y_curve: 0,
             y_brightness: 0,
             y_volume: 0,
             y_setup: 0,
             theme: ThemeMode::Dark,
             muted: false,
             compare_on: true,
+            curve_on: true,
             level: 50,
             percent: pull_core::ui::BRIGHTNESS_DEFAULT,
             _title: title,
@@ -157,6 +165,9 @@ impl SettingsPage {
         header(shots, &mut y, false);
         self.y_compare = y;
         self.compare.node.set_pos(SIDE, y);
+        y += TOGGLE_H + GAP;
+        self.y_curve = y;
+        self.curve.node.set_pos(SIDE, y);
         y += TOGGLE_H;
         header(hub, &mut y, false);
         for row in [&mut self.idle_sleep, &mut self.auto_off] {
@@ -182,6 +193,7 @@ impl SettingsPage {
         self.sound.show_icon(usize::from(self.muted));
         self.sound.set(Some(!self.muted), if self.muted { "Muted" } else { "On" }, true);
         self.compare.set(Some(self.compare_on), if self.compare_on { "With the bag's last shot" } else { "Off" }, true);
+        self.curve.set(Some(self.curve_on), if self.curve_on { "Weight and flow" } else { "Off" }, true);
         self.brightness_row.set(&format!("{} %", self.percent), "", true);
         self.volume_row.set(&format!("{} %", self.level), "", !self.muted);
         self.volume.set_note(if self.muted { "Muted" } else { "" }, color::MUTED);
@@ -219,6 +231,13 @@ impl SettingsPage {
     }
     pub fn compare(&self) -> bool {
         self.compare_on
+    }
+    pub fn set_curve(&mut self, on: bool) {
+        self.curve_on = on;
+        self.draw();
+    }
+    pub fn curve(&self) -> bool {
+        self.curve_on
     }
     pub fn set_volume(&mut self, level: u8, muted: bool) {
         self.level = level;
@@ -279,6 +298,11 @@ impl SettingsPage {
             self.compare_on = !self.compare_on;
             self.draw();
             return Some(Tap::Compare(self.compare_on));
+        }
+        if within(self.y_curve, TOGGLE_H).is_some() {
+            self.curve_on = !self.curve_on;
+            self.draw();
+            return Some(Tap::Curve(self.curve_on));
         }
         if let Some(cy) = within(self.y_brightness, step_h) {
             let d = self.brightness_row.hit(tx, cy);

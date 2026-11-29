@@ -218,6 +218,8 @@ pub enum Input {
     /// The stored Compare setting at boot (the done screen's difference to
     /// the bag's previous shot).
     Compare(bool),
+    /// The stored Pull curve setting at boot (the done screen's trendline).
+    ShowCurve(bool),
     /// BOOT or a short PWR press (awake): sleep now, from the ready screen.
     SleepButton,
     /// The update download asked for with `Action::DownloadUpdate` ended
@@ -392,6 +394,8 @@ pub struct Hub {
     idle_never: bool,
     /// The done screen compares with the bag's previous shot (Settings).
     compare: bool,
+    /// The done screen draws the shot's weight and flow (Settings).
+    show_curve: bool,
     /// "Slide to power off" shows until then (PWR held 1.5 s on the ready screen).
     power_confirm_until: Option<Ms>,
     beans: Vec<Bean>,
@@ -467,6 +471,7 @@ impl Hub {
             power: crate::ui::Power::Battery,
             idle_never: false,
             compare: true,
+            show_curve: true,
             power_confirm_until: None,
             beans: Vec::new(),
             pick: None,
@@ -664,6 +669,7 @@ impl Hub {
             }
             Input::IdleSleep(s) => self.set_idle_sleep(s),
             Input::Compare(on) => self.compare = on,
+            Input::ShowCurve(on) => self.show_curve = on,
             Input::Battery(p) => {
                 if self.battery != Some(p) {
                     self.battery = Some(p);
@@ -1308,6 +1314,9 @@ impl Hub {
             }
         }
         out.push(Action::SaveShot(record));
+        // The trendline from the samples so far (the curve itself goes on
+        // until the yield, with the drips).
+        let curve = if self.show_curve { self.curve.view(tenths) } else { None };
         if std::mem::take(&mut self.curve_ready) {
             if let Some(curve) = self.curve.take() {
                 out.push(Action::SetShotCurve { id: id.clone(), curve });
@@ -1316,7 +1325,7 @@ impl Hub {
         self.last_shot = Some(id.clone());
         let bean_name = self.selected().map_or_else(String::new, |b| b.name.clone());
         let saved = if self.links.server { SaveState::Server } else { SaveState::HubOnly };
-        out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved, prev_tenths }));
+        out.push(Action::Ui(UiCommand::Done { tenths, yield_dg: self.yield_dg, bean_name, saved, prev_tenths, curve }));
         self.state = State::Done { id };
     }
 
@@ -1530,6 +1539,7 @@ impl Hub {
             // The view already shows it; only persist.
             (_, UiEvent::IdleSleepSet(s)) => self.set_idle_sleep(s),
             (_, UiEvent::CompareSet(on)) => self.compare = on,
+            (_, UiEvent::ShowCurveSet(on)) => self.show_curve = on,
             (_, UiEvent::BrightnessSet(p)) => out.push(Action::StoreBrightness(p.clamp(crate::ui::BRIGHTNESS_MIN, 100))),
             // Manual next shot: only where auto-stop would happen otherwise.
             (State::Ready, UiEvent::TargetTapped) if self.manual_armed || (self.manual_available && self.links.problems().auto_stop()) => {

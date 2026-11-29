@@ -58,6 +58,8 @@ struct App {
     settings: Settings,
     ui: Sender<UiCommand>,
     valve_tx: Sender<ValveEvent>,
+    /// The hub's input channel, for the console's simulated scale samples.
+    sim_tx: Sender<Input>,
     ble: Sender<ble::BleCmd>,
     micra: Sender<micra::MicraMsg>,
     net: Sender<NetCmd>,
@@ -136,6 +138,7 @@ fn main() {
     let (console_tx, console_rx) = channel();
     console::start(console_tx);
     let (input_tx, input_rx) = channel();
+    let sim_tx = input_tx.clone();
     let (ble, micra) = if settings.get_u32(settings::BLE_OFF) == Some(1) {
         warn!("Bluetooth off (console: ble on)");
         std::mem::forget(input_tx); // keeps the hub's input channel open
@@ -169,12 +172,14 @@ fn main() {
     let _ = ui.send(UiCommand::AutoOff(auto_off_choice(auto_off_minutes(&settings))));
     let _ = ui.send(UiCommand::IdleSleep(idle_sleep_seconds(&settings)));
     let _ = ui.send(UiCommand::Compare(settings.get_u32(settings::COMPARE) != Some(0)));
+    let _ = ui.send(UiCommand::ShowCurve(settings.get_u32(settings::CURVE) != Some(0)));
     let mut app = App {
         hub,
         board,
         settings,
         ui,
         valve_tx,
+        sim_tx,
         ble,
         micra,
         net,
@@ -314,6 +319,7 @@ impl App {
         }
         self.input(Input::IdleSleep(idle_sleep_seconds(&self.settings)));
         self.input(Input::Compare(self.settings.get_u32(settings::COMPARE) != Some(0)));
+        self.input(Input::ShowCurve(self.settings.get_u32(settings::CURVE) != Some(0)));
         self.input(Input::Boot { cause: self.wake.cause(), battery_percent: self.battery, updated_to });
     }
 
@@ -706,6 +712,10 @@ impl App {
                             info!("compare with the last shot: {}", if on { "on" } else { "off" });
                             self.settings.set_u32(settings::COMPARE, u32::from(on));
                         }
+                        if let UiEvent::ShowCurveSet(on) = e {
+                            info!("pull curve: {}", if on { "on" } else { "off" });
+                            self.settings.set_u32(settings::CURVE, u32::from(on));
+                        }
                         if let UiEvent::IdleSleepSet(s) = e {
                             info!("automatic sleep: {}", if s == 0 { "never".to_string() } else { format!("after {s} s idle") });
                             self.settings.set_u32(settings::IDLE_SLEEP, u32::from(s));
@@ -1001,10 +1011,22 @@ impl App {
     /// Fake a valve opening for `secs` (no machine needed).
     fn sim_valve(&mut self, secs: u64) {
         let tx = self.valve_tx.clone();
+        let samples = self.sim_tx.clone();
         thread::spawn(move || {
             let at = now_ms();
             let _ = tx.send(ValveEvent::Opened { at });
-            thread::sleep(Duration::from_secs(secs));
+            // A made-up scale (FF1A) every 0.1 s, so the done screen has a
+            // curve; a ShotStopper's own samples would mix in, if one is near.
+            for (seq, t, w) in pull_core::curve::sample_shot((secs * 10) as u16) {
+                let due = at + u64::from(t) * 100;
+                if let Some(wait) = due.checked_sub(now_ms()) {
+                    thread::sleep(Duration::from_millis(wait));
+                }
+                let _ = samples.send(Input::StopperSample { seq, t, w });
+            }
+            if let Some(wait) = (at + secs * 1000).checked_sub(now_ms()) {
+                thread::sleep(Duration::from_millis(wait));
+            }
             let end = now_ms();
             let kind = if end - at < 8_000 { ShotKind::Flush } else { ShotKind::Shot };
             let _ = tx.send(ValveEvent::Closed { opened_at: at, at: end, kind });

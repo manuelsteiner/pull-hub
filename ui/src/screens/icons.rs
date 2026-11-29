@@ -80,6 +80,8 @@ pub enum IconKind {
     CardHub,
     /// A stopwatch: the Settings page's Compare tile.
     CardTimer,
+    /// The Settings page's Pull curve tile: a flow hump and the weight rising.
+    CardCurve,
     CardBluetooth,
 }
 
@@ -226,6 +228,10 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::CardTimer => ((24.0, 24.0), (18.0, 18.0), vec![
             stroke("M19.5 13.5 A7.5 7.5 0 1 1 4.5 13.5 A7.5 7.5 0 1 1 19.5 13.5 Z", TEXT, 1.6),
             stroke("M10 2.5 H14 M12 2.5 V6 M12 13.5 L15 10.5", TEXT, 1.6),
+        ]),
+        IconKind::CardCurve => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M3 18.5 H7 C9 18.5 9 8.5 11.5 8.5 C15 8.5 16.5 10 18 11 C19.5 12 19.8 16 21 18.5", TEXT, 1.6),
+            stroke("M3 19.5 H7.5 L21 6", TEXT, 1.1),
         ]),
         IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![

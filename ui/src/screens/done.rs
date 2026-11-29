@@ -1,13 +1,13 @@
 //! Done screen (prototype `#s-done`, `countdown()`).
 
-use pull_core::ui::{Direction, SaveState};
+use pull_core::ui::{Direction, PullCurve, SaveState};
 
 use super::common::{centre, drag_offset, NumberUnit, Rise, Slide, Spring, SWIPE_MIN};
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
 use crate::lvx::{Node, VCanvas, Text};
 use crate::motion::{Ease, Tween};
-use crate::path::{Affine, Path};
+use crate::path::{Affine, Path, Pt};
 use crate::theme::{color, paths, px, pxf, H, W};
 
 /// Check mark (16 x 16 viewBox) drawn in with `stroke-dasharray: 18`.
@@ -39,6 +39,116 @@ impl Check {
     }
 }
 
+/// The shot's weight (crema) and flow (muted) as two lines without axes under
+/// the Saved row, drawn in from the left at the shot's own pace (Settings:
+/// Pull curve). Each line is scaled to its own maximum.
+struct Trend {
+    canvas: VCanvas,
+    /// The lines in canvas px.
+    weight: Vec<Pt>,
+    flow: Vec<Pt>,
+    /// The last cut drawn (half px) and whether the head showed: the same
+    /// again is skipped.
+    drawn: Option<(u32, bool)>,
+}
+
+/// The strip (design px): 160 x 42, its top 192 px down with the texts 26 px
+/// up; the canvas has room around it for the line ends and the head.
+const TREND_X: f32 = 40.0;
+const TREND_Y: f32 = 192.0;
+const TREND_W: f32 = 160.0;
+const TREND_H: f32 = 42.0;
+const TREND_PAD: f32 = 3.0;
+/// With the strip, the time, the details and the Saved row sit this much higher.
+const TREND_UP: f32 = 26.0;
+/// The lines draw in from here, over this long (ms after the screen shows),
+/// then stay whole to the end of the countdown.
+const TREND_AT: u32 = 700;
+const TREND_MS: u32 = 4_400;
+
+impl Trend {
+    fn new(parent: &mut Node) -> Trend {
+        let w = pxf(TREND_W + 2.0 * TREND_PAD).ceil() as u32;
+        let h = pxf(TREND_H + 2.0 * TREND_PAD).ceil() as u32;
+        let mut canvas = VCanvas::new(parent, pxf(TREND_X - TREND_PAD).round() as i32, pxf(TREND_Y - TREND_PAD).round() as i32, w, h);
+        canvas.node().set_hidden(true);
+        Trend { canvas, weight: Vec::new(), flow: Vec::new(), drawn: None }
+    }
+
+    /// The shot's lines (`None`: no strip).
+    fn set(&mut self, curve: Option<&PullCurve>) {
+        self.drawn = None;
+        let Some(c) = curve else {
+            self.weight.clear();
+            self.flow.clear();
+            self.canvas.node().set_hidden(true);
+            return;
+        };
+        let line = |v: &[u16]| -> Vec<Pt> {
+            let max = f32::from(v.iter().copied().max().unwrap_or(0).max(1));
+            let n = (v.len().max(2) - 1) as f32;
+            v.iter()
+                .enumerate()
+                .map(|(i, &y)| Pt::new(pxf(TREND_PAD + TREND_W * i as f32 / n), pxf(TREND_PAD + TREND_H - TREND_H * f32::from(y) / max)))
+                .collect()
+        };
+        self.weight = line(&c.weight);
+        self.flow = line(&c.flow);
+        self.canvas.clear();
+        self.canvas.commit();
+        self.canvas.node().set_hidden(false);
+    }
+
+    fn shown(&self) -> bool {
+        !self.weight.is_empty()
+    }
+
+    /// Draw up to `p` (0..=1) of the way across.
+    fn draw(&mut self, p: f32) {
+        if !self.shown() {
+            return;
+        }
+        let cut = pxf(TREND_PAD + TREND_W * p);
+        let head = p > 0.0 && p < 1.0;
+        let key = ((cut * 2.0).round() as u32, head);
+        if self.drawn == Some(key) {
+            return;
+        }
+        self.drawn = Some(key);
+        let k = crate::theme::SCALE;
+        self.canvas.clear();
+        if p > 0.0 {
+            let flow = upto(&self.flow, cut);
+            let weight = upto(&self.weight, cut);
+            self.canvas.stroke(&[flow], 1.0 * k, color::MUTED, 1.0);
+            if head {
+                if let Some(&end) = weight.last() {
+                    self.canvas.circle(end, 2.0 * k, color::CREMA, color::CREMA, 0.0);
+                }
+            }
+            self.canvas.stroke(&[weight], 1.5 * k, color::CREMA, 1.0);
+        }
+        self.canvas.commit();
+    }
+}
+
+/// The part of a line left of `x`, ending exactly at `x`.
+fn upto(line: &[Pt], x: f32) -> Vec<Pt> {
+    let mut out = Vec::with_capacity(line.len());
+    for (i, &p) in line.iter().enumerate() {
+        if p.x <= x {
+            out.push(p);
+            continue;
+        }
+        if let Some(&a) = i.checked_sub(1).and_then(|j| line.get(j)) {
+            let t = if p.x > a.x { (x - a.x) / (p.x - a.x) } else { 0.0 };
+            out.push(Pt::new(x, a.y + (p.y - a.y) * t));
+        }
+        break;
+    }
+    out
+}
+
 pub struct DoneScreen {
     pub root: Node,
     /// Holds the screen's parts (kept alive; it used to fade them to black).
@@ -58,6 +168,7 @@ pub struct DoneScreen {
     saved: Text,
     sub: Text,
     drop: Logo,
+    trend: Trend,
     started: u32,
     /// The countdown restarts on a bean swipe; the rest of the screen does not.
     countdown: u32,
@@ -106,6 +217,7 @@ impl DoneScreen {
         // Countdown drop: 16 x 18 at the bottom (bottom 14), stroke 6 in viewBox units.
         let dw = pxf(16.0);
         let drop = Logo::new(&mut wrap, Renderer::Vector, (W as f32 - dw) / 2.0, pxf(292.0 - 14.0 - 18.0), dw, 6.0);
+        let trend = Trend::new(&mut wrap);
         DoneScreen {
             root,
             _wrap: wrap,
@@ -123,6 +235,7 @@ impl DoneScreen {
             saved,
             sub,
             drop,
+            trend,
             started: 0,
             countdown: 0,
             finished: false,
@@ -133,7 +246,9 @@ impl DoneScreen {
         }
     }
 
-    pub fn show(&mut self, now: u32, tenths: u32, yield_dg: Option<u16>, bean: &str, saved: SaveState, prev_tenths: Option<u32>) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(&mut self, now: u32, tenths: u32, yield_dg: Option<u16>, bean: &str, saved: SaveState, prev_tenths: Option<u32>, curve: Option<PullCurve>) {
+        self.trend.set(curve.as_ref());
         self.tenths = tenths;
         self.delta = prev_tenths.map(|p| tenths as i32 - p as i32).filter(|d| *d != 0);
         self.show_time();
@@ -238,9 +353,14 @@ impl DoneScreen {
         None
     }
 
+    /// How much higher the texts sit (design px): room for the strip.
+    fn up(&self) -> f32 {
+        if self.trend.shown() { TREND_UP } else { 0.0 }
+    }
+
     fn layout(&mut self) {
         let c = centre();
-        let top = (c.y + pxf(14.0)).round() as i32;
+        let top = (c.y + pxf(14.0 - self.up())).round() as i32;
         let lh = self.name.font.line_height;
         self.details.set_pos(0, top);
         self.details.set_size(W, lh);
@@ -267,8 +387,11 @@ impl DoneScreen {
     pub fn update(&mut self, now: u32) -> bool {
         let t0 = self.started;
         let c0 = self.countdown;
-        // Final time lifts 30 px (.8s ease-out, delay .15s).
-        let lift = Tween::new(t0 + 150, 800, 0.0, -30.0, Ease::Out).at(now);
+        // Final time lifts 30 px (.8s ease-out, delay .15s); with the strip,
+        // 26 px more.
+        let lift = Tween::new(t0 + 150, 800, 0.0, -30.0 - self.up(), Ease::Out).at(now);
+        // The strip draws in at the shot's pace, linear: it reads as the pull.
+        self.trend.draw(Tween::new(t0 + TREND_AT, TREND_MS, 0.0, 1.0, Ease::Linear).at(now));
         let (opa, dy) = self.morph(now);
         self.time.transform(pxf(lift) + dy, 1.0);
         if (opa, dy) != self.applied {

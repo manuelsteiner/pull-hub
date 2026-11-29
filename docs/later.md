@@ -12,6 +12,8 @@ Nothing here is planned or designed yet. pull-web keeps its own list
   mockup is the starting point (`pull-app-notes.md`, "Later": a thin crema
   line growing under the clock, fixed 0-35 s axis). Watch the frame rate:
   the shot screen shares the CPU with LVGL's full-screen fades.
+  After the shot the done screen draws the curve as a trendline (Pull
+  curve, 2026-11-29; design spec, Done).
 - **Bag image composited onto the background.** A bean swipe runs at about
   25 frames/s because LVGL blends the bag's alpha channel every frame
   (BOARD-TODO, run 8). Looks fine on the board; the fix is in BOARD-TODO

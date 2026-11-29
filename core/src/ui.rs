@@ -246,6 +246,16 @@ pub struct CareLine {
     pub every: u32,
 }
 
+/// The done screen's trendline of the shot (no axes: each line is scaled to
+/// its own maximum), at evenly spaced times from the start to the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullCurve {
+    /// Weight in the cup, 0.1 g.
+    pub weight: Vec<u16>,
+    /// Flow, 0.01 g/s, smoothed.
+    pub flow: Vec<u16>,
+}
+
 /// Water and detergent backflush; `None`: not tracked (no interval set).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CareView {
@@ -285,7 +295,9 @@ pub enum UiCommand {
     /// Shot finished and saved.
     /// `prev_tenths`: the time of the bag's previous shot, to compare with
     /// (halfway through the countdown the time turns into the difference).
-    Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState, prev_tenths: Option<u32> },
+    /// `curve`: the weight and flow trendline (Settings: Pull curve; `None`
+    /// when off or when the ShotStopper's samples have too many holes).
+    Done { tenths: u32, yield_dg: Option<u16>, bean_name: String, saved: SaveState, prev_tenths: Option<u32>, curve: Option<PullCurve> },
     /// The ShotStopper reported the final yield (about 3 s after the end).
     ShotYield { yield_dg: u16 },
     /// Sleep animation (logo undraws), optional bottom line.
@@ -321,6 +333,9 @@ pub enum UiCommand {
     /// The done screen compares the time with the bag's previous shot (the
     /// Settings page's Compare tile). Sent by the firmware.
     Compare(bool),
+    /// The done screen draws the shot's weight and flow (the Settings page's
+    /// Pull curve tile). Sent by the firmware.
+    ShowCurve(bool),
     /// The next shot is manual (sent after `Ready` when it is armed, and on
     /// every change): target muted, hint "Manual: stop with the paddle".
     Manual(bool),
@@ -383,6 +398,8 @@ pub enum UiEvent {
     IdleSleepSet(u16),
     /// The Compare tile was tapped: the new setting.
     CompareSet(bool),
+    /// The Pull curve tile was tapped: the new setting.
+    ShowCurveSet(bool),
     /// The target weight on the ready screen was tapped (manual next shot on/off).
     TargetTapped,
     /// "Hold to start" on the ready screen filled: start a shot from the hub.

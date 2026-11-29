@@ -315,8 +315,8 @@ impl Ui {
                 self.switch(now, Screen::Flush, false);
             }
             UiCommand::ShotYield { yield_dg } => self.done.set_yield(yield_dg),
-            UiCommand::Done { tenths, yield_dg, bean_name, saved, prev_tenths } => {
-                self.done.show(now, tenths, yield_dg, &bean_name, saved, prev_tenths);
+            UiCommand::Done { tenths, yield_dg, bean_name, saved, prev_tenths, curve } => {
+                self.done.show(now, tenths, yield_dg, &bean_name, saved, prev_tenths, curve);
                 self.switch(now, Screen::Done, false);
             }
             UiCommand::SystemInfo(info) => {
@@ -341,6 +341,7 @@ impl Ui {
             UiCommand::AutoOff(m) => self.system.set_auto_off(m),
             UiCommand::IdleSleep(s) => self.system.set_idle_sleep(s),
             UiCommand::Compare(on) => self.system.set_compare(on),
+            UiCommand::ShowCurve(on) => self.system.set_curve(on),
             UiCommand::Care(c) => self.system.set_care(c),
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
@@ -680,6 +681,7 @@ impl Ui {
         fresh.system.set_auto_off(self.system.auto_off());
         fresh.system.set_idle_sleep(self.system.idle_sleep());
         fresh.system.set_compare(self.system.compare());
+        fresh.system.set_curve(self.system.curve());
         fresh.system.set_care(self.system.care());
         fresh.events = core::mem::take(&mut self.events);
         fresh.pos = self.pos;

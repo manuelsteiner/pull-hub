@@ -1030,6 +1030,29 @@ mod weight_curve {
     }
 
     #[test]
+    fn the_done_screen_gets_the_trendline_unless_off_or_full_of_holes() {
+        let curve = |s: &Sim| s.ui().into_iter().find_map(|c| if let UiCommand::Done { curve, .. } = c { Some(curve) } else { None });
+        let mut s = Sim::ready();
+        s.clear();
+        shot(&mut s, 28_000, &[50, 51]);
+        let c = curve(&s).expect("a done screen").expect("a trendline");
+        assert_eq!(c.weight.len(), pull_core::curve::VIEW_POINTS);
+        assert!(*c.weight.last().unwrap() > 200, "the weight at the end");
+        // A third of the samples lost: no trendline.
+        s.send(Input::Ui(UiEvent::CountdownFinished));
+        s.clear();
+        let lost: Vec<u16> = (1..300).filter(|q| q % 3 == 0).collect();
+        shot(&mut s, 28_000, &lost);
+        assert_eq!(curve(&s), Some(None));
+        // Off in Settings.
+        s.send(Input::Ui(UiEvent::CountdownFinished));
+        s.send(Input::Ui(UiEvent::ShowCurveSet(false)));
+        s.clear();
+        shot(&mut s, 28_000, &[]);
+        assert_eq!(curve(&s), Some(None));
+    }
+
+    #[test]
     fn a_yield_before_the_save_attaches_at_the_save() {
         let mut s = Sim::ready();
         s.clear();

@@ -400,6 +400,7 @@ struct Values {
     auto_off: u16,
     idle_sleep: u16,
     compare: bool,
+    curve: bool,
 }
 
 impl SystemCenter {
@@ -575,6 +576,7 @@ impl SystemCenter {
                 auto_off: pull_core::ui::AUTO_OFF_DEFAULT,
                 idle_sleep: pull_core::ui::IDLE_SLEEP_DEFAULT,
                 compare: true,
+                curve: true,
             },
             last_info: None,
             machine_view: Default::default(),
@@ -640,6 +642,7 @@ impl SystemCenter {
                 s.set_auto_off(v.auto_off);
                 s.set_idle_sleep(v.idle_sleep);
                 s.set_compare(v.compare);
+                s.set_curve(v.curve);
                 self.settings = Some(s);
             }
             _ => {}
@@ -814,6 +817,18 @@ impl SystemCenter {
         self.settings.as_ref().map_or(self.values.compare, |s| s.compare())
     }
 
+    /// The done screen's weight and flow trendline.
+    pub fn set_curve(&mut self, on: bool) {
+        self.values.curve = on;
+        if let Some(s) = &mut self.settings {
+            s.set_curve(on);
+        }
+    }
+
+    pub fn curve(&self) -> bool {
+        self.settings.as_ref().map_or(self.values.curve, |s| s.curve())
+    }
+
     pub fn muted(&self) -> bool {
         self.settings.as_ref().map_or(self.values.muted, |s| s.muted())
     }
@@ -885,6 +900,7 @@ impl SystemCenter {
                 SettingsTap::AutoOff(m) => Some(UiEvent::AutoOffSet(m)),
                 SettingsTap::IdleSleep(s) => Some(UiEvent::IdleSleepSet(s)),
                 SettingsTap::Compare(on) => Some(UiEvent::CompareSet(on)),
+                SettingsTap::Curve(on) => Some(UiEvent::ShowCurveSet(on)),
                 SettingsTap::Setup => {
                     if self.hotspot.is_none() {
                         self.setup_starting(now);

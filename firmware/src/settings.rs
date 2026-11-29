@@ -74,6 +74,9 @@ pub const IDLE_SLEEP: &str = "idle_sleep";
 /// The done screen compares with the bag's previous shot: 0 = off (Settings
 /// page; absent: on).
 pub const COMPARE: &str = "compare";
+/// The done screen draws the shot's weight and flow: 0 = off (Settings page;
+/// absent: on).
+pub const CURVE: &str = "curve";
 /// Console `powertest`: run the sleep-current steps from the next power-on.
 pub const POWERTEST: &str = "powertest";
 /// The Micra's Bluetooth token, the server's copy (`docs/micra.md`).

@@ -454,7 +454,7 @@ fn main() {
     }
     if run("done-swipe") {
         play(&fb, &mut ui, "done-swipe", 9000, vec![
-            (0, UiCommand::Done { tenths: 286, yield_dg: None, bean_name: "Gatomboya".into(), saved: SaveState::HubOnly, prev_tenths: None }),
+            (0, UiCommand::Done { tenths: 286, yield_dg: None, bean_name: "Gatomboya".into(), saved: SaveState::HubOnly, prev_tenths: None, curve: None }),
             (3000, UiCommand::ShotYield { yield_dg: 362 }),
             (4000, UiCommand::ShowBean { bean: b[3].clone(), pos: pos(3), dir: Direction::Next }),
         ]);
@@ -752,8 +752,12 @@ fn main() {
     }
     if run("done") {
         // The countdown empties at 7.1 s; the logic answers with the ready screen.
+        // The trendline from a made-up shot, as the hub cuts it at the end.
+        let mut c = pull_core::curve::Curve::new();
+        pull_core::curve::sample_shot(286).into_iter().for_each(|(q, t, w)| c.push(q, t, w));
+        let curve = c.view(286);
         play(&fb, &mut ui, "done", 8400, vec![
-            (0, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server, prev_tenths: Some(277) }),
+            (0, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server, prev_tenths: Some(277), curve }),
             (7110, ready.clone()),
         ]);
     }

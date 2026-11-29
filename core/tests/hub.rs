@@ -625,7 +625,7 @@ mod manual_shot {
 mod system_center {
     use super::*;
     use pull_core::hub::{HotspotEvent, SystemStatus};
-    use pull_core::ui::{HotspotInfo, InfoRow, Tile};
+    use pull_core::ui::{HotspotInfo, InfoCard, InfoRow, Tile};
 
     fn status() -> SystemStatus {
         SystemStatus {
@@ -660,7 +660,7 @@ mod system_center {
         assert_eq!(row("Firmware").value, "0.3.1, 0.3.2 ready");
         assert_eq!(row("Wi-Fi").value, "HomeNet, \u{2212}61 dBm");
         // 05:41 UTC is 06:41 at UTC+1.
-        assert_eq!(row("Server"), InfoRow { label: "Server".into(), value: "timeout at 06:41".into(), ok: Some(false) });
+        assert_eq!(row("Server"), InfoRow { card: InfoCard::Network, label: "Server".into(), value: "timeout at 06:41".into(), ok: Some(false) });
         assert_eq!(row("Stopper").ok, Some(true));
         assert_eq!(row("Queued shots").value, "2");
         assert_eq!(row("Address").value, "192.168.1.47");

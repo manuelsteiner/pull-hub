@@ -33,7 +33,8 @@ const IDLE_CLOSE_MS: u32 = 30_000;
 /// A hotspot stop this soon after a touch was the "Stop hotspot" tap.
 const STOP_TAP_MS: u32 = 2_000;
 
-use crate::theme::color::{ROW_LINE, TILE_BORDER, TILE_FILL};
+use crate::theme::color::{TILE_BORDER, TILE_FILL};
+use super::tiles::{card, ScrollList, CW, GAP, PAD, SIDE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -187,15 +188,25 @@ struct InfoRowView {
     label: Text,
     value: Text,
     dot: Node,
+    /// The line above the row (not on a card's first).
     line: Node,
 }
 
+
+/// The Info page: the rows in cards (hub, network, devices), a list like
+/// Settings and Machine with the floating Back.
 struct InfoPage {
     page: Node,
+    list: ScrollList,
+    cards: Vec<Node>,
     rows: Vec<InfoRowView>,
-    rows_top: i32,
-    back_rect: Rect,
 }
+
+/// The Info list starts here (under its title), like Settings.
+const INFO_HEAD: i32 = 72;
+/// Cards and rows made up front (cards first, so the rows draw over them).
+const INFO_CARDS: usize = 3;
+const INFO_ROWS: usize = 12;
 
 /// The Clean page: three rows and Back.
 struct CleanPage {
@@ -400,14 +411,25 @@ impl SystemCenter {
 
         // ---- info
         let mut page = Node::container(&mut sheet, 0, 0, W, H);
-        let top = px(18.0);
-        small_caps(&mut page, fonts, "INFO", top);
-        let rows_top = top + lh_small + px(6.0);
-        let mut back = Pill::new(&mut page, fonts, "Back");
-        let (bw, bh) = back.size();
-        let back_rect = Rect { x: (W - bw) / 2, y: H - px(14.0) - bh, w: bw, h: bh };
-        back.node.set_pos(back_rect.x, back_rect.y);
-        let info = InfoPage { page, rows: Vec::new(), rows_top, back_rect: back_rect.hit() };
+        let mut list = ScrollList::new(&mut page, fonts, INFO_HEAD);
+        let content = &mut list.content;
+        let mut title = caps(content, fonts, 36);
+        set_caps(&mut title, "INFO", 36);
+        let mut cards = Vec::new();
+        for _ in 0..INFO_CARDS {
+            let mut node = card(content, 0);
+            node.set_hidden(true);
+            cards.push(node);
+        }
+        let mut rows = Vec::new();
+        for _ in 0..INFO_ROWS {
+            let label = Text::new(content, fonts.small, color::MUTED);
+            let value = Text::new(content, fonts.body13, color::TEXT);
+            let dot = Node::rect(content, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
+            let line = Node::rect(content, 0, 0, CW - 2 * PAD, 1, 0, TILE_BORDER);
+            rows.push(InfoRowView { label, value, dot, line });
+        }
+        let info = InfoPage { page, list, cards, rows };
 
         // ---- clean: the programs as cards (icon, name, one line, chevron);
         // the whole card is the target.
@@ -562,12 +584,11 @@ impl SystemCenter {
         }
         let r = match self.page {
             Page::Menu => return None,
-            Page::Machine | Page::Settings => {
+            Page::Machine | Page::Settings | Page::Info => {
                 self.show_page(now, Page::Menu, false);
                 return None;
             }
             Page::Setup => self.setup.stop_rect,
-            Page::Info => self.info.back_rect,
             Page::Clean => self.clean.back_rect,
             Page::Prep => self.prep.back_rect,
         };
@@ -580,6 +601,7 @@ impl SystemCenter {
             && match self.page {
                 Page::Machine => self.machine.in_list(x, y),
                 Page::Settings => self.settings.in_list(x, y),
+                Page::Info => self.info.list.in_list(x, y),
                 _ => false,
             }
     }
@@ -591,6 +613,7 @@ impl SystemCenter {
         self.last_touch = now;
         match self.page {
             Page::Settings => self.settings.scroll_drag(now, dy, end),
+            Page::Info => self.info.list.drag(now, dy, end),
             _ => self.machine.scroll_drag(now, dy, end),
         }
     }
@@ -730,6 +753,7 @@ impl SystemCenter {
                 }
             },
             Page::Menu if self.menu.info.rect.contains(x, y) => {
+                self.info.list.reset();
                 self.show_page(now, Page::Info, false);
                 Some(UiEvent::TileTapped(Tile::Info))
             }
@@ -738,7 +762,7 @@ impl SystemCenter {
                 self.show_page(now, Page::Settings, false);
                 Some(UiEvent::StopHotspotTapped)
             }
-            Page::Info if self.info.back_rect.contains(x, y) => {
+            Page::Info if self.info.list.back_hit(x, y) => {
                 self.show_page(now, Page::Menu, false);
                 None
             }
@@ -852,45 +876,60 @@ impl SystemCenter {
     fn set_rows(&mut self, info: &SystemInfo) {
         let fonts = self.fonts;
         let page = &mut self.info;
-        while page.rows.len() < info.rows.len() {
-            let label = Text::new(&mut page.page, fonts.small, color::MUTED);
-            let value = Text::new(&mut page.page, fonts.small, color::TEXT);
-            let dot = Node::rect(&mut page.page, 0, 0, px(6.0), px(6.0), px(6.0), color::GREEN);
-            let line = Node::rect(&mut page.page, 0, 0, px(196.0), 1, 0, ROW_LINE);
-            page.rows.push(InfoRowView { label, value, dot, line });
-        }
-        let lh = fonts.small.line_height;
-        let row_h = lh + 2 * px(4.0) + 1;
-        let (w, x0) = (px(196.0), (W - px(196.0)) / 2);
-        for (i, rv) in page.rows.iter_mut().enumerate() {
-            let Some(r) = info.rows.get(i) else {
-                for n in [rv.label.node(), rv.value.node()] {
-                    n.set_hidden(true);
+        let (lh_l, lh_v) = (fonts.small.line_height, fonts.body13.line_height);
+        let row_h = lh_v.max(lh_l) + 20;
+        let mut y = INFO_HEAD;
+        let mut ci = 0;
+        let mut i = 0;
+        while i < info.rows.len() && ci < page.cards.len() {
+            let kind = info.rows[i].card;
+            let c = &mut page.cards[ci];
+            c.set_hidden(false);
+            let mut ry = y + 4;
+            let mut first = true;
+            while i < info.rows.len() && info.rows[i].card == kind && i < page.rows.len() {
+                let (r, rv) = (&info.rows[i], &mut page.rows[i]);
+                let x0 = SIDE + PAD;
+                let right = SIDE + CW - PAD;
+                rv.label.set_text(&r.label);
+                rv.label.node().set_hidden(false);
+                rv.label.node().set_pos(x0, ry + (row_h - lh_l) / 2);
+                rv.value.set_text(&r.value);
+                let vw = rv.value.width();
+                let vy = ry + (row_h - lh_v) / 2;
+                rv.value.node().set_hidden(false);
+                rv.value.node().set_pos(right - vw, vy);
+                match r.ok {
+                    Some(ok) => {
+                        let d = px(6.0);
+                        rv.dot.set_hidden(false);
+                        rv.dot.set_bg(if ok { color::GREEN } else { color::AMBER }, 1.0);
+                        rv.dot.set_pos(right - vw - px(6.0) - d, vy + (lh_v - d) / 2);
+                    }
+                    None => rv.dot.set_hidden(true),
                 }
-                rv.dot.set_hidden(true);
-                rv.line.set_hidden(true);
-                continue;
-            };
-            let y = page.rows_top + i as i32 * row_h;
-            rv.label.set_text(&r.label);
-            rv.label.node().set_hidden(false);
-            rv.label.node().set_pos(x0, y + px(4.0));
-            rv.value.set_text(&r.value);
-            let vw = rv.value.width();
-            rv.value.node().set_hidden(false);
-            rv.value.node().set_pos(x0 + w - vw, y + px(4.0));
-            match r.ok {
-                Some(ok) => {
-                    let d = px(6.0);
-                    rv.dot.set_hidden(false);
-                    rv.dot.set_bg(if ok { color::GREEN } else { color::AMBER }, 1.0);
-                    rv.dot.set_pos(x0 + w - vw - px(5.0) - d, y + px(4.0) + (lh - d) / 2);
-                }
-                None => rv.dot.set_hidden(true),
+                rv.line.set_hidden(first);
+                rv.line.set_pos(x0, ry);
+                first = false;
+                ry += row_h;
+                i += 1;
             }
-            rv.line.set_hidden(false);
-            rv.line.set_pos(x0, y + row_h - 1);
+            let h = ry + 4 - y;
+            c.set_pos(SIDE, y);
+            c.set_size(CW, h);
+            y += h + GAP;
+            ci += 1;
         }
+        for c in &mut page.cards[ci..] {
+            c.set_hidden(true);
+        }
+        for rv in &mut page.rows[i..] {
+            rv.label.node().set_hidden(true);
+            rv.value.node().set_hidden(true);
+            rv.dot.set_hidden(true);
+            rv.line.set_hidden(true);
+        }
+        page.list.set_length(y - GAP);
     }
 
     /// The Setup page until the hotspot is up: an empty QR box and a
@@ -997,6 +1036,7 @@ impl SystemCenter {
             s.starting.node().set_opa(breathe(1600, s.starting_since, now));
         }
         self.settings.update(now);
+        self.info.list.update(now);
         // The coffee temperature goes out once the taps stop.
         match self.machine.update(now) {
             Some(MachineTap::Cmd(c)) => return Some(UiEvent::Machine(c)),

@@ -5,7 +5,7 @@
 //!   cargo run -p pull-ui --example trial -- <scenario>
 //!   scenarios: wake-lines, wake-vector, shot-warm, cold-shot, cold-late, carousel, done, done-swipe,
 //!              system-center, idle-sleep, status-row, carousel-drag, bag, hold-start, hold-refused, machine, clean,
-//!              clean-flush, setup-offline, setup-failed, battery (these run the real hub), all
+//!              clean-flush, setup-offline, setup-failed, battery, info, machine-page (these run the real hub), all
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::{atomic::{AtomicU32, AtomicU8, Ordering}, Arc}};
 
@@ -538,6 +538,24 @@ fn main() {
             (6600, Step::Hub(Input::Battery(12))),
         ]);
         play_hub(&fb, &mut ui, "battery", 7_500, s);
+    }
+    if run("info") {
+        // The Info page (the system center's Info tile).
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4500, Step::Tap((295, 198))),
+            (6000, Step::Drag { a: (184, 380), b: (184, 120), ms: 300 }),
+        ]);
+        play_hub(&fb, &mut ui, "info", 8_000, s);
+    }
+    if run("machine-page") {
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
+            (4500, Step::Tap((75, 198))),
+        ]);
+        play_hub(&fb, &mut ui, "machine-page", 6_000, s);
     }
     if run("theme") {
         let mut s = hub_boot(ALL_UP);

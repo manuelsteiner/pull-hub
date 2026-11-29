@@ -46,7 +46,7 @@ const MICRA_READY_MS: Ms = 3_500;
 /// The coffee boiler counts as heating while this far (°C) below its target.
 const MICRA_HEATING_MARGIN: f32 = 1.5;
 
-use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, HotspotInfo, InfoRow, Problems, SaveState, ShotMode, ShotPhase, SystemInfo, UiCommand, UiEvent};
+use crate::ui::{BeanCard, BottomLine, CarouselPos, Direction, HotspotInfo, InfoCard, InfoRow, Problems, SaveState, ShotMode, ShotPhase, SystemInfo, UiCommand, UiEvent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HubConfig {
@@ -1043,7 +1043,7 @@ impl Hub {
             let m = (t + tz).rem_euclid(86_400) / 60;
             format!("{:02}:{:02}", m / 60, m % 60)
         };
-        let row = |label: &str, value: String, ok: Option<bool>| InfoRow { label: label.into(), value, ok };
+        let row = |card: InfoCard, label: &str, value: String, ok: Option<bool>| InfoRow { card, label: label.into(), value, ok };
         let firmware = match &st.update_ready {
             Some(v) => format!("{}, {} ready", st.firmware, v),
             None => st.firmware.clone(),
@@ -1053,13 +1053,13 @@ impl Hub {
             None => "not connected".into(),
         };
         let server = if self.links.server {
-            row("Server", st.server_host.clone(), Some(true))
+            row(InfoCard::Network, "Server", st.server_host.clone(), Some(true))
         } else {
             let v = match &st.server_error {
                 Some((e, t)) => format!("{e} at {}", hhmm(*t)),
                 None => "not reachable".into(),
             };
-            row("Server", v, Some(false))
+            row(InfoCard::Network, "Server", v, Some(false))
         };
         let battery = match (self.battery, self.power) {
             (None, _) => "none".into(),
@@ -1079,15 +1079,15 @@ impl Hub {
             power: self.power,
             update_ready: st.update_ready.clone(),
             rows: vec![
-                row("Firmware", firmware, None),
-                row("Wi-Fi", wifi, None),
+                row(InfoCard::Hub, "Firmware", firmware, None),
+                row(InfoCard::Hub, "Battery", battery, None),
+                row(InfoCard::Hub, "Queued shots", st.queued_shots.to_string(), None),
+                row(InfoCard::Network, "Wi-Fi", wifi, None),
                 server,
-                row("Stopper", stopper, Some(self.links.stopper)),
-                row("Scale", if self.links.scale { "connected".into() } else { "not found".into() }, Some(self.links.scale)),
-                row("Micra", self.micra_text(), (self.micra.link != LinkState::NoToken).then_some(self.micra.link == LinkState::Ok)),
-                row("Battery", battery, None),
-                row("Queued shots", st.queued_shots.to_string(), None),
-                row("Address", st.address.clone().unwrap_or_else(|| "none".into()), None),
+                row(InfoCard::Network, "Address", st.address.clone().unwrap_or_else(|| "none".into()), None),
+                row(InfoCard::Devices, "Stopper", stopper, Some(self.links.stopper)),
+                row(InfoCard::Devices, "Scale", if self.links.scale { "connected".into() } else { "not found".into() }, Some(self.links.scale)),
+                row(InfoCard::Devices, "Micra", self.micra_text(), (self.micra.link != LinkState::NoToken).then_some(self.micra.link == LinkState::Ok)),
             ],
             clean: self.remote_available,
             machine: self.micra.link != LinkState::NoToken,

@@ -153,9 +153,18 @@ pub enum BottomLine {
     PoweringOff,
 }
 
+/// The Info page's cards, in order; rows of one card come together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoCard {
+    Hub,
+    Network,
+    Devices,
+}
+
 /// One row of the read-only Info page ("Server", "pull.local").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InfoRow {
+    pub card: InfoCard,
     pub label: String,
     pub value: String,
     /// Green (ok) or amber (problem) dot before the value; `None` = no dot.

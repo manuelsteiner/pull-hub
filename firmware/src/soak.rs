@@ -86,6 +86,9 @@ static MAX_STEP_MS: AtomicU32 = AtomicU32::new(0);
 static SLOW_STEPS: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
 static MAX_WAKE_MS: AtomicU32 = AtomicU32::new(0);
+/// The slow steps by `pull_ui::SLOW_PLACES`.
+#[link_section = ".rtc_noinit"]
+static SLOW_BY_PLACE: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
 #[link_section = ".rtc_noinit"]
 static SHOTS: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
@@ -162,6 +165,9 @@ pub fn armed() -> bool {
 pub fn start(days: u32, seed: u32, theme_before: u32) {
     for c in MIN_TASKS.iter() {
         c.store(u32::MAX, Relaxed);
+    }
+    for c in SLOW_BY_PLACE.iter() {
+        c.store(0, Relaxed);
     }
     for c in [&BOOTS, &PANICS, &OTHER, &WARNINGS, &MAX_STEP_MS, &SLOW_STEPS, &MAX_WAKE_MS, &DONE, &SHOTS, &THEMES, &HOTSPOTS, &FIRST_SUM, &LOWEST_AT, &LOWEST_KIND] {
         c.store(0, Relaxed);
@@ -380,6 +386,9 @@ pub fn end_session() {
     // The UI's counters start at zero with each boot (one session).
     MAX_STEP_MS.fetch_max(pull_ui::SLOWEST_STEP_US.load(Relaxed) / 1000, Relaxed);
     SLOW_STEPS.fetch_add(pull_ui::SLOW_STEPS.swap(0, Relaxed), Relaxed);
+    for (total, now) in SLOW_BY_PLACE.iter().zip(&pull_ui::SLOW_BY_PLACE) {
+        total.fetch_add(now.swap(0, Relaxed), Relaxed);
+    }
     let n = DONE.fetch_add(1, Relaxed) as usize;
     let kb = (internal_min / 1024).min(u32::from(u16::MAX));
     TREND[n % TREND_LEN].store(kb as u16, Relaxed);
@@ -461,7 +470,7 @@ pub fn report() -> String {
          sessions {done} done, {left} left ({} shots, {} theme switches, {} hotspots); {} boots, {panics} panics, {other} other resets, {} warnings/errors logged\n\
          internal RAM low {} KB ({} with the hotspot), largest block low {} KB, PSRAM low {} KB; stack free low: UI {}, main {}; slowest wake {} ms\n\
          other stacks free low: {}\n\
-         UI: slowest step {} ms, {} steps under 30 frames/s ({:.1} a session; theme rebuilds are some)\n\
+         UI: slowest step {} ms, {} steps under 30 frames/s ({:.1} a session; theme rebuilds are some): {}\n\
          internal RAM trend (first vs last sessions): {}{}{}{}",
         SHOTS.load(Relaxed),
         THEMES.load(Relaxed),
@@ -482,11 +491,24 @@ pub fn report() -> String {
         MAX_STEP_MS.load(Relaxed),
         SLOW_STEPS.load(Relaxed),
         SLOW_STEPS.load(Relaxed) as f32 / done.max(1) as f32,
+        slow_places(),
         trend.map_or("too few sessions".into(), |(a, b)| format!("{a} -> {b} KB")),
         lowest_session(),
         resets(other),
         warnings(),
     )
+}
+
+fn slow_places() -> String {
+    let parts: Vec<String> = pull_ui::SLOW_PLACES
+        .iter()
+        .zip(&SLOW_BY_PLACE)
+        .filter_map(|(n, a)| match a.load(Relaxed) {
+            0 => None,
+            v => Some(format!("{n} {v}")),
+        })
+        .collect();
+    if parts.is_empty() { "none".into() } else { parts.join(", ") }
 }
 
 fn task_stacks_text() -> String {

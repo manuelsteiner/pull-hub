@@ -90,6 +90,16 @@ The step-by-step plan with console commands and expected results is
     to start dark and never sent dark at boot, so a board that last showed light stayed light
     with the setting on Dark; it now sends nothing until the stored mode is known, then always
     the first theme (test `a_boot_sends_only_the_stored_modes_theme`). 0.1.47 to production.
+  - Run 8, 0.1.47 + slow steps by screen, 2026-11-29 19:48 UTC: PASSED (23 shots, 3 theme
+    switches, 2 hotspots, 0 panics). The ~200 steps under 30 frames/s a session: wake 917, ready
+    2050, shot 188, done 2143, system center 831. Done (~93 a shot): the countdown drop (25 px)
+    was drawn every frame from ~300 segments of 0.2 px, 20-35 ms of update a frame. Logo paths
+    are now thinned to 0.5 px and the drop and the check redraw only on change: done screen
+    update ~3 ms, slow frames from the shot's end to ready 180 -> 30 (console `uislow`, one
+    simulated 25 s shot). What is left, by `uislow`: the cross-fades between screens (6-9 frames
+    of 40-57 ms each, LVGL blending two full screens, 164864 px) and the wake/sleep logo (22 ms
+    of drawing a frame plus ~40 ms LVGL). Both would need design changes (shorter or no
+    cross-fade; LVGL lines instead of the vector logo).
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

@@ -221,6 +221,24 @@ impl Ui {
         self.current
     }
 
+    /// Index into [`SLOW_PLACES`]: the system center while it shows at all,
+    /// else the current screen.
+    fn place(&self, now: u32) -> usize {
+        if self.system.progress(now) > 0.0 {
+            return 8;
+        }
+        match self.current {
+            Screen::Black => 0,
+            Screen::Wake => 1,
+            Screen::Ready => 2,
+            Screen::Shot => 3,
+            Screen::Flush => 4,
+            Screen::Done => 5,
+            Screen::Clean => 6,
+            Screen::CleanDone => 7,
+        }
+    }
+
     fn close_system_center(&mut self, now: u32) {
         if let Some(e) = self.system.close_now(now) {
             self.events.push(e);
@@ -730,6 +748,10 @@ pub static SLOWEST_STEP_US: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 /// 30 frames/s; a theme rebuild is one).
 pub static SLOW_STEPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub const SLOW_STEP_US: u32 = 33_000;
+/// Where those slow steps happened: the screen showing, or the system center
+/// over it (the last entry). For the bench soak test.
+pub const SLOW_PLACES: [&str; 9] = ["black", "wake", "ready", "shot", "flush", "done", "clean", "clean done", "system center"];
+pub static SLOW_BY_PLACE: [std::sync::atomic::AtomicU32; 9] = [const { std::sync::atomic::AtomicU32::new(0) }; 9];
 /// A step this long is a visible freeze: always logged, with where it went.
 const VERY_SLOW_STEP_US: u32 = 250_000;
 
@@ -774,6 +796,7 @@ pub fn run(
         SLOWEST_STEP_US.fetch_max(total, std::sync::atomic::Ordering::Relaxed);
         if total >= SLOW_STEP_US {
             SLOW_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            SLOW_BY_PLACE[ui.place(now())].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         if total >= VERY_SLOW_STEP_US {
             log::info!("UI step took {} ms (update {} ms, LVGL {} ms)", total / 1000, (t1 - t0).as_millis(), t1.elapsed().as_millis());

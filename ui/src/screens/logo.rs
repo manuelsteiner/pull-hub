@@ -36,6 +36,8 @@ pub struct Logo {
     origin: Pt,
     /// viewBox -> display px.
     scale: f32,
+    /// What the last `draw` drew (offsets, colours): the same again is skipped.
+    drawn: Option<(f32, f32, u32, u32, Option<u32>)>,
 }
 
 impl Logo {
@@ -61,8 +63,10 @@ impl Logo {
             Renderer::Vector => Surface::Vector(VCanvas::new(parent, origin.x.round() as i32, origin.y.round() as i32, cw, ch)),
         };
         Logo {
-            outline: Path::parse(paths::DROP).transformed(&m),
-            crema: Path::parse(paths::CREMA).transformed(&m),
+            // Points at least half a display pixel apart: the countdown drop
+            // (25 px) had ~300 segments of 0.2 px, 20-35 ms a frame on the board.
+            outline: Path::parse(paths::DROP).transformed(&m).thinned(0.5),
+            crema: Path::parse(paths::CREMA).transformed(&m).thinned(0.5),
             surface,
             width,
             outline_color: color::TEXT,
@@ -70,12 +74,18 @@ impl Logo {
             track_color: None,
             origin,
             scale: s,
+            drawn: None,
         }
     }
 
     /// Draw with the given dash offsets (viewBox units, like the CSS
     /// `stroke-dashoffset`): 0 = fully drawn, dash length = nothing drawn.
     pub fn draw(&mut self, outline_offset: f32, crema_offset: f32) {
+        let key = (outline_offset, crema_offset, self.outline_color, self.crema_color, self.track_color);
+        if self.drawn == Some(key) {
+            return;
+        }
+        self.drawn = Some(key);
         // Dash lengths are in viewBox units; scale them with the geometry.
         let k = self.scale;
         let outline = self.outline.subpaths[0].dashed(&[OUTLINE_DASH * k], outline_offset * k);

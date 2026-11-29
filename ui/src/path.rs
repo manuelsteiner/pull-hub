@@ -146,6 +146,21 @@ impl Polyline {
     pub fn transformed(&self, m: &Affine) -> Polyline {
         Polyline::new(self.pts.iter().map(|p| m.apply(*p)).collect(), self.closed)
     }
+
+    /// Without points closer than `min` to the last one kept (the ends stay).
+    /// Curves are flattened in viewBox steps, which at a small size makes
+    /// many tiny segments, and each costs a stroke pass.
+    pub fn thinned(&self, min: f32) -> Polyline {
+        let mut pts: Vec<Pt> = Vec::with_capacity(self.pts.len());
+        for (i, &p) in self.pts.iter().enumerate() {
+            let last = i + 1 == self.pts.len();
+            match pts.last() {
+                Some(&q) if !last && q.dist(p) < min => {}
+                _ => pts.push(p),
+            }
+        }
+        Polyline::new(pts, self.closed)
+    }
 }
 
 /// A parsed and flattened SVG path (one or more subpaths).
@@ -236,6 +251,11 @@ impl Path {
 
     pub fn transformed(&self, m: &Affine) -> Path {
         Path { subpaths: self.subpaths.iter().map(|s| s.transformed(m)).collect() }
+    }
+
+    /// See [`Polyline::thinned`].
+    pub fn thinned(&self, min: f32) -> Path {
+        Path { subpaths: self.subpaths.iter().map(|s| s.thinned(min)).collect() }
     }
 }
 

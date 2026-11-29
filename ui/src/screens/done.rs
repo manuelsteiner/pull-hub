@@ -15,6 +15,8 @@ struct Check {
     canvas: VCanvas,
     path: Path,
     color: u32,
+    /// The last offset and colour drawn: the same again is skipped.
+    drawn: Option<(f32, u32)>,
 }
 
 impl Check {
@@ -22,9 +24,13 @@ impl Check {
         let size = px(16.0) as u32 + 2;
         let s = pxf(1.0);
         let path = Path::parse(paths::CHECK).transformed(&Affine::translate(1.0, 1.0).then(&Affine::scale(s)));
-        Check { canvas: VCanvas::new(parent, 0, 0, size, size), path, color: color::GREEN }
+        Check { canvas: VCanvas::new(parent, 0, 0, size, size), path, color: color::GREEN, drawn: None }
     }
     fn draw(&mut self, offset: f32) {
+        if self.drawn == Some((offset, self.color)) {
+            return;
+        }
+        self.drawn = Some((offset, self.color));
         let k = crate::theme::SCALE;
         let pieces = self.path.subpaths[0].dashed(&[18.0 * k], offset * k);
         self.canvas.clear();

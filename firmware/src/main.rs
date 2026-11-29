@@ -150,7 +150,8 @@ fn main() {
         (ble::start(input_tx), micra)
     };
     log_ram("BLE");
-    let shared = Arc::new(Shared { queue: store::open(), busy: AtomicBool::new(false), cancel: AtomicBool::new(false) });
+    let (queue, care) = store::open();
+    let shared = Arc::new(Shared { queue, care, busy: AtomicBool::new(false), cancel: AtomicBool::new(false) });
     let (net_tx, net_rx) = channel();
     let net = net::start(peripherals.modem, sysloop, nvs, shared.clone(), net_tx);
     log_ram("net");
@@ -332,8 +333,7 @@ impl App {
             }
             Action::SaveCare(c) => {
                 info!("care log: {} ({} cycles, {} s)", c.kind.name(), c.cycles, c.duration_s);
-                store::with(&self.shared.queue, |q| q.push_care(c));
-                self.update_queue_count();
+                store::with_care(&self.shared.care, |q| q.push_care(c));
             }
             Action::SetShotBean { id, bean_id } => store::with(&self.shared.queue, |q| q.set_bean(&id, bean_id)),
             Action::SetShotYield { id, yield_dg } => store::with(&self.shared.queue, |q| q.set_yield(&id, yield_dg)),

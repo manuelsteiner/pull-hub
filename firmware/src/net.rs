@@ -146,6 +146,8 @@ pub fn seed_from_secrets(s: &mut Settings) {
 
 pub struct Shared {
     pub queue: SharedQueue,
+    /// Completed cleaning runs for the care log (their own file, `store`).
+    pub care: SharedQueue,
     /// A shot is running: no OTA download, no hotspot changes.
     pub busy: AtomicBool,
     /// The hub is in use again: stop a running update download.
@@ -550,9 +552,26 @@ impl Net {
     }
 
     fn upload(&mut self) {
+        // Shots first; the cleaning runs once those are through.
+        if self.upload_from(false) {
+            self.upload_from(true);
+        }
+        // Report the shots uploaded in this run ("N shots synced").
+        let empty = self.shared.queue.lock().map(|q| q.is_empty()).unwrap_or(false);
+        if empty && self.synced_run > 0 {
+            let n = std::mem::take(&mut self.synced_run);
+            self.send(NetEvent::Input(Input::Synced(n)));
+        }
+    }
+
+    /// Send what is due from the shot queue or (`care`) the cleaning runs.
+    /// False when it stopped on an error (retry later).
+    fn upload_from(&mut self, care: bool) -> bool {
         let now = now_ms();
+        let queue = if care { self.shared.care.clone() } else { self.shared.queue.clone() };
+        let save = |f: &dyn Fn(&mut pull_core::queue::Queue)| if care { store::with_care(&queue, |q| f(q)) } else { store::with(&queue, |q| f(q)) };
         loop {
-            let Some(op) = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner()).next(now).cloned() else { break };
+            let Some(op) = queue.lock().unwrap_or_else(|e| e.into_inner()).next(now).cloned() else { break };
             let req = api::request(&op);
             let method = match req.method {
                 api::Method::Post => Method::Post,
@@ -563,37 +582,32 @@ impl Net {
             match outcome {
                 Outcome::Ack => {
                     let was_create = matches!(op, pull_core::queue::Op::Create(_));
-                    store::with(&self.shared.queue, |q| q.ack());
+                    save(&|q| q.ack());
                     if was_create {
                         self.synced_run += 1;
                     }
                 }
                 Outcome::Reject => {
                     warn!("server rejected {}: {res:?}", req.path);
-                    store::with(&self.shared.queue, |q| q.reject());
+                    save(&|q| q.reject());
                 }
                 Outcome::Unauthorized => {
                     self.unauthorized = true;
                     self.server_status(Some("token rejected".into()));
-                    return;
+                    return false;
                 }
                 Outcome::Retry => {
-                    store::with(&self.shared.queue, |q| q.failed(now));
+                    save(&|q| q.failed(now));
                     let err = match &res {
                         Ok((s, _)) => format!("HTTP {s}"),
                         Err(e) => short_error(e),
                     };
                     self.server_status(Some(err));
-                    return;
+                    return false;
                 }
             }
         }
-        // Report the shots uploaded in this run ("N shots synced").
-        let empty = self.shared.queue.lock().map(|q| q.is_empty()).unwrap_or(false);
-        if empty && self.synced_run > 0 {
-            let n = std::mem::take(&mut self.synced_run);
-            self.send(NetEvent::Input(Input::Synced(n)));
-        }
+        true
     }
 
     fn check_firmware(&mut self) {

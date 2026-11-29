@@ -136,9 +136,9 @@ pub enum Op {
     SetYield { id: ShotId, yield_dg: u16 },
     /// The shot's weight curve (sent after the shot, see `crate::curve`).
     SetCurve { id: ShotId, curve: CurveData },
-    /// A completed cleaning run. Tag 7 in the stored queue: firmware older
-    /// than 0.1.49 cannot read a queue holding one (a rollback keeps the
-    /// bytes aside, see `decode`).
+    /// A completed cleaning run (tag 7). The firmware keeps these in their own
+    /// queue file, never with the shots: firmware older than 0.1.49 cannot read
+    /// tag 7, and after a rollback it must still read its shot queue.
     Care(CareRecord),
 }
 

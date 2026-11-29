@@ -105,6 +105,15 @@ The step-by-step plan with console commands and expected results is
     blend the bag onto the background once so LVGL only copies it (anything under the bag,
     such as the hold fill, would then show a box). Left as is: the swipe, the wake and the
     sleep look fine on the board (user, 2026-11-29).
+  - Run 9, 0.1.48, PASSED (0.1.48 to production). 0.1.49 (chime, compare, sections, care
+    log) was aborted at 21:28 UTC for 0.1.50, which puts the cleaning runs in their own queue
+    file.
+  - Run 10, 0.1.50, 2026-11-29 21:35 UTC, logger detached: PASSED, 30 sessions (21 shots, 4
+    theme switches, 2 hotspots), 0 panics, 1 other reset (console), 2 SSE drops, slowest wake
+    737 ms, internal RAM 32 -> 32 KB (low 30 KB, also with the hotspot), slowest step 863 ms.
+    Steps under 30 frames/s: 129 a session (run 8: ~200): wake 806, ready 1764, shot 148,
+    done 215, system center 927. 0.1.50 to production 2026-11-29 22:05 UTC. Staging soak
+    shots from 21:28 UTC and the interim firmware files: handed to the pull-web thread.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):

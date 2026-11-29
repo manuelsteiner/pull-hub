@@ -100,6 +100,11 @@ The step-by-step plan with console commands and expected results is
     of 40-57 ms each, LVGL blending two full screens, 164864 px) and the wake/sleep logo (22 ms
     of drawing a frame plus ~40 ms LVGL). Both would need design changes (shorter or no
     cross-fade; LVGL lines instead of the vector logo).
+    Ready screen (console `swipe`, 2026-11-29): a bean swipe is ~22 frames of ~40 ms (update
+    4-5 ms, LVGL ~35 ms blending the moving bag image, ARGB from PSRAM, ~60k px). Possible:
+    blend the bag onto the background once so LVGL only copies it (anything under the bag,
+    such as the hold fill, would then show a box). Left as is: the swipe, the wake and the
+    sleep look fine on the board (user, 2026-11-29).
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [ ] Frame rate of the shot release phase and the system center (UI decision gate).

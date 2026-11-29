@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Sender};
 
 use esp_idf_svc::sys;
 use log::{info, warn};
-use pull_core::ui::{Problems, ShotPhase, UiCommand, UiEvent};
+use pull_core::ui::{MachineLine, Problems, ShotPhase, UiCommand, UiEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
@@ -70,6 +70,10 @@ impl Sound {
 pub fn for_command(c: &UiCommand, problems: &mut Problems) -> Option<Sound> {
     match c {
         UiCommand::Done { .. } => Some(Sound::Success),
+        // The Micra reached its coffee temperature (only ever sent right
+        // after heating): the done sound, so it can be heard from across
+        // the kitchen.
+        UiCommand::MachineLine(Some(MachineLine::Ready)) => Some(Sound::Success),
         UiCommand::ShotPhase(ShotPhase::Latched) => Some(Sound::Latch),
         UiCommand::SyncToast { .. } => Some(Sound::Synced),
         UiCommand::ShowBean { .. } => Some(Sound::Tap),

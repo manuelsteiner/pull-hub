@@ -212,7 +212,8 @@ the first look from 2026-11-23 below. In short, on the hub: a **Machine** tile (
 Clean once the server has the Micra's token) with its page (power, coffee temperature,
 steam, steam level, smart standby, and a Cleaning row to the Clean page); "No water" in
 the status row (a problem, amber, tank icon); heating ("Heating 47 → 93 °C", crema,
-thermometer), a moment of green "Ready", and muted "Micra in standby" on the ready screen's
+thermometer), a moment of green "Ready" with the done sound (heard from across the kitchen
+after switching the Micra on from the hub), and muted "Micra in standby" on the ready screen's
 bottom line, where the hint is; no hold to start while it heats, sleeps or has no water.
 The Machine page has no mockup yet: rows like the Clean page, controls in the menu's pill
 style (`ui/src/screens/machine.rs`, trial scenario `machine`).
@@ -279,6 +280,8 @@ When sound earns its place (the same rule as motion: it means something):
 
 - Shot finished (stopped at the target): the most useful one, because your
   eyes are on the cup. Plays as the done screen appears.
+- The Micra reached its coffee temperature (the green "Ready" after heating): the
+  done sound.
 - Paddle can go back (cold shot, the hint turns green): a soft double tick.
 - Problem during a shot (for example the Stopper lost): a softer falling
   minor third. Informs, never blocks.

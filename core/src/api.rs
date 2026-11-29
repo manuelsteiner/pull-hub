@@ -124,6 +124,9 @@ struct ShotBody<'a> {
     /// Seconds: `{"in": 1.5, "out": 3.0}`; left out when off or not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pre_brew: Option<serde_json::Value>,
+    /// °C: `{"current": 92.5, "target": 93.0}`; left out when not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    boiler: Option<serde_json::Value>,
 }
 
 /// An HTTP request for a queued operation: method, path, JSON body.
@@ -156,6 +159,7 @@ pub fn request(op: &Op) -> Request {
                     StoppedBy::Hub => "hub",
                 },
                 pre_brew: r.pre_brew.map(|p| serde_json::json!({ "in": f64::from(p.in_ds) / 10.0, "out": f64::from(p.out_ds) / 10.0 })),
+                boiler: r.boiler.map(|b| serde_json::json!({ "current": f64::from(b.current_dc) / 10.0, "target": f64::from(b.target_dc) / 10.0 })),
             };
             Request { method: Method::Post, path: "/hub/shots".into(), body: serde_json::to_string(&body).unwrap_or_default() }
         }
@@ -293,6 +297,7 @@ mod tests {
             bean_id: Some("b1".into()),
             stopped_by: StoppedBy::Stopper,
             pre_brew: None,
+            boiler: None,
         }));
         assert_eq!(r.method, Method::Post);
         assert_eq!(r.path, "/hub/shots");
@@ -301,6 +306,7 @@ mod tests {
         assert_eq!(v["yield_dg"], serde_json::Value::Null);
         assert_eq!(v["stopped_by"], "stopper");
         assert!(v.get("pre_brew").is_none());
+        assert!(v.get("boiler").is_none());
         let pb = request(&Op::Create(ShotRecord {
             id: id.clone(),
             started_at: None,
@@ -310,9 +316,11 @@ mod tests {
             bean_id: None,
             stopped_by: StoppedBy::Stopper,
             pre_brew: Some(crate::queue::PreBrew { in_ds: 15, out_ds: 30 }),
+            boiler: Some(crate::queue::BoilerTemp { current_dc: 925, target_dc: 930 }),
         }));
         let v: serde_json::Value = serde_json::from_str(&pb.body).unwrap();
         assert_eq!(v["pre_brew"], serde_json::json!({"in": 1.5, "out": 3.0}));
+        assert_eq!(v["boiler"], serde_json::json!({"current": 92.5, "target": 93.0}));
         let p = request(&Op::SetYield { id: id.clone(), yield_dg: 362 });
         assert_eq!((p.method, p.path.as_str(), p.body.as_str()), (Method::Patch, "/hub/shots/abcdefghij12345", r#"{"yield_dg":362}"#));
         let p = request(&Op::SetCurve { id: id.clone(), curve: crate::curve::CurveData { samples: vec![(1, 0), (2, -3)], total: 3 } });

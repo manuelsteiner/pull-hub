@@ -43,6 +43,10 @@ fn whole(t: f32) -> u16 {
 
 /// "Ready" stays this long in the status row once the Micra has heated up.
 const MICRA_READY_MS: Ms = 3_500;
+/// A Micra reading this old or newer at the pull goes with the shot (the
+/// hub reads it every 10 s while awake, never during a shot).
+pub const BOILER_FRESH_MS: Ms = 30_000;
+
 /// The coffee boiler counts as heating while this far (°C) below its target.
 const MICRA_HEATING_MARGIN: f32 = 1.5;
 
@@ -425,6 +429,8 @@ pub struct Hub {
     last_shot: Option<ShotId>,
     /// The Micra as the last visit (and the commands since) left it.
     micra: MachineView,
+    /// When the Micra's state last came in (for the shot's boiler temperature).
+    micra_at: Option<Ms>,
     /// What the status row says about it, and when "Ready" folds away.
     micra_line: Option<MachineLine>,
     micra_ready_until: Option<Ms>,
@@ -477,6 +483,7 @@ impl Hub {
             now: 0,
             last_shot: None,
             micra: MachineView::default(),
+            micra_at: None,
             micra_line: None,
             pre_server: None,
             pre_pending: false,
@@ -577,6 +584,7 @@ impl Hub {
             }
             Input::Micra(s) => {
                 self.micra.status = s;
+                self.micra_at = Some(now);
                 self.micra.link = LinkState::Ok;
                 self.micra_changed(now, &mut out);
             }
@@ -605,6 +613,7 @@ impl Hub {
                     self.micra.link = l;
                     if l != LinkState::Ok {
                         self.micra.status = MicraStatus::default();
+                        self.micra_at = None;
                     }
                     self.micra_changed(now, &mut out);
                 }
@@ -930,6 +939,19 @@ impl Hub {
         }
     }
 
+    /// The coffee boiler at a pull at `start`: the last reading, if the
+    /// machine was on and the reading at most [`BOILER_FRESH_MS`] old.
+    fn boiler_at(&self, start: Ms) -> Option<crate::queue::BoilerTemp> {
+        let at = self.micra_at?;
+        let s = &self.micra.status;
+        if self.micra.link != LinkState::Ok || s.on == Some(false) || start.saturating_sub(at) > BOILER_FRESH_MS {
+            return None;
+        }
+        let b = s.coffee?;
+        let dc = |c: f32| (c * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
+        Some(crate::queue::BoilerTemp { current_dc: dc(b.current), target_dc: dc(b.target) })
+    }
+
     /// Pre-brewing as the server last read it, if it is on.
     fn pre_brew_now(&self) -> Option<crate::queue::PreBrew> {
         let p = self.micra.pre?;
@@ -1220,6 +1242,7 @@ impl Hub {
                 None => StoppedBy::Paddle,
             },
             pre_brew: self.pre_brew_now(),
+            boiler: self.boiler_at(shot.start),
         };
         // The pulled bean becomes the default (until the phone picks another).
         if let (Some(bid), Some(t)) = (&shot.bean_id, shot.wall_start.or_else(|| self.wall_at(now))) {

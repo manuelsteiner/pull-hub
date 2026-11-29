@@ -101,6 +101,12 @@ works out first drops after the pause (from the first 1 g rise over the
 weight at the pause's end) and mentions 1 g or more that came through during
 pre-brewing.
 
+`boiler` (added 2026-11-29, left out when not known): `{"current": 92.5, "target": 93.0}`,
+the Micra's coffee boiler in °C at the pull: its last reading, at most 30 s before
+(the hub reads it every 10 s while awake and never during a shot), only while the
+machine is on. Needs pull-web to accept it first (an unknown field must not turn into
+a 400, which would drop the shot from the queue).
+
 | Status | Meaning | Queue |
 |---|---|---|
 | 201 `{"created": true, "bean_missing": false}` | stored | `ack` |

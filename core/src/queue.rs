@@ -77,6 +77,16 @@ pub struct ShotRecord {
     /// duration still runs from the paddle: the server works out first drops
     /// after the pause and shades the phases in the charts.
     pub pre_brew: Option<PreBrew>,
+    /// The Micra's coffee boiler at the pull (its last reading, from at most
+    /// [`crate::hub::BOILER_FRESH_MS`] before; it is not read during a shot).
+    pub boiler: Option<BoilerTemp>,
+}
+
+/// Coffee boiler temperatures, tenths of a °C.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoilerTemp {
+    pub current_dc: u16,
+    pub target_dc: u16,
 }
 
 /// Pre-brewing times, tenths of a second: water on, then the pause.
@@ -254,9 +264,14 @@ impl Queue {
         for op in &self.ops {
             match op {
                 Op::Create(r) => {
-                    // Tag 5 only with pre-brewing, so a queue without it stays
-                    // readable by older firmware (a rollback).
-                    w.u8(if r.pre_brew.is_some() { 5 } else { 1 });
+                    // Tag 5 only with pre-brewing, 6 (with a flags byte) only with
+                    // the boiler, so a queue without them stays readable by
+                    // older firmware (a rollback).
+                    w.u8(match (r.pre_brew, r.boiler) {
+                        (_, Some(_)) => 6,
+                        (Some(_), None) => 5,
+                        (None, None) => 1,
+                    });
                     w.str(r.id.as_str());
                     w.opt_i64(r.started_at);
                     w.u32(r.duration_ds);
@@ -268,9 +283,16 @@ impl Queue {
                         StoppedBy::Paddle => 1,
                         StoppedBy::Hub => 2,
                     });
+                    if r.boiler.is_some() {
+                        w.u8(u8::from(r.pre_brew.is_some()) | 2);
+                    }
                     if let Some(p) = r.pre_brew {
                         w.u16(p.in_ds);
                         w.u16(p.out_ds);
+                    }
+                    if let Some(b) = r.boiler {
+                        w.u16(b.current_dc);
+                        w.u16(b.target_dc);
                     }
                 }
                 Op::SetBean { id, bean_id } => {
@@ -310,7 +332,8 @@ impl Queue {
         for _ in 0..n {
             let tag = r.u8()?;
             let op = match tag {
-                1 | 5 => Op::Create(ShotRecord {
+                1 | 5 | 6 => {
+                    let mut rec = ShotRecord {
                     id: r.id()?,
                     started_at: r.opt_i64()?,
                     duration_ds: r.u32()?,
@@ -323,8 +346,22 @@ impl Queue {
                         2 => StoppedBy::Hub,
                         _ => return Err(DecodeError::Invalid),
                     },
-                    pre_brew: if tag == 5 { Some(PreBrew { in_ds: r.u16()?, out_ds: r.u16()? }) } else { None },
-                }),
+                    pre_brew: None,
+                    boiler: None,
+                    };
+                    let flags = match tag {
+                        5 => 1,
+                        6 => r.u8()?,
+                        _ => 0,
+                    };
+                    if flags & 1 != 0 {
+                        rec.pre_brew = Some(PreBrew { in_ds: r.u16()?, out_ds: r.u16()? });
+                    }
+                    if flags & 2 != 0 {
+                        rec.boiler = Some(BoilerTemp { current_dc: r.u16()?, target_dc: r.u16()? });
+                    }
+                    Op::Create(rec)
+                }
                 2 => Op::SetBean { id: r.id()?, bean_id: r.opt_str()? },
                 3 => Op::SetYield { id: r.id()?, yield_dg: r.u16()? },
                 4 => {
@@ -475,6 +512,22 @@ mod tests {
     }
 
     #[test]
+    fn the_boiler_survives_a_restart_with_and_without_pre_brewing() {
+        let b = Some(BoilerTemp { current_dc: 925, target_dc: 930 });
+        let mut q = Queue::default();
+        q.push_shot(ShotRecord { boiler: b, ..shot(1, None) });
+        q.push_shot(ShotRecord { boiler: b, pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(2, None) });
+        q.push_shot(shot(3, None));
+        let enc = q.encode();
+        // Without the boiler the tags stay 1 and 5 (older firmware reads them).
+        let back = Queue::decode(&enc).unwrap();
+        assert_eq!(back, q);
+        let mut plain = Queue::default();
+        plain.push_shot(shot(3, None));
+        assert_eq!(plain.encode()[8], 1);
+    }
+
+    #[test]
     fn pre_brew_survives_a_restart_and_old_queues_still_read() {
         let mut q = Queue::new();
         q.push_shot(ShotRecord { pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(1, None) });
@@ -506,6 +559,7 @@ mod tests {
     fn shot(n: u8, bean: Option<&str>) -> ShotRecord {
         ShotRecord {
             pre_brew: None,
+            boiler: None,
             id: id(n),
             started_at: Some(1_790_000_000 + n as i64),
             duration_ds: 286,

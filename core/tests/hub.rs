@@ -1164,6 +1164,34 @@ mod micra {
     }
 
     #[test]
+    fn a_shot_keeps_the_boiler_temperature_from_just_before_the_pull() {
+        use pull_core::queue::BoilerTemp;
+        let saved = |s: &Sim| s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
+        let mut s = Sim::ready();
+        s.send(Input::Micra(status(true, 92.54, true)));
+        s.clear();
+        let start = s.t;
+        s.run(start + 25_000, true);
+        s.run(start + 25_100, false);
+        assert_eq!(saved(&s).boiler, Some(BoilerTemp { current_dc: 925, target_dc: 930 }));
+        // A reading older than 30 s at the pull: left out.
+        s.clear();
+        let start = s.t + 31_000;
+        s.run(start, false);
+        s.run(start + 25_000, true);
+        s.run(start + 25_100, false);
+        assert_eq!(saved(&s).boiler, None);
+        // In standby: left out.
+        s.send(Input::Micra(status(false, 60.0, true)));
+        s.clear();
+        let start = s.t + 1_000;
+        s.run(start, false);
+        s.run(start + 25_000, true);
+        s.run(start + 25_100, false);
+        assert_eq!(saved(&s).boiler, None);
+    }
+
+    #[test]
     fn no_pre_infusion_without_a_login() {
         use pull_core::preext::PreChange;
         let mut s = Sim::ready();

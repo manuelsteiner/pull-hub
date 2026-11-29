@@ -114,6 +114,16 @@ The step-by-step plan with console commands and expected results is
     Steps under 30 frames/s: 129 a session (run 8: ~200): wake 806, ready 1764, shot 148,
     done 215, system center 927. 0.1.50 to production 2026-11-29 22:05 UTC. Staging soak
     shots from 21:28 UTC and the interim firmware files: handed to the pull-web thread.
+  - Pull curve (0.1.51/0.1.52, 2026-11-29, `uislow` + `sim shot 28`, which now sends made-up
+    scale samples): drawing both lines every frame with the vector canvas cost 24-35 ms of
+    update a frame (0.1.51, staging only); as `lv_line` LVGL redrew 80-110k px a frame (45-55
+    ms). 0.1.52 draws them once into a canvas and widens a clip: ~25 ms frames while it draws
+    in (update ~10 ms, mostly the countdown drop, LVGL 11-15 ms for 5-19k px).
+  - Run 11, 0.1.52, 2026-11-29 23:00 UTC, logger detached: PASSED, 30 sessions (25 shots, 5
+    theme switches, 2 hotspots), 0 panics, 1 other reset (console), slowest wake 740 ms,
+    internal RAM 32 -> 31 KB (low 30 KB), PSRAM low 5152 KB (run 10: 5454). Steps under 30
+    frames/s: 151 a session; done 511 for 25 shots (~20 a shot, run 10: ~10), the rest as
+    run 10. 0.1.52 on staging only: production after the user has seen it on a real shot.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):

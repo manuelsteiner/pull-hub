@@ -5,7 +5,7 @@ use pull_core::ui::{Direction, PullCurve, SaveState};
 use super::common::{centre, drag_offset, NumberUnit, Rise, Slide, Spring, SWIPE_MIN};
 use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use crate::fonts::Fonts;
-use crate::lvx::{Node, VCanvas, Text};
+use crate::lvx::{Node, Text, VCanvas};
 use crate::motion::{Ease, Tween};
 use crate::path::{Affine, Path, Pt};
 use crate::theme::{color, paths, px, pxf, H, W};
@@ -42,23 +42,32 @@ impl Check {
 /// The shot's weight (crema) and flow (muted) as two lines without axes under
 /// the Saved row, drawn in from the left at the shot's own pace (Settings:
 /// Pull curve). Each line is scaled to its own maximum.
+///
+/// Both lines are drawn once, whole, into a canvas when the screen shows; a
+/// clipping container in front of it widens to reveal them. Drawing the
+/// lines every frame cost 25-35 ms on the board (the vector canvas) or made
+/// LVGL redraw ~100k px a frame (`lv_line`).
 struct Trend {
+    /// Clips the canvas; its width is how far the lines have drawn in.
+    clip: Node,
     canvas: VCanvas,
-    /// The lines in canvas px.
+    /// The weight line's head while it draws: a small crema dot.
+    head: Node,
+    /// The weight line in canvas px, for the head.
     weight: Vec<Pt>,
-    flow: Vec<Pt>,
-    /// The last cut drawn (half px) and whether the head showed: the same
-    /// again is skipped.
-    drawn: Option<(u32, bool)>,
+    /// The last width revealed (display px): the same again is skipped.
+    drawn: Option<i32>,
 }
 
 /// The strip (design px): 160 x 42, its top 192 px down with the texts 26 px
-/// up; the canvas has room around it for the line ends and the head.
+/// up; the canvas has room around it for the line ends.
 const TREND_X: f32 = 40.0;
 const TREND_Y: f32 = 192.0;
 const TREND_W: f32 = 160.0;
 const TREND_H: f32 = 42.0;
-const TREND_PAD: f32 = 3.0;
+const TREND_PAD: f32 = 2.0;
+/// The head's diameter (design px).
+const TREND_HEAD: f32 = 4.0;
 /// With the strip, the time, the details and the Saved row sit this much higher.
 const TREND_UP: f32 = 26.0;
 /// The lines draw in from here, over this long (ms after the screen shows),
@@ -70,18 +79,24 @@ impl Trend {
     fn new(parent: &mut Node) -> Trend {
         let w = pxf(TREND_W + 2.0 * TREND_PAD).ceil() as u32;
         let h = pxf(TREND_H + 2.0 * TREND_PAD).ceil() as u32;
-        let mut canvas = VCanvas::new(parent, pxf(TREND_X - TREND_PAD).round() as i32, pxf(TREND_Y - TREND_PAD).round() as i32, w, h);
-        canvas.node().set_hidden(true);
-        Trend { canvas, weight: Vec::new(), flow: Vec::new(), drawn: None }
+        let (x, y) = (pxf(TREND_X - TREND_PAD).round() as i32, pxf(TREND_Y - TREND_PAD).round() as i32);
+        let mut clip = Node::container(parent, x, y, 0, h as i32);
+        let canvas = VCanvas::new(&mut clip, 0, 0, w, h);
+        clip.set_hidden(true);
+        let d = px(TREND_HEAD);
+        let mut head = Node::rect(parent, 0, 0, d, d, d, color::CREMA);
+        head.set_hidden(true);
+        Trend { clip, canvas, head, weight: Vec::new(), drawn: None }
     }
 
-    /// The shot's lines (`None`: no strip).
+    /// The shot's lines (`None`: no strip). Draws them, whole, hidden.
     fn set(&mut self, curve: Option<&PullCurve>) {
         self.drawn = None;
+        self.clip.set_size(0, self.clip_h());
+        self.head.set_hidden(true);
         let Some(c) = curve else {
             self.weight.clear();
-            self.flow.clear();
-            self.canvas.node().set_hidden(true);
+            self.clip.set_hidden(true);
             return;
         };
         let line = |v: &[u16]| -> Vec<Pt> {
@@ -93,42 +108,46 @@ impl Trend {
                 .collect()
         };
         self.weight = line(&c.weight);
-        self.flow = line(&c.flow);
+        let flow = line(&c.flow);
+        let k = crate::theme::SCALE;
         self.canvas.clear();
+        self.canvas.stroke(&[flow], 1.0 * k, color::MUTED, 1.0);
+        self.canvas.stroke(&[self.weight.clone()], 1.5 * k, color::CREMA, 1.0);
         self.canvas.commit();
-        self.canvas.node().set_hidden(false);
+        self.clip.set_hidden(false);
+    }
+
+    fn clip_h(&self) -> i32 {
+        pxf(TREND_H + 2.0 * TREND_PAD).ceil() as i32
     }
 
     fn shown(&self) -> bool {
         !self.weight.is_empty()
     }
 
-    /// Draw up to `p` (0..=1) of the way across.
+    /// Reveal up to `p` (0..=1) of the way across.
     fn draw(&mut self, p: f32) {
         if !self.shown() {
             return;
         }
+        // The line's cut in canvas px; at the end the whole canvas (line caps).
         let cut = pxf(TREND_PAD + TREND_W * p);
-        let head = p > 0.0 && p < 1.0;
-        let key = ((cut * 2.0).round() as u32, head);
-        if self.drawn == Some(key) {
+        let w = if p >= 1.0 { self.canvas.width() as i32 } else { cut.round() as i32 };
+        if self.drawn == Some(w) {
             return;
         }
-        self.drawn = Some(key);
-        let k = crate::theme::SCALE;
-        self.canvas.clear();
-        if p > 0.0 {
-            let flow = upto(&self.flow, cut);
-            let weight = upto(&self.weight, cut);
-            self.canvas.stroke(&[flow], 1.0 * k, color::MUTED, 1.0);
-            if head {
-                if let Some(&end) = weight.last() {
-                    self.canvas.circle(end, 2.0 * k, color::CREMA, color::CREMA, 0.0);
-                }
+        self.drawn = Some(w);
+        self.clip.set_size(w, self.clip_h());
+        let head = (p > 0.0 && p < 1.0).then(|| upto(&self.weight, cut).last().copied()).flatten();
+        match head {
+            Some(e) => {
+                let r = pxf(TREND_HEAD) / 2.0;
+                let (x0, y0) = (pxf(TREND_X - TREND_PAD).round(), pxf(TREND_Y - TREND_PAD).round());
+                self.head.set_pos((x0 + e.x - r).round() as i32, (y0 + e.y - r).round() as i32);
+                self.head.set_hidden(false);
             }
-            self.canvas.stroke(&[weight], 1.5 * k, color::CREMA, 1.0);
+            None => self.head.set_hidden(true),
         }
-        self.canvas.commit();
     }
 }
 

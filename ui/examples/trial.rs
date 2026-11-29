@@ -466,7 +466,7 @@ fn main() {
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             // Settings: brightness down a step, then back to the menu.
             (4000, Step::Tap((184, 145))), // Settings tile
-            (4500, Step::Tap((66, 304))),  // Brightness −
+            (4500, Step::Tap((66, 245))),  // Brightness −
             (4900, Step::Tap((184, 402))), // Back
             // The ShotStopper staged its own update (FF19): the Stopper row says so.
             (3000, Step::Hub(Input::StopperUpdate(Some(UpdateStatus { running: 12, staged: Some(13), blocked: None, state: UpdateState::Staged, progress: 100 })))),
@@ -474,6 +474,7 @@ fn main() {
             (7000, Step::Tap((184, 415))), // Back
             (8000, Step::Tap((184, 145))), // Settings tile
             (8400, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (8800, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // the list is longer than one drag
             (9200, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (10500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             // Push up on the Setup page: closes and stops the hotspot.
@@ -496,6 +497,7 @@ fn main() {
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (4500, Step::Tap((184, 145))), // Settings tile
             (4900, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (5300, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // the list is longer than one drag
             (5700, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
         ];
@@ -522,6 +524,7 @@ fn main() {
             (3500, Step::Drag { a: (184, 20), b: (184, 330), ms: 400 }),
             (4500, Step::Tap((184, 145))), // Settings tile
             (4900, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // scroll to the end
+            (5300, Step::Drag { a: (184, 400), b: (184, 100), ms: 300 }), // the list is longer than one drag
             (5700, Step::Tap((60, SETUP_Y))), // Setup row (left of Back)
             (6500, Step::Hub(Input::Hotspot(HotspotEvent::Phone(true)))),
             (9000, Step::Hub(Input::Hotspot(HotspotEvent::Saved))),

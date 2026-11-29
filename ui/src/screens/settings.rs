@@ -16,6 +16,8 @@ use crate::theme::{color, H, W};
 
 /// The tiles start under the title.
 const HEAD: i32 = 72;
+/// Above a section header (between tiles: `GAP`).
+const SECTION_GAP: i32 = 22;
 /// Brightness and volume move in tens.
 const STEP: u8 = 10;
 
@@ -60,6 +62,8 @@ pub struct SettingsPage {
     level: u8,
     percent: u8,
     _title: Text,
+    /// Section headers: display and sound, shots, the hub.
+    sections: [Text; 3],
 }
 
 /// The next ten up or down, within `min..=100`.
@@ -79,7 +83,12 @@ impl SettingsPage {
         let appearance =
             Toggle::new(content, fonts, SIDE, half, &[IconKind::CardThemeDark, IconKind::CardThemeLight, IconKind::CardThemeAuto], "Theme");
         let sound = Toggle::new(content, fonts, SIDE + half + GAP, half, &[IconKind::CardSpeaker, IconKind::CardSpeakerMuted], "Sound");
-        let compare = Toggle::new(content, fonts, SIDE, CW, &[IconKind::CardTimer], "Compare");
+        let compare = Toggle::new(content, fonts, SIDE, CW, &[IconKind::CardTimer], "Compare pull times");
+        let sections = ["DISPLAY AND SOUND", "SHOTS", "HUB"].map(|t| {
+            let mut h = caps(content, fonts, 0);
+            h.set_text(t);
+            h
+        });
         let mid = step_mid(fonts);
         let mut brightness = labelled(content, fonts, "Brightness", 0);
         let brightness_row = StepRow::new(&mut brightness.node, fonts, mid);
@@ -112,6 +121,7 @@ impl SettingsPage {
             level: 50,
             percent: pull_core::ui::BRIGHTNESS_DEFAULT,
             _title: title,
+            sections,
         };
         p.layout();
         p.draw();
@@ -120,13 +130,21 @@ impl SettingsPage {
 
     fn layout(&mut self) {
         let step_h = self.brightness_row.tile_h();
+        // A section: its caps header at the tiles' inner edge, then its tiles;
+        // more room above a header than between tiles.
+        let header = |t: &mut Text, y: &mut i32, first: bool| {
+            if !first {
+                *y += SECTION_GAP;
+            }
+            t.node().set_pos(SIDE + 4, *y);
+            *y += t.font.line_height + 6;
+        };
         let mut y = HEAD;
+        let [display, shots, hub] = &mut self.sections;
+        header(display, &mut y, true);
         self.y_toggles = y;
         self.appearance.node.set_pos(self.appearance.x, y);
         self.sound.node.set_pos(self.sound.x, y);
-        y += TOGGLE_H + GAP;
-        self.y_compare = y;
-        self.compare.node.set_pos(SIDE, y);
         y += TOGGLE_H + GAP;
         self.y_brightness = y;
         self.brightness.node.set_pos(SIDE, y);
@@ -135,7 +153,12 @@ impl SettingsPage {
         self.y_volume = y;
         self.volume.node.set_pos(SIDE, y);
         self.volume.node.set_size(CW, step_h);
-        y += step_h + GAP;
+        y += step_h;
+        header(shots, &mut y, false);
+        self.y_compare = y;
+        self.compare.node.set_pos(SIDE, y);
+        y += TOGGLE_H;
+        header(hub, &mut y, false);
         for row in [&mut self.idle_sleep, &mut self.auto_off] {
             row.y = y;
             row.label.node.set_pos(SIDE, y);

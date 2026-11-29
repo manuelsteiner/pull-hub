@@ -341,6 +341,8 @@ pub fn session() -> Vec<(u64, Step)> {
         HOTSPOTS.fetch_add(1, Relaxed);
         add(&mut s, &mut t, pull_down, 1_500);
         add(&mut s, &mut t, tap(184, 145), 1_500);
+        // Two drags: the Settings list is longer than one.
+        add(&mut s, &mut t, Step::Drag { x1: 184, y1: 400, x2: 184, y2: 100, steps: 12 }, 1_000);
         add(&mut s, &mut t, Step::Drag { x1: 184, y1: 400, x2: 184, y2: 100, steps: 12 }, 1_500);
         add(&mut s, &mut t, tap(60, 315), 15_000);
         add(&mut s, &mut t, push_up, 3_000);

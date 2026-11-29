@@ -9,7 +9,7 @@ The step-by-step plan with console commands and expected results is
   Waveshare demo; factory backup `backup/board2-factory-2026-11-27.bin` (read twice, identical).
   V2 like the hub. Runs test builds (0.1.26-dev.1 by cable, 2026-11-27) with Bluetooth off
   (`ble off`) and the update folder `hub/dev` (`updates https://…/hub/dev`).
-- [ ] **Soak test "a day of coffee"** (planned 2026-11-28, after ShotStopper 3.3.4 and hub
+- [x] **Soak test "a day of coffee"** (built 2026-11-28, the release test since; runs 1-8 below) (planned 2026-11-28, after ShotStopper 3.3.4 and hub
   0.1.37), to replace the 300 wake cycles as the release test. Built into every firmware but
   inert, like `autocycle` (the tested image is the shipped one); console `soak <days>` starts
   it, it stops by itself. Each session, picked by a seed: wake, bean swipes (bag decode), a
@@ -107,8 +107,11 @@ The step-by-step plan with console commands and expected results is
     sleep look fine on the board (user, 2026-11-29).
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
-- [ ] Frame rate of the shot release phase and the system center (UI decision gate).
-- [ ] Frame rate while the bag slides and turns into the grams (ready screen).
+- [x] Frame rate of the shot release phase and the system center (UI decision gate):
+      measured 2026-11-29 (soak split by screen, `uislow`); the done screen fixed, the rest fine
+      on the board (run 8 above).
+- [x] Frame rate while the bag slides and turns into the grams (ready screen): ~25 frames/s
+      during a swipe, looks fine (2026-11-29, run 8 above).
 - [ ] Touch orientation (BSP: no swap, no mirror) and CST820 behaviour when idle.
       2026-11-25: touches read larger than drawn, growing toward the bottom
       right (console `touches`, finger taps): appearance (300, 244) read
@@ -197,7 +200,8 @@ The step-by-step plan with console commands and expected results is
   muted); light theme +39 mA; CPU 240/80 scaling on (-4); display, Wi-Fi, brightness, IMU,
   light sleep small. Details in `firmware/src/powertest.rs`. The system center may hesitate
   a moment with the CPU scaling (80 -> 240 MHz): if it shows, try 160 MHz minimum.
-- [ ] Reed pulse timing on the Micra (close gap 40 ms, 1 kHz sampling).
+- [x] Reed switch on the Micra: works on the kitchen hub, paddle shots time from it
+      (2026-11-29). The pulse timing itself (close gap 40 ms, 1 kHz sampling) was never measured.
 - [ ] **The Micra over Bluetooth** (built 2026-11-28, `docs/micra.md`), on a board near the
   machine with the La Marzocco app closed, read-only first. 2026-11-28 on the dev board (pull-web
   test instance, `PULL_SECRETS_FILE=backup/secrets-dev.rs PULL_FORCE_SERVER=1`): found as
@@ -224,20 +228,25 @@ The step-by-step plan with console commands and expected results is
       (paddle shots time from it). Gone: `core/src/no_reed.rs`, the routing in
       `firmware/src/main.rs`, `settings::NO_REED`, the `reed` console command and its tests.
       A leftover NVS key `no_reed` is ignored.
-- [ ] BLE against the simulator, then the real ShotStopper.
-- [ ] Remote runs (hold to start, Clean): simulator first, then the
-      ShotStopper on the `ota` firmware (contains `remote-start`; a reflash: ask first).
+- [x] BLE against the simulator, then the real ShotStopper (daily use since 2026-11-27: stops
+      on target, weight curves complete).
+- [x] Remote runs, hold to start: in daily use on the ShotStopper's `ota` firmware (shots
+      started on the hub, 2026-11-28 on).
+- [ ] Remote runs, Clean (flush, backflushes) on the real machine: built and run in the
+      simulator and the trials; not yet confirmed on the Micra.
 - [x] Hold to fill frame rate on the panel (2026-11-28, console `uislow N`): a full frame took
       ~70 ms in 22-line strips and 180 ms with the disc's two soft rings. Now LVGL renders the
       whole screen in one pass into PSRAM (copied to the panel through the DMA buffers) and the
       disc is solid without rings: ~45 ms full, ~75 ms while it grows (the user: "okay"). CPU
       clock and LVGL's -O2 were not it. Further: cheaper large circles, overlap the copy.
-- [ ] Wi-Fi + BLE coexistence during a shot (telemetry latency).
-- [ ] OTA install, self-test and rollback; signed manifest from the update
-      host, HTTPS with the certificate bundle and the HTTP fallback, the
-      blocked build after a rollback (board-test-plan 8).
-- [ ] The ShotStopper's FF19 update status on the Info page (the same `ota`
-      firmware as the remote runs).
+- [x] Wi-Fi + BLE coexistence during a shot: weight curves complete with Wi-Fi up (4 of 4
+      shots on 2026-11-27, every shot since).
+- [x] OTA install and self-test, signed manifest: every release since 0.1.20; the dev board
+      updated itself from staging during soak run 7 (2026-11-29).
+- [ ] OTA rollback (a build that fails its self-test) and the blocked build after it, HTTPS
+      with the certificate bundle and the HTTP fallback (board-test-plan 8).
+- [x] The ShotStopper's FF19 update status on the Info page: the Stopper row shows the
+      versions and the update state (0.1.37 on).
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

@@ -4,9 +4,8 @@
 //! bytes, the valve as 100 Hz reed pulses, ticks every 10 ms.
 
 use pull_core::hub::{Action, Hub, HubConfig, Input, Links, WakeCause};
-use pull_core::no_reed::NoReed;
 use pull_core::queue::StoppedBy;
-use pull_core::reed::{Ms, ReedConfig, ReedDetector, ValveEvent};
+use pull_core::reed::{Ms, ReedConfig, ReedDetector};
 use pull_core::stopper::{uuid128, BleOp, Char, StopperClient};
 use pull_core::ui::{CleanProgram, Notice, ShotMode, UiCommand, UiEvent};
 
@@ -19,9 +18,6 @@ struct Sim {
     /// What the BLE layer wrote to the ShotStopper.
     writes: Vec<(Ms, Vec<u8>)>,
     seq: u8,
-    /// No reed switch: ShotStopper statuses stand in for the valve, routed
-    /// as the firmware's `ble_input` does.
-    no_reed: Option<NoReed>,
 }
 
 impl Sim {
@@ -36,7 +32,6 @@ impl Sim {
             log: vec![],
             writes: vec![],
             seq: 0,
-            no_reed: None,
         };
         s.send(Input::Links(Links { stopper: true, scale: true, server: true }));
         s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(80), updated_to: None });
@@ -67,25 +62,6 @@ impl Sim {
     }
 
     fn send(&mut self, input: Input) {
-        let ev = match (&mut self.no_reed, &input) {
-            (Some(n), Input::Stopper(st)) => n.status(self.t, *st),
-            (Some(n), Input::StopperLink { connected: false, .. }) => n.lost(self.t),
-            _ => None,
-        };
-        match ev {
-            Some(e @ ValveEvent::Opened { .. }) => {
-                self.send_raw(Input::Valve(e));
-                self.send_raw(input);
-            }
-            Some(e) => {
-                self.send_raw(input);
-                self.send_raw(Input::Valve(e));
-            }
-            None => self.send_raw(input),
-        }
-    }
-
-    fn send_raw(&mut self, input: Input) {
         for a in self.hub.handle(self.t, input) {
             match &a {
                 Action::Remote(cmd) => {
@@ -411,57 +387,4 @@ fn a_paddle_pull_still_starts_a_shot_after_cleaning() {
     s.run(t + 30_100, false);
     assert!(s.has_ui(&UiCommand::ShotStart { mode: ShotMode::Warm, target_g: 36 }));
     assert_eq!(s.saved().len(), 1);
-}
-
-/// TEMPORARY (no reed switch fitted): the ShotStopper's status stands in for
-/// the valve. Remove with `no_reed`.
-fn no_reed_sim() -> Sim {
-    let mut s = Sim::new(true);
-    s.no_reed = Some(NoReed::new(ReedConfig::default().flush_below_ms));
-    s.clear();
-    s
-}
-
-#[test]
-fn no_reed_a_paddle_shot_is_timed_from_the_stopper_status() {
-    let mut s = no_reed_sim();
-    s.status(1);
-    assert_eq!(s.hub.state_name(), "shot");
-    s.run(4_000, false);
-    s.status(2);
-    s.run(29_600, false);
-    s.status(3);
-    s.run(32_600, false);
-    s.status(4);
-    let saved = s.saved();
-    assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0].stopped_by, StoppedBy::Stopper);
-    assert!((285..=287).contains(&saved[0].duration_ds), "{}", saved[0].duration_ds);
-}
-
-#[test]
-fn no_reed_a_short_paddle_run_is_a_flush() {
-    let mut s = no_reed_sim();
-    s.status(1);
-    s.run(3_500, false);
-    s.status(3);
-    assert!(s.saved().is_empty());
-    assert!(s.has_ui(&UiCommand::Flush));
-}
-
-#[test]
-fn no_reed_a_remote_shot_is_not_stopped_for_no_water() {
-    let mut s = no_reed_sim();
-    s.ui(UiEvent::HoldStart);
-    s.run_state([2, 1, 1, 0, 0, 0], true);
-    s.status(1);
-    s.run(20_000, false);
-    assert!(!s.writes.contains(&(5_000, vec![2, 0, 0, 0])), "{:?}", s.writes);
-    assert!(!s.has_ui(&UiCommand::Notice(Notice::NoWater)));
-    s.status(3);
-    s.run_state([0, 0, 0, 0, 0, 0], false);
-    s.run(21_000, false);
-    let saved = s.saved();
-    assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0].stopped_by, StoppedBy::Stopper);
 }

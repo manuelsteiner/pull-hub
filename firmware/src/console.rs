@@ -43,8 +43,6 @@ commands:
   clock                system time, RTC, hub wall clock
   sound <name>         EXPERIMENT: play a sound (sound ? lists them)
   vol <0-100>          EXPERIMENT: sound volume (stored), plays the done sound
-  reed <on|off>        TEMPORARY: off = no reed switch fitted, the ShotStopper's
-                       status stands in for the valve (stored)
   awake <on|off>       debug: the ready screen never sleeps on its own (stored)
   touches <n>          log the next n touch-downs and taps (controller coordinates)
   inval <n>            log the next n areas LVGL redraws (what changes when nothing should)

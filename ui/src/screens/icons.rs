@@ -76,6 +76,9 @@ pub enum IconKind {
     CardSpeaker,
     CardSpeakerMuted,
     CardWifi,
+    /// Info page cards, 18 x 18: the hub (its display), the Bluetooth devices.
+    CardHub,
+    CardBluetooth,
 }
 
 struct Shape {
@@ -213,6 +216,11 @@ fn spec(kind: IconKind) -> ((f32, f32), (f32, f32), Vec<Shape>) {
         IconKind::CardSpeaker => ((24.0, 24.0), (18.0, 18.0), speaker(1.6)),
         IconKind::CardSpeakerMuted => ((24.0, 24.0), (18.0, 18.0), speaker_muted(1.6)),
         IconKind::CardWifi => ((24.0, 24.0), (18.0, 18.0), wifi()),
+        IconKind::CardHub => ((24.0, 24.0), (18.0, 18.0), vec![
+            stroke("M8.5 3.5 H15.5 A2.5 2.5 0 0 1 18 6 V18 A2.5 2.5 0 0 1 15.5 20.5 H8.5 A2.5 2.5 0 0 1 6 18 V6 A2.5 2.5 0 0 1 8.5 3.5 Z", TEXT, 1.6),
+            stroke("M10.5 17 H13.5", TEXT, 1.6),
+        ]),
+        IconKind::CardBluetooth => ((24.0, 24.0), (18.0, 18.0), vec![stroke("M7 7.5 L16.5 15.8 L12 20 V4 L16.5 8.2 L7 16.5", TEXT, 1.6)]),
         IconKind::Chevron => ((8.0, 12.0), (5.0, 8.0), vec![stroke("M2 1.5 L6.5 6 L2 10.5", DIM, 1.6)]),
         IconKind::Download => ((24.0, 24.0), (12.0, 12.0), vec![
             stroke("M12 3.5 V14.5 M7 10 L12 15 L17 10", GREEN, 2.2),

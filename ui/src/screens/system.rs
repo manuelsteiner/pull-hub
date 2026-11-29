@@ -7,7 +7,7 @@
 //! countdown) and the read-only Info page. The update is one pill,
 //! "Install update 0.3.2".
 
-use pull_core::ui::{CleanProgram, HotspotInfo, Power, SystemInfo, ThemeMode, Tile, UiEvent};
+use pull_core::ui::{CleanProgram, HotspotInfo, InfoCard, Power, SystemInfo, ThemeMode, Tile, UiEvent};
 
 use crate::theme::color::theme;
 
@@ -193,14 +193,34 @@ struct InfoRowView {
 }
 
 
-/// The Info page: the rows in cards (hub, network, devices), a list like
+/// An Info card: icon and name on top (one icon per kind, the right one
+/// shows), the rows under it.
+struct InfoCardView {
+    node: Node,
+    icons: Vec<Icon>,
+    name: Text,
+}
+
+/// The Info page: the rows in cards (Hub, Network, Devices), a list like
 /// Settings and Machine with the floating Back.
 struct InfoPage {
     page: Node,
     list: ScrollList,
-    cards: Vec<Node>,
+    cards: Vec<InfoCardView>,
     rows: Vec<InfoRowView>,
 }
+
+/// An Info card's icon for its kind.
+fn info_icon(k: InfoCard) -> IconKind {
+    match k {
+        InfoCard::Hub => IconKind::CardHub,
+        InfoCard::Network => IconKind::CardWifi,
+        InfoCard::Devices => IconKind::CardBluetooth,
+    }
+}
+
+/// An Info card's header (icon and name) from its top.
+const INFO_CARD_TOP: i32 = 16;
 
 /// The Info list starts here (under its title), like Settings.
 const INFO_HEAD: i32 = 72;
@@ -418,8 +438,15 @@ impl SystemCenter {
         let mut cards = Vec::new();
         for _ in 0..INFO_CARDS {
             let mut node = card(content, 0);
+            let mut icons: Vec<Icon> = InfoCard::ALL.iter().map(|k| Icon::new(&mut node, info_icon(*k))).collect();
+            let name = Text::new(&mut node, fonts.body13_medium, color::TEXT);
+            let lh = name.font.line_height;
+            for i in &mut icons {
+                let h = i.h;
+                i.place(PAD, INFO_CARD_TOP + (lh - h) / 2);
+            }
             node.set_hidden(true);
-            cards.push(node);
+            cards.push(InfoCardView { node, icons, name });
         }
         let mut rows = Vec::new();
         for _ in 0..INFO_ROWS {
@@ -877,15 +904,21 @@ impl SystemCenter {
         let fonts = self.fonts;
         let page = &mut self.info;
         let (lh_l, lh_v) = (fonts.small.line_height, fonts.body13.line_height);
-        let row_h = lh_v.max(lh_l) + 20;
+        let row_h = lh_v.max(lh_l) + 22;
         let mut y = INFO_HEAD;
         let mut ci = 0;
         let mut i = 0;
         while i < info.rows.len() && ci < page.cards.len() {
             let kind = info.rows[i].card;
             let c = &mut page.cards[ci];
-            c.set_hidden(false);
-            let mut ry = y + 4;
+            c.node.set_hidden(false);
+            for (k, ic) in InfoCard::ALL.iter().zip(c.icons.iter_mut()) {
+                ic.node().set_hidden(*k != kind);
+            }
+            let iw = c.icons.iter().map(|i| i.w).max().unwrap_or(0);
+            c.name.set_text(kind.title());
+            c.name.node().set_pos(PAD + iw + 10, INFO_CARD_TOP);
+            let mut ry = y + INFO_CARD_TOP + fonts.body13_medium.line_height + 8;
             let mut first = true;
             while i < info.rows.len() && info.rows[i].card == kind && i < page.rows.len() {
                 let (r, rv) = (&info.rows[i], &mut page.rows[i]);
@@ -914,14 +947,14 @@ impl SystemCenter {
                 ry += row_h;
                 i += 1;
             }
-            let h = ry + 4 - y;
-            c.set_pos(SIDE, y);
-            c.set_size(CW, h);
+            let h = ry + 8 - y;
+            c.node.set_pos(SIDE, y);
+            c.node.set_size(CW, h);
             y += h + GAP;
             ci += 1;
         }
         for c in &mut page.cards[ci..] {
-            c.set_hidden(true);
+            c.node.set_hidden(true);
         }
         for rv in &mut page.rows[i..] {
             rv.label.node().set_hidden(true);

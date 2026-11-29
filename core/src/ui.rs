@@ -161,6 +161,18 @@ pub enum InfoCard {
     Devices,
 }
 
+impl InfoCard {
+    pub const ALL: [InfoCard; 3] = [InfoCard::Hub, InfoCard::Network, InfoCard::Devices];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            InfoCard::Hub => "Hub",
+            InfoCard::Network => "Network",
+            InfoCard::Devices => "Devices",
+        }
+    }
+}
+
 /// One row of the read-only Info page ("Server", "pull.local").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InfoRow {

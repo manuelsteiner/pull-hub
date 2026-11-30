@@ -132,6 +132,8 @@ The step-by-step plan with console commands and expected results is
     the Micra refreshes its standby reading only now and then.
     Settled 2026-11-30 without the log: the number moves (93, 84, 81, 80 over the evening), just
     with a lag; the user is fine with that, so it stays. The log line stays too (cheap).
+  - 0.1.56 (same day, staging and production): "Get logs" counts as answered only once the
+    server took the log (913d2f3); the kitchen hub's open request should arrive by itself.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):

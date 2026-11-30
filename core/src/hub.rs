@@ -741,7 +741,7 @@ impl Hub {
     /// at the weight) and no manual arm.
     fn hold_to_start(&self) -> bool {
         // Not on a Micra that is heating, in standby or out of water: no shot then.
-        let cold = matches!(self.machine_line(), Some(MachineLine::Heating { .. } | MachineLine::Standby));
+        let cold = matches!(self.machine_line(), Some(MachineLine::Heating { .. } | MachineLine::Standby { .. }));
         let dry = self.problems_at(self.now).no_water;
         self.remote_available && self.links.problems().auto_stop() && !self.manual_armed && !cold && !dry
     }
@@ -1040,7 +1040,7 @@ impl Hub {
         }
         let s = &self.micra.status;
         match (s.on, s.coffee) {
-            (Some(false), _) => Some(MachineLine::Standby),
+            (Some(false), c) => Some(MachineLine::Standby { current: c.map(|c| whole(c.current)) }),
             (Some(true), Some(c)) if c.current + MICRA_HEATING_MARGIN < c.target => {
                 Some(MachineLine::Heating { current: whole(c.current), target: whole(c.target) })
             }

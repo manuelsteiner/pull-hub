@@ -228,8 +228,10 @@ pub enum MachineLine {
     Heating { current: u16, target: u16 },
     /// Just reached its target: a moment of green "Ready", then it folds away.
     Ready,
-    /// In standby: muted "Micra in standby".
-    Standby,
+    /// In standby: the ready screen gives way to the standby screen (the
+    /// drop, the coffee boiler cooling, "Micra in standby", hold to wake).
+    /// `current`: the boiler's last reading (whole °C), if the Micra gave one.
+    Standby { current: Option<u16> },
 }
 
 /// How far a backflush kind is from due (the server counts, `GET /hub/state`

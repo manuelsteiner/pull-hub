@@ -28,8 +28,6 @@ Nothing here is planned or designed yet. pull-web keeps its own list
   `POST /hub/runs`, see its docs/api.md, "Curves from a hub that only
   watched" (`ended` is `auto` or `manual` only). The hub side waits for
   the go on the watch and iPad work.
-- **A standby screen** in place of the ready screen while the Micra is in
-  standby (2026-11-30, mockups in progress).
 
 ## ShotStopper
 

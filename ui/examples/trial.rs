@@ -722,6 +722,34 @@ fn main() {
         ]);
         play_hub(&fb, &mut ui, "machine", 26_000, s);
     }
+    if run("standby") {
+        // The Micra in standby: the standby screen, the boiler cooling. A
+        // swipe does nothing, a short hold springs back, a full hold wakes it
+        // (the stand-in Micra reports on and heating), then Ready.
+        REFUSE.store(0, Ordering::Relaxed);
+        let micra = |on: bool, coffee: f32| {
+            Input::Micra(pull_core::micra::MicraStatus {
+                on: Some(on),
+                coffee: Some(pull_core::micra::Boiler { current: coffee, target: 93.0, enabled: true }),
+                steam: Some(pull_core::micra::Boiler { current: 60.0, target: 128.0, enabled: true }),
+                water: Some(true),
+                standby: Some(pull_core::micra::SmartStandby { enabled: true, minutes: 30, mode: pull_core::micra::StandbyMode::LastBrewing }),
+            })
+        };
+        let mut s = hub_boot(ALL_UP);
+        s.extend([
+            (2900, Step::Hub(Input::StopperRemote { available: true })),
+            (3000, Step::Hub(micra(false, 41.4))),
+            (5000, Step::Drag { a: (260, 250), b: (80, 252), ms: 300 }),
+            (6500, Step::Hub(micra(false, 40.2))),
+            (7000, Step::Drag { a: (184, 300), b: (184, 300), ms: 500 }),
+            (9000, Step::Drag { a: (184, 300), b: (184, 300), ms: 1100 }),
+            (11000, Step::Hub(micra(true, 47.0))),
+            (13000, Step::Hub(micra(true, 70.0))),
+            (15000, Step::Hub(micra(true, 93.0))),
+        ]);
+        play_hub(&fb, &mut ui, "standby", 20_000, s);
+    }
     if run("clean-flush") {
         let mut s = hub_boot(ALL_UP);
         s.extend([

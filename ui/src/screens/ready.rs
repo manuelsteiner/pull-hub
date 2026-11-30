@@ -7,6 +7,7 @@ use pull_core::ui::{BeanCard, CarouselPos, Direction, MachineLine, Notice, Probl
 
 use super::common::{breathe, drag_offset, BottomLine, IconKind, NumberUnit, Slide, Spring, SLIDE_OUT_MS, SWIPE_MIN};
 use super::fill::{self, HoldFill};
+use super::logo::{Logo, Renderer, CREMA_DASH, OUTLINE_DASH};
 use super::status::StatusRow;
 use crate::fonts::Fonts;
 use crate::lvx::{Node, Text, VCanvas};
@@ -27,6 +28,33 @@ const GRAMS_START_SCALE: f32 = 0.9;
 const MORPH_MS: u32 = 300;
 /// A notice ("Move the paddle back first") stays this long.
 const NOTICE_MS: u32 = 4_000;
+/// The bean column and the standby screen swap in this long: one fades
+/// out in the first half, the other in during the second (no overlap).
+const STANDBY_FADE_MS: u32 = 600;
+/// Hold to wake draws the drop like the wake animation (outline over the
+/// dim drop, then the crema curve; no fill disc): nothing for a tap, then
+/// drawn in this long. Let go early and it unwinds.
+const WAKE_DELAY_MS: u32 = 150;
+const WAKE_HOLD_MS: f32 = 900.0;
+const WAKE_BACK_MS: f32 = 300.0;
+/// The wake animation's proportions (outline 1.4 s, crema 1 s from 0.8 s,
+/// of 1.8 s).
+const WAKE_OUTLINE_END: f32 = 1.4 / 1.8;
+const WAKE_CREMA_START: f32 = 0.8 / 1.8;
+/// Drawn: the number warms to crema in this long, then the bean column
+/// comes back (once the Micra reports it is on).
+const WAKE_WARM_MS: u32 = 600;
+/// A release below this progress still counts as a tap.
+const WAKE_TAP_MAX: f32 = 0.2;
+
+/// What a hold that covered the screen asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldDone {
+    /// Start a shot (hold to start).
+    Start,
+    /// Wake the Micra (the standby screen).
+    Wake,
+}
 
 pub fn notice_text(n: Notice) -> &'static str {
     match n {
@@ -98,6 +126,24 @@ pub struct ReadyScreen {
     /// Last drawn bag scale and grams (opacity, scale, offset), to skip redundant redraws.
     bag_scale: Option<f32>,
     grams_look: Option<(f32, f32, f32)>,
+    /// The Micra in standby (with its boiler's last reading): the standby
+    /// screen shows in place of the bean column (`docs/micra.md`).
+    standby: Option<Option<u16>>,
+    /// The bean column's opacity (it fades out in the first half of the look).
+    col_opa: f32,
+    /// 0: the bean column, 1: the standby screen.
+    look: Tween,
+    sb: Node,
+    sb_logo: Logo,
+    sb_temp: NumberUnit,
+    /// Hold to wake: progress (0..1), the finger down since, last advanced.
+    wake_p: f32,
+    wake_down: Option<u32>,
+    wake_last: u32,
+    /// When the drop was fully drawn: the number warms.
+    waking: Option<u32>,
+    /// Last applied standby look (opacity, outline and crema offsets, warmth).
+    sb_drawn: Option<(f32, f32, f32, f32)>,
 }
 
 /// Prototype normal line height for a font (display px -> prototype px).
@@ -131,6 +177,23 @@ impl ReadyScreen {
         let bag_y = px(weight_top + 28.0) - MAX_H as i32 / 2;
         let mut bag = VCanvas::new(&mut root, (W - MAX_W as i32) / 2, bag_y, MAX_W, MAX_H);
         bag.node().set_hidden(true);
+        // The standby screen (`design/mockups/standby.html`, G): the drop at rest,
+        // the boiler cooling, "Micra in standby". Column (prototype px): drop
+        // 36 x 40.5, 18, number (line-height 1, 56), 10, label.
+        let mut sb = Node::container(&mut root, 0, 0, W, H);
+        let mut sb_label = Text::new(&mut sb, fonts.body13, color::MUTED);
+        sb_label.set_text("Micra in standby");
+        let scol = 40.5 + 18.0 + 56.0 + 10.0 + lh(&sb_label);
+        let stop = (292.0 - scol) / 2.0;
+        // The same stroke on screen as the wake logo's (1.5 at 64 wide).
+        // Vector: it draws the dim drop as a track under the outline.
+        let mut sb_logo = Logo::new(&mut sb, Renderer::Vector, pxf(120.0 - 18.0), pxf(stop), pxf(36.0), 1.5 * 64.0 / 36.0);
+        sb_logo.track_color = Some(color::DIM);
+        let sb_temp = NumberUnit::new(&mut sb, fonts.big, px(56.0), fonts.unit, "\u{b0}C", W / 2, px(stop + 40.5 + 18.0));
+        let label_y = px(stop + 40.5 + 18.0 + 56.0 + 10.0);
+        let lx = (W - sb_label.width()) / 2;
+        sb_label.node().set_pos(lx, label_y);
+        sb.set_hidden(true);
         let hint = BottomLine::new(&mut root, fonts.body);
         let status = StatusRow::new(&mut root, fonts);
         ReadyScreen {
@@ -167,6 +230,17 @@ impl ReadyScreen {
             bag_until: 0,
             bag_scale: None,
             grams_look: None,
+            standby: None,
+            col_opa: 1.0,
+            look: Tween::hold(0.0),
+            sb,
+            sb_logo,
+            sb_temp,
+            wake_p: 0.0,
+            wake_down: None,
+            wake_last: 0,
+            waking: None,
+            sb_drawn: None,
         }
     }
 
@@ -242,9 +316,16 @@ impl ReadyScreen {
         self.show_stop(now);
     }
 
-    /// Finger down at (x, y): starts the fill when holding starts shots.
+    /// Finger down at (x, y): starts the fill when holding starts shots,
+    /// or draws the drop on the standby screen.
     pub fn hold_press(&mut self, now: u32, x: i32, y: i32) {
-        if self.hold {
+        if self.standby.is_some() {
+            if self.waking.is_none() {
+                self.advance_wake(now);
+                self.wake_down = Some(now);
+                self.wake_last = now;
+            }
+        } else if self.hold {
             self.fill.press(now, x, y);
         }
     }
@@ -252,17 +333,78 @@ impl ReadyScreen {
     /// Finger up or away (a drag). Returns whether the touch was short
     /// enough to still count as a tap.
     pub fn hold_release(&mut self, now: u32) -> bool {
+        if self.wake_down.is_some() {
+            self.advance_wake(now);
+            self.wake_down = None;
+            return self.wake_p < WAKE_TAP_MAX;
+        }
         self.fill.release(now)
+    }
+
+    /// Hold to wake: draws while held (after the tap delay), unwinds when let go.
+    fn advance_wake(&mut self, now: u32) {
+        if self.waking.is_some() {
+            return;
+        }
+        match self.wake_down {
+            Some(d) => {
+                let from = self.wake_last.max(d + WAKE_DELAY_MS);
+                if now > from {
+                    self.wake_p = (self.wake_p + (now - from) as f32 / WAKE_HOLD_MS).min(1.0);
+                }
+            }
+            None => self.wake_p = (self.wake_p - now.saturating_sub(self.wake_last) as f32 / WAKE_BACK_MS).max(0.0),
+        }
+        self.wake_last = now;
     }
 
     pub fn hold(&self) -> bool {
         self.hold
     }
 
-    /// The Micra's line on the bottom line (`None`: the usual hint).
+    /// The Micra's line on the bottom line (`None`: the usual hint). In
+    /// standby the standby screen takes the bean column's place.
     pub fn set_machine(&mut self, now: u32, line: Option<MachineLine>) {
         self.machine = line;
+        let standby = match line {
+            Some(MachineLine::Standby { current }) => Some(current),
+            _ => None,
+        };
+        match (self.standby.is_some(), standby) {
+            (false, Some(_)) => {
+                // Into standby (or back, when waking did not take).
+                self.waking = None;
+                self.wake_p = 0.0;
+                self.wake_down = None;
+                self.wake_last = now;
+                self.fill.drain(now);
+                self.look = self.look.retarget(now, 1.0, STANDBY_FADE_MS, Ease::Ease);
+            }
+            (true, None) => {
+                // Awake: once the number has warmed, if it was held.
+                self.wake_down = None;
+                let at = self.waking.map_or(now, |w| (w + WAKE_WARM_MS).max(now));
+                self.look = Tween::new(at, STANDBY_FADE_MS, self.look.at(now), 0.0, Ease::Ease);
+            }
+            _ => {}
+        }
+        if let Some(c) = standby {
+            match c {
+                Some(t) => {
+                    self.sb_temp.set(&t.to_string());
+                    self.sb_temp.node().set_hidden(false);
+                }
+                // No reading: no number rather than a made-up one.
+                None => self.sb_temp.node().set_hidden(true),
+            }
+        }
+        self.standby = standby;
         self.show_stop(now);
+    }
+
+    /// The standby screen shows (or is on its way in).
+    pub fn in_standby(&self) -> bool {
+        self.standby.is_some()
     }
 
     /// A hub start did not happen: say why for a few seconds.
@@ -288,7 +430,7 @@ impl ReadyScreen {
                 (Some(IconKind::MachineHeating), heating.as_str(), color::CREMA)
             }
             (None, Some(MachineLine::Ready)) => (Some(IconKind::MachineReady), "Ready", color::GREEN),
-            (None, Some(MachineLine::Standby)) => (Some(IconKind::MachineStandby), "Micra in standby", color::MUTED),
+            (None, Some(MachineLine::Standby { .. })) => (None, "Hold to wake", color::MUTED),
             (None, None) => (None, hint, color::MUTED),
         };
         let changed = self.hint.text.text() != text;
@@ -326,6 +468,9 @@ impl ReadyScreen {
     /// Whether a tap at (x, y) is on the target weight (generous: the whole
     /// middle of the row, number and unit, with room above and below).
     pub fn target_hit(&self, x: i32, y: i32) -> bool {
+        if self.standby.is_some() {
+            return false;
+        }
         let (top, bottom) = (self.weight_y - px(10.0), self.weight_y + px(56.0 + 10.0));
         (x - W / 2).abs() <= px(70.0) && (top..bottom).contains(&y)
     }
@@ -392,7 +537,7 @@ impl ReadyScreen {
 
     /// The finger moved the carousel by `dx` display px.
     pub fn drag(&mut self, dx: i32) {
-        if self.trans.is_none() {
+        if self.trans.is_none() && self.standby.is_none() {
             self.spring = None;
             self.drag = Some(dx as f32 / crate::theme::SCALE);
         }
@@ -414,6 +559,7 @@ impl ReadyScreen {
     /// Place the sliding texts: `dx` in prototype px, `opa` for all three
     /// (the bag and the grams follow in `update_bag`).
     fn place(&mut self, dx: f32, opa: f32) {
+        let opa = opa * self.col_opa;
         for (t, top) in [(&mut self.tag, self.tag_y), (&mut self.name, self.name_y), (&mut self.origin, self.origin_y)] {
             let x = (W - t.width()) / 2;
             t.node().set_pos(x, top);
@@ -422,15 +568,57 @@ impl ReadyScreen {
         }
     }
 
-    /// Returns true once when holding covered the screen (hold to start).
-    pub fn update(&mut self, now: u32) -> bool {
+    /// Returns once what a hold that covered the screen asked for.
+    pub fn update(&mut self, now: u32) -> Option<HoldDone> {
+        let look = self.look.at(now);
+        self.col_opa = ((0.5 - look) * 2.0).clamp(0.0, 1.0);
         let (dx, o) = self.update_slide(now);
         self.update_bag(now, dx, o);
         self.status.update(now);
         self.weight.set(&format!("{}", self.grams.at(now).round() as i32));
         self.layout_dots(now);
+        self.update_standby(now, look);
         let _ = &self.grab;
-        self.update_hint(now)
+        let start = self.update_hint(now);
+        if self.standby.is_some() && self.waking.is_none() {
+            self.advance_wake(now);
+            if self.wake_down.is_some() && self.wake_p >= 1.0 {
+                // Drawn: the number warms, the Micra is switched on.
+                self.wake_down = None;
+                self.waking = Some(now);
+                self.show_stop(now);
+                return Some(HoldDone::Wake);
+            }
+        }
+        start.then_some(HoldDone::Start)
+    }
+
+    /// The standby screen: its opacity, the drop (dim; held, its outline
+    /// draws over it and then its crema curve, as when the hub wakes) and the
+    /// number (dim; warms to crema once drawn).
+    fn update_standby(&mut self, now: u32, look: f32) {
+        let p = self.wake_p;
+        let ol = OUTLINE_DASH * (1.0 - Ease::Ease.apply((p / WAKE_OUTLINE_END).min(1.0)));
+        let c = CREMA_DASH * (1.0 - Ease::Ease.apply(((p - WAKE_CREMA_START) / (1.0 - WAKE_CREMA_START)).clamp(0.0, 1.0)));
+        let warm = self.waking.map_or(0.0, |w| Tween::new(w, WAKE_WARM_MS, 0.0, 1.0, Ease::Ease).at(now));
+        // Faded out: back to rest for next time.
+        if look <= 0.0 && self.standby.is_none() {
+            self.waking = None;
+            self.wake_p = 0.0;
+        }
+        let key = (look, ol, c, warm);
+        if self.sb_drawn == Some(key) {
+            return;
+        }
+        self.sb_drawn = Some(key);
+        let o = ((look - 0.5) * 2.0).clamp(0.0, 1.0);
+        self.sb.set_hidden(o <= 0.0);
+        self.sb.set_opa(o);
+        self.sb_logo.draw(ol, c);
+        self.sb_temp.set_num_color(color::mix(color::DIM, color::CREMA, warm));
+        for d in &mut self.dots {
+            d.node.set_opa(self.col_opa);
+        }
     }
 
     /// The bag and the grams slide with the card. The bag waits while the
@@ -441,6 +629,7 @@ impl ReadyScreen {
             self.bag_until = now + BAG_HOLD_MS;
         }
         let p = self.bag_progress(now);
+        let o = o * self.col_opa;
         let grams = (p * o, GRAMS_START_SCALE + (1.0 - GRAMS_START_SCALE) * p, dx);
         if self.grams_look != Some(grams) {
             self.grams_look = Some(grams);

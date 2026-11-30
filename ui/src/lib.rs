@@ -32,7 +32,7 @@ use screens::{
     flush::FlushScreen,
     logo::Renderer,
     power::PowerConfirm,
-    ready::ReadyScreen,
+    ready::{HoldDone, ReadyScreen},
     shot::ShotScreen,
     system::{Page, SystemCenter, PULL_ZONE_PX},
     wake::WakeScreen,
@@ -489,7 +489,7 @@ impl Ui {
                     Some(TouchMode::Carousel) => {
                         // A swipe that would change the bean, but the list ends here.
                         let far = dx.abs() as f32 / theme::SCALE > screens::common::SWIPE_MIN;
-                        let past_end = far && self.carousel_at_end(dx) && matches!(self.current, Screen::Ready | Screen::Done);
+                        let past_end = far && self.carousel_at_end(dx) && (self.current == Screen::Done || (self.current == Screen::Ready && !self.ready.in_standby()));
                         let swipe = match self.current {
                             Screen::Ready => self.ready.release(now, dx),
                             Screen::Done => {
@@ -594,8 +594,12 @@ impl Ui {
                 // under the shade, and every change would redraw the screen).
                 Screen::Ready if behind => {}
                 Screen::Ready => {
-                    if self.ready.update(now) && self.current == Screen::Ready {
-                        self.events.push(UiEvent::HoldStart);
+                    match self.ready.update(now) {
+                        _ if self.current != Screen::Ready => {}
+                        Some(HoldDone::Start) => self.events.push(UiEvent::HoldStart),
+                        // Hold to wake on the standby screen: switch the Micra on.
+                        Some(HoldDone::Wake) => self.events.push(UiEvent::Machine(pull_core::micra::MicraCmd::Power(true))),
+                        None => {}
                     }
                 }
                 Screen::Shot => {

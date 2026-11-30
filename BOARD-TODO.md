@@ -242,6 +242,10 @@ The step-by-step plan with console commands and expected results is
   - then the commands, one at a time (ask first: they switch the machine): power, coffee
     target, steam on/off, steam level, smart standby;
   - heating on the ready screen's bottom line, Ready, standby; no hold to start then;
+  - the standby screen (2026-11-30, trial `standby`): does `boilers` still report the coffee
+    boiler in standby, and does it fall as it cools (else hide the number); hold to wake
+    switches it on (ask first) and the beans come back with "Heating"; frame rate of the
+    drop drawing in;
   - Machine page frame rate and touch areas.
 - [x] **No-reed fallback removed** (2026-11-29): the reed switch works on the kitchen hub
       (paddle shots time from it). Gone: `core/src/no_reed.rs`, the routing in

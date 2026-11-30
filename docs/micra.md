@@ -51,7 +51,15 @@ and disconnect (1-2 s each).
   without water).
 - **Ready screen's bottom line** (changed 2026-11-28: where the action is, and it keeps the
   status row for problems): "Heating 47 → 93 °C" (crema, thermometer), then a moment of
-  green "Ready" (check) and the usual hint again. Standby: muted "Micra in standby".
+  green "Ready" (check) and the usual hint again.
+- **Standby screen** (2026-11-30, `design/mockups/standby.html`, G): in standby the ready
+  screen's bean column gives way to the drop at rest (dim), the coffee boiler's last reading
+  big and dim (it falls as it cools; no number without a reading) and "Micra in standby";
+  the bottom line says "Hold to wake". Holding draws the drop like the wake animation
+  (outline over the dim drop, then the crema curve, 0.9 s; let go early and it unwinds; no
+  fill disc), the number warms to crema, the hub switches the Micra on, and the bean column
+  comes back with "Heating 40 → 93 °C". Swipes and the target tap do nothing meanwhile; the
+  status row, the system center and sleep are as usual.
 - **No hold to start** while it heats, is in standby or has no water (no shot then anyway).
 - **System center**: the Clean tile becomes **Machine** (Micra outline icon, same line style)
   once the server has a token. Its page (the cleaning rows did not fit under five machine

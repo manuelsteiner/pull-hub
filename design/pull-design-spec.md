@@ -213,8 +213,8 @@ Clean once the server has the Micra's token) with its page (power, coffee temper
 steam, steam level, smart standby, and a Cleaning row to the Clean page); "No water" in
 the status row (a problem, amber, tank icon); heating ("Heating 47 → 93 °C", crema,
 thermometer), a moment of green "Ready" with the done sound (heard from across the kitchen
-after switching the Micra on from the hub), and muted "Micra in standby" on the ready screen's
-bottom line, where the hint is; no hold to start while it heats, sleeps or has no water.
+after switching the Micra on from the hub), and in standby the standby screen in place of the
+bean column (the drop, the boiler cooling, "Micra in standby", hold to wake); no hold to start while it heats, sleeps or has no water.
 The Machine page has no mockup yet: rows like the Clean page, controls in the menu's pill
 style (`ui/src/screens/machine.rs`, trial scenario `machine`).
 

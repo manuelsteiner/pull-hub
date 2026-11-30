@@ -1141,7 +1141,10 @@ mod micra {
         s.send(Input::Micra(status(true, 93.0, true)));
         assert!(lines(&s).is_empty());
         s.send(Input::Micra(status(false, 60.0, true)));
-        assert_eq!(lines(&s), vec![Some(MachineLine::Standby)]);
+        assert_eq!(lines(&s), vec![Some(MachineLine::Standby { current: Some(60) })]);
+        // The standby screen shows the boiler cooling.
+        s.send(Input::Micra(status(false, 58.6, true)));
+        assert_eq!(*lines(&s).last().unwrap(), Some(MachineLine::Standby { current: Some(59) }));
         // Out of reach: nothing to say any more.
         s.send(Input::MicraLink(LinkState::NotFound));
         assert_eq!(*lines(&s).last().unwrap(), None);

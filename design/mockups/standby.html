@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Standby, combined</title>
+<style>
+.dev{--bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--crema:#C9A97A;--green:#A9C9A4}
+body.light .dev{--bg:#F4F1EA;--text:#1C1A17;--muted:#6B665E;--dim:#8F897F;--crema:#9C7440;--green:#4C7547}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui);padding:4px 0 16px;display:flex;flex-direction:column;align-items:center}
+p.sub{font-size:12px;color:var(--muted-foreground);margin:0 0 12px;text-align:center;max-width:640px;line-height:1.5}
+.bar{display:flex;gap:8px;margin-bottom:16px}
+button{font:inherit;font-size:12px;padding:6px 12px;background:var(--secondary);color:var(--secondary-foreground);border:1px solid var(--border);border-radius:8px;cursor:pointer}
+.grid{display:flex;flex-wrap:wrap;gap:28px;justify-content:center}
+.cell{display:flex;flex-direction:column;align-items:center;gap:8px;width:250px}
+.cell b{font-size:12px;font-weight:500}
+.note{font-size:11px;color:var(--muted-foreground);text-align:center;line-height:1.45}
+.dev{position:relative;width:240px;height:292px;background:var(--bg);border-radius:30px;overflow:hidden;border:6px solid #2a2a28;color:var(--text);cursor:pointer;user-select:none;touch-action:none}
+.layer{position:absolute;inset:0;transition:opacity .5s ease}
+.c{position:absolute;left:0;right:0;text-align:center}
+.tn{font-variant-numeric:tabular-nums}
+.hint{position:absolute;left:0;right:0;bottom:16px;display:flex;justify-content:center;gap:6px;font-size:11px;color:var(--muted)}
+.breathe{animation:br 2.6s ease-in-out infinite}@keyframes br{0%,100%{opacity:1}50%{opacity:.35}}
+.big{font-size:46px;line-height:1}.big .u{font-size:15px;color:var(--muted);margin-left:3px}
+.dots{display:flex;gap:5px;justify-content:center}.dots i{width:4px;height:4px;border-radius:2px;background:var(--dim)}.dots i.on{background:var(--text)}
+</style></head><body>
+<p class="sub">The drop, the boiler cooling and the hold, together. Press and hold a screen: the drop fills with crema in 0.6 s, letting go early drains it back. Full: the number turns crema, the drop becomes the wake logo, then "Waking the Micra", the ready screen heating, and Ready.</p>
+<div class="bar"><button id="reset">Back to standby</button><button id="theme">Light theme</button></div>
+<div class="grid" id="grid"></div>
+<script>
+const DROP='M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z', ARC='M24 46 a8 8 0 0 0 8 8';
+const THERMO='<svg width="8" height="14" viewBox="0 0 16 28"><path d="M5.5 17.3 V5 A2.5 2.5 0 0 1 10.5 5 V17.3 A5 5 0 1 1 5.5 17.3 Z" fill="none" stroke="var(--crema)" stroke-width="2"/><circle cx="8" cy="21.2" r="3" fill="var(--crema)"/><path d="M8 10 V19" stroke="var(--crema)" stroke-width="2"/></svg>';
+const READY=`<div class="c" style="top:62px;font-size:9px;letter-spacing:.12em;color:var(--muted)">FROM YOUR PHONE</div>
+ <div class="c" style="top:78px;font-size:17px">Gatomboya</div><div class="c" style="top:100px;font-size:10px;color:var(--muted)">Kenya, washed</div>
+ <div class="c tn" style="top:124px"><span class="big">36<span class="u">g</span></span></div>
+ <div class="c" style="top:184px"><div class="dots"><i></i><i></i><i class="on"></i><i></i><i></i></div></div>
+ <div class="hint ready-line">${THERMO}<span class="tn" style="color:var(--crema)">Heating <span class="t">47</span> → 93 °C</span></div>`;
+const V=[
+ {name:'G · Drop above the temperature',lay:'g',note:'The drop small at the top, the boiler temperature big and muted, falling while it sleeps (read every 10 s), "Micra in standby" under it. Holding fills the drop; the number turns crema and becomes the heating line\'s start.'},
+ {name:'H · Temperature first',lay:'h',note:'The same parts with the number leading: "Micra in standby" as the line above, the drop small just above "Hold to wake". The whole screen takes the hold in both.'},
+];
+const H=56, TOP=6; // drop spans y 6..62
+const grid=document.getElementById('grid'); let n=0;
+const cells=V.map(v=>{
+ const id='cl'+(n++);
+ const drop=(x,y,w)=>`<svg class="c" style="top:${y}px;left:${x}px;right:auto;overflow:visible" width="${w}" height="${w*72/64}" viewBox="0 0 64 72">
+   <defs><clipPath id="${id}"><path d="${DROP}"/></clipPath></defs>
+   <g clip-path="url(#${id})"><rect class="lvl" x="0" width="64" y="62" height="${H}" fill="none"/><rect class="fill" x="0" width="64" y="62" height="${H}" fill="var(--crema)"/></g>
+   <path class="o" d="${DROP}" fill="none" stroke="var(--dim)" stroke-width="${1.5*64/w}"/>
+   <path class="a" d="${ARC}" fill="none" stroke="var(--crema)" stroke-width="${1.5*64/w}" stroke-linecap="round" stroke-dasharray="14" stroke-dashoffset="14"/></svg>`;
+ const temp=y=>`<div class="c tn" style="top:${y}px"><span class="big tmp" style="color:var(--dim)"><span class="t">41</span><span class="u">°C</span></span></div>`;
+ const html=v.lay==='g'
+  ? drop(102,58,36)+temp(116)+`<div class="c" style="top:176px;font-size:14px;color:var(--muted)">Micra in standby</div><div class="hint breathe">Hold to wake</div>`
+  : `<div class="c" style="top:74px;font-size:14px;color:var(--muted)">Micra in standby</div>`+temp(104)+drop(109,182,22)+`<div class="hint breathe">Hold to wake</div>`;
+ const cell=document.createElement('div');cell.className='cell';
+ cell.innerHTML=`<b>${v.name}</b><div class="dev"><div class="layer sb"></div><div class="layer rd" style="opacity:0;pointer-events:none"></div></div><span class="note">${v.note}</span>`;
+ grid.appendChild(cell);
+ const dev=cell.querySelector('.dev'),sb=cell.querySelector('.sb'),rd=cell.querySelector('.rd');
+ const st={v,html,sb,rd,busy:false,timers:[],warm:0,p:0};
+ const q=s=>sb.querySelector(s);
+ const setFill=p=>{st.p=p;const y=62-H*p;q('.fill').setAttribute('y',y)};
+ const setLvl=()=>{q('.lvl').setAttribute('y',62-H*st.warm)};
+ st.init=()=>{sb.innerHTML=html;setLvl();setFill(0)};
+ st.init();
+ const wake=()=>{st.busy=true;
+  q('.fill').style.transition='opacity .5s';q('.fill').style.opacity=0;q('.lvl').style.opacity=0;
+  q('.tmp').style.transition='color .6s';q('.tmp').style.color='var(--crema)';q('.o').style.transition='stroke .6s';q('.o').style.stroke='var(--text)';
+  q('.a').style.transition='stroke-dashoffset .8s ease .2s';q('.a').style.strokeDashoffset=0;
+  q('.hint').classList.remove('breathe');q('.hint').style.opacity=0;
+  st.timers.push(setTimeout(()=>{sb.style.opacity=0;
+   rd.innerHTML='<div class="c" style="top:130px;font-size:12px;color:var(--muted)">Waking the Micra</div>';rd.style.opacity=1;
+   st.timers.push(setTimeout(()=>{rd.style.opacity=0;st.timers.push(setTimeout(()=>{rd.innerHTML=READY;rd.style.opacity=1;
+    let c=+q('.t').textContent;const tt=rd.querySelector('.t');tt.textContent=c;
+    const iv=setInterval(()=>{c++;tt.textContent=c;if(c>=93){clearInterval(iv);rd.querySelector('.ready-line').innerHTML='<svg width="12" height="12" viewBox="0 0 16 16"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="color:var(--green)">Ready</span>'}},70);
+    st.timers.push(iv)},400))},1300))},1200))};
+ let t0=0,p0=0,raf=0,anim=0;
+ const step=()=>{const p=Math.min(1,p0+(performance.now()-t0)/600);setFill(p);if(p>=1){t0=0;wake()}else raf=requestAnimationFrame(step)};
+ dev.addEventListener('pointerdown',()=>{if(st.busy)return;cancelAnimationFrame(anim);t0=performance.now();p0=Math.max(st.p,st.warm);raf=requestAnimationFrame(step)});
+ const up=()=>{if(!t0)return;cancelAnimationFrame(raf);t0=0;const from=st.p,s=performance.now();
+  const back=()=>{const k=Math.min(1,(performance.now()-s)/350),e=1-Math.pow(1-k,3);setFill(from*(1-e));if(k<1)anim=requestAnimationFrame(back)};anim=requestAnimationFrame(back)};
+ dev.addEventListener('pointerup',up);dev.addEventListener('pointerleave',up);
+ return st});
+document.getElementById('reset').onclick=()=>cells.forEach(st=>{st.timers.forEach(t=>{clearTimeout(t);clearInterval(t)});st.timers=[];st.busy=false;st.sb.style.opacity=1;st.rd.style.opacity=0;st.rd.innerHTML='';st.init()});
+document.getElementById('theme').onclick=e=>{const l=document.body.classList.toggle('light');e.target.textContent=l?'Dark theme':'Light theme'};
+setInterval(()=>cells.forEach(st=>{const t=st.sb.querySelector('.t');if(t&&!st.busy&&+t.textContent>30)t.textContent=+t.textContent-1}),4000);
+</script></body></html>

@@ -186,10 +186,14 @@ log list; before that only request and crash, and "soak test" was refused),
 one hub in an hour (the hub drops it, no retry).
 
 - `request`: `/hub/state` carries `logs_wanted` (unix seconds, set by "Get
-  logs" on the hub's page; null otherwise). The hub sends once per new value
-  (the last one answered is stored, NVS `logs_at`); the upload clears it on
-  the server. A listening hub sees it within seconds through `/hub/events`,
-  a sleeping one at its next wake.
+  logs" on the hub's page; null otherwise). The hub sends once per new value:
+  it stores the value as answered (NVS `logs_at`) only when the server took
+  the log (201), and until then tries again at each state fetch, up to 3
+  times per boot (an upload cut off by sleep, 2026-11-30, was lost before).
+  The upload clears it on the server. A listening hub sees it within seconds
+  through `/hub/events`, a sleeping one at its next wake. The log is the
+  current boot's: deep sleep is a restart, so what the hub logged before it
+  slept is gone (only a crash keeps its last 2 KB). Fetch it while awake.
 - `crash`: after a restart by a panic or a watchdog the hub sends once by
   itself, when the server first answers. The text then starts with the core
   dump's summary (panic reason, task, PC, backtrace addresses; decode them

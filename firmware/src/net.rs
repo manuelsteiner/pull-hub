@@ -53,6 +53,9 @@ pub const KEY_TOKEN: &str = "token";
 pub const KEY_UPDATES: &str = "updates";
 /// The last `logs_wanted` the hub answered (unix seconds, as text).
 const KEY_LOGS_AT: &str = "logs_at";
+/// Uploads per "Get logs" in one boot before the hub gives up on it (the
+/// server allows 30 an hour; a new boot or a new request tries again).
+const LOGS_TRIES: u8 = 3;
 
 const HOTSPOT_SSID: &str = "PULL-setup";
 const STATE_EVERY_MS: u64 = 5 * 60_000;
@@ -273,6 +276,8 @@ struct Net {
     hotspot: Option<Hotspot>,
     /// The last "Get logs" answered (the server's `logs_wanted`, stored).
     logs_answered: Option<i64>,
+    /// The request being tried and how often (this boot).
+    logs_tries: (i64, u8),
     /// After a crash restart: send the log once the server answers.
     crash_log: bool,
 }
@@ -338,6 +343,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         downloaded,
         hotspot: None,
         logs_answered: None,
+        logs_tries: (0, 0),
         crash_log: crate::logs::after_crash(),
     };
     net.logs_answered = net.settings.get_str(KEY_LOGS_AT).and_then(|v| v.parse().ok());
@@ -496,10 +502,19 @@ impl Net {
                         self.saved_version = Some(st.version.clone());
                     }
                     bags::sync(&st.images(), |path| fetch_image(&self.creds, path), |i| self.send(NetEvent::Input(i)));
+                    // Answered (stored) only once the server took the log: it
+                    // keeps asking until then, so a cut-off upload (the hub
+                    // went to sleep mid-send, 2026-11-30) is tried again at
+                    // the next state fetch, up to LOGS_TRIES times per request.
                     if let Some(t) = st.logs_wanted.filter(|t| self.logs_answered.is_none_or(|a| *t > a)) {
-                        self.logs_answered = Some(t);
-                        self.settings.set_str(KEY_LOGS_AT, &t.to_string());
-                        self.send_logs("request");
+                        let tries = if self.logs_tries.0 == t { self.logs_tries.1 } else { 0 };
+                        if tries < LOGS_TRIES {
+                            self.logs_tries = (t, tries + 1);
+                            if self.send_logs("request") {
+                                self.logs_answered = Some(t);
+                                self.settings.set_str(KEY_LOGS_AT, &t.to_string());
+                            }
+                        }
                     }
                     if std::mem::take(&mut self.crash_log) && self.send_logs("crash") {
                         crate::logs::core_dump_sent();
@@ -517,7 +532,7 @@ impl Net {
     }
 
     /// `POST /hub/logs` (`docs/hub-api.md`); true when the server took it.
-    /// Not retried: a later "Get logs" asks again.
+    /// A request is retried at the next state fetch (see `fetch_state`).
     fn send_logs(&mut self, reason: &str) -> bool {
         let micra = self.settings.get_str(crate::settings::MICRA_TOKEN).unwrap_or_default();
         let body = crate::logs::collect(reason, &[&self.creds.pass, &self.creds.token, &micra]);

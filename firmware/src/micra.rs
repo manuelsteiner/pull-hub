@@ -105,6 +105,9 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
     let mut link = LinkState::NoToken;
     let mut next = Instant::now() + Duration::from_secs(3); // let the ShotStopper go first
     let mut last_end = Instant::now();
+    // The last mode and coffee boiler logged (whole °C): one line per change,
+    // so the logs show how the boiler cools in standby.
+    let mut logged: Option<(Option<bool>, Option<u16>)> = None;
     let report = |l: LinkState, link: &mut LinkState| {
         if l != *link {
             *link = l;
@@ -154,6 +157,19 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
         match outcome {
             Ok(Visit::Read(s)) => {
                 link = LinkState::Ok;
+                let now = (s.on, s.coffee.map(|c| (c.current.max(0.0) + 0.5) as u16));
+                if logged != Some(now) {
+                    logged = Some(now);
+                    let mode = match s.on {
+                        Some(true) => "on",
+                        Some(false) => "standby",
+                        None => "mode unknown",
+                    };
+                    match s.coffee {
+                        Some(c) => info!("Micra: {mode}, coffee boiler {:.1} / {:.1} °C", c.current, c.target),
+                        None => info!("Micra: {mode}, no coffee boiler reading"),
+                    }
+                }
                 let _ = inputs.send(Input::Micra(s));
             }
             Ok(Visit::Link(l)) => {

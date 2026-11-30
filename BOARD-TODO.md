@@ -126,6 +126,10 @@ The step-by-step plan with console commands and expected results is
     run 10. 0.1.52 to production 2026-11-30 (staging soak run 11 passed).
   - 0.1.53 (standby screen) to staging and production 2026-11-30 at the user's request,
     before the bench check of the standby screen and without a soak run.
+  - Standby on the kitchen hub works (wake, heating). The number lagged: standby showed 81,
+    the first reading after switching on 78; the user saw 93 for a while before. 0.1.54
+    (same day) logs `Micra: <mode>, coffee boiler x / y °C` on each change, to see whether
+    the Micra refreshes its standby reading only now and then.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):

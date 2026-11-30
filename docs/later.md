@@ -18,6 +18,16 @@ Nothing here is planned or designed yet. pull-web keeps its own list
   25 frames/s because LVGL blends the bag's alpha channel every frame
   (BOARD-TODO, run 8). Looks fine on the board; the fix is in BOARD-TODO
   if it ever stops looking fine.
+- **Curves for runs the hub didn't start** (for the watch and iPad apps,
+  decided 2026-11-30, `pull-app-notes.md`, "A watch-started shot while the
+  watch sleeps"). Whoever starts a shot owns it; a watch that drops to
+  wrist-down can't follow FF1A at 10 Hz. The hub is connected for the whole
+  run, so it uploads the samples of runs it saw but didn't start (start,
+  duration, samples; no shot record), and pull-web attaches them to the
+  owner's record like a held rating. Endpoint still to be proposed by
+  pull-web.
+- **A standby screen** in place of the ready screen while the Micra is in
+  standby (2026-11-30, mockups in progress).
 
 ## ShotStopper
 

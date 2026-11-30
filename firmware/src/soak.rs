@@ -22,7 +22,8 @@
 //! Battery run (console `soak battery`, 2026-11-30): the same machinery as a
 //! long test of the battery. Two to three sessions a day (a timer wake every
 //! 7-11 h), each like a coffee: a few swipes, a simulated shot, sometimes the
-//! Machine or Info page, then nothing, so the user's idle sleep ends it. No
+//! Machine or Info page, then 30 s of nothing and the sleep (an idle sleep,
+//! whatever the hub's own automatic sleep is set to). No
 //! theme switches, no hotspot. It never connects to a ShotStopper (it would
 //! set the real one's target) and never visits the Micra (the kitchen hub
 //! uses both); the ShotStopper scan still runs, as for a hub out of range.
@@ -56,6 +57,8 @@ const BATTERY: u32 = 0x4241_5454;
 const BATTERY_SESSIONS: u32 = 10_000;
 /// Asleep between a battery run's sessions: 7-11 h, 2-3 sessions a day.
 const BATTERY_GAP_S: (u32, u32) = (7 * 3600, 11 * 3600);
+/// A battery run's session sleeps this long after its last step (an idle sleep).
+const BATTERY_IDLE_MS: u64 = 30_000;
 /// Sessions kept in the battery table (more than a full battery's worth).
 const BATTERY_ROWS: usize = 64;
 const TREND_LEN: usize = 256;
@@ -256,7 +259,7 @@ pub fn note_battery(unix: i64, mv: u16, percent: Option<u8>, awake_s: u32) {
 fn battery_table() -> String {
     let n = DONE.load(Relaxed) as usize;
     let first = n.saturating_sub(BATTERY_ROWS);
-    let t0 = BATTERY_TABLE[first % BATTERY_ROWS][0].load(Relaxed);
+    let t0 = if n > 0 { BATTERY_TABLE[first % BATTERY_ROWS][0].load(Relaxed) } else { 0 };
     let mut out = format!("battery run: {n} sessions, {} shots; first row at Unix {t0}\n  session    hours     mV    %   awake\n", SHOTS.load(Relaxed));
     for i in first..n {
         let row = &BATTERY_TABLE[i % BATTERY_ROWS];
@@ -398,7 +401,13 @@ pub fn session() -> Vec<(u64, Step)> {
             add(&mut s, &mut t, if kind == KIND_MACHINE { tap(75, 145) } else { tap(295, 145) }, 2_000);
             add(&mut s, &mut t, push_up, 2_000);
         }
-        return s; // no End: the idle sleep
+        // Then 30 s of nothing, as the user's idle sleep would, and the
+        // sleep (whatever the hub's automatic sleep is set to).
+        add(&mut s, &mut t, Step::End, 0);
+        if let Some(last) = s.last_mut() {
+            last.0 += BATTERY_IDLE_MS;
+        }
+        return s;
     }
     // Bean swipes, both ways (bag images decode).
     for _ in 0..r.range(1, 4) {

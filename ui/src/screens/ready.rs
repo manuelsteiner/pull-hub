@@ -48,7 +48,7 @@ const WAKE_WARM_MS: u32 = 600;
 /// (about as long as the wake animation shows the whole logo).
 const WAKE_SHOW_MS: u32 = 1_000;
 /// The standby drop's width (prototype px; the logo's viewBox is 64 x 72).
-const SB_DROP_W: f32 = 36.0;
+const SB_DROP_W: f32 = 44.0;
 /// A release below this progress still counts as a tap.
 const WAKE_TAP_MAX: f32 = 0.2;
 

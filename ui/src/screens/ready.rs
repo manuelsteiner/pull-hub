@@ -44,6 +44,11 @@ const WAKE_CREMA_START: f32 = 0.8 / 1.8;
 /// Drawn: the number warms to crema in this long, then the bean column
 /// comes back (once the Micra reports it is on).
 const WAKE_WARM_MS: u32 = 600;
+/// The finished drop stays this long before the bean column comes back
+/// (about as long as the wake animation shows the whole logo).
+const WAKE_SHOW_MS: u32 = 1_000;
+/// The standby drop's width (prototype px; the logo's viewBox is 64 x 72).
+const SB_DROP_W: f32 = 36.0;
 /// A release below this progress still counts as a tap.
 const WAKE_TAP_MAX: f32 = 0.2;
 
@@ -179,18 +184,19 @@ impl ReadyScreen {
         bag.node().set_hidden(true);
         // The standby screen (`design/mockups/standby.html`, G): the drop at rest,
         // the boiler cooling, "Micra in standby". Column (prototype px): drop
-        // 36 x 40.5, 18, number (line-height 1, 56), 10, label.
+        // SB_DROP_W wide, 18, number (line-height 1, 56), 10, label.
         let mut sb = Node::container(&mut root, 0, 0, W, H);
         let mut sb_label = Text::new(&mut sb, fonts.body13, color::MUTED);
         sb_label.set_text("Micra in standby");
-        let scol = 40.5 + 18.0 + 56.0 + 10.0 + lh(&sb_label);
+        let drop_h = SB_DROP_W * 72.0 / 64.0;
+        let scol = drop_h + 18.0 + 56.0 + 10.0 + lh(&sb_label);
         let stop = (292.0 - scol) / 2.0;
         // The same stroke on screen as the wake logo's (1.5 at 64 wide).
         // Vector: it draws the dim drop as a track under the outline.
-        let mut sb_logo = Logo::new(&mut sb, Renderer::Vector, pxf(120.0 - 18.0), pxf(stop), pxf(36.0), 1.5 * 64.0 / 36.0);
+        let mut sb_logo = Logo::new(&mut sb, Renderer::Vector, pxf(120.0 - SB_DROP_W / 2.0), pxf(stop), pxf(SB_DROP_W), 1.5 * 64.0 / SB_DROP_W);
         sb_logo.track_color = Some(color::DIM);
-        let sb_temp = NumberUnit::new(&mut sb, fonts.big, px(56.0), fonts.unit, "\u{b0}C", W / 2, px(stop + 40.5 + 18.0));
-        let label_y = px(stop + 40.5 + 18.0 + 56.0 + 10.0);
+        let sb_temp = NumberUnit::new(&mut sb, fonts.big, px(56.0), fonts.unit, "\u{b0}C", W / 2, px(stop + drop_h + 18.0));
+        let label_y = px(stop + drop_h + 18.0 + 56.0 + 10.0);
         let lx = (W - sb_label.width()) / 2;
         sb_label.node().set_pos(lx, label_y);
         sb.set_hidden(true);
@@ -383,7 +389,7 @@ impl ReadyScreen {
             (true, None) => {
                 // Awake: once the number has warmed, if it was held.
                 self.wake_down = None;
-                let at = self.waking.map_or(now, |w| (w + WAKE_WARM_MS).max(now));
+                let at = self.waking.map_or(now, |w| (w + WAKE_SHOW_MS).max(now));
                 self.look = Tween::new(at, STANDBY_FADE_MS, self.look.at(now), 0.0, Ease::Ease);
             }
             _ => {}

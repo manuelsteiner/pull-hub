@@ -279,6 +279,12 @@ The step-by-step plan with console commands and expected results is
       with the certificate bundle and the HTTP fallback (board-test-plan 8).
 - [x] The ShotStopper's FF19 update status on the Info page: the Stopper row shows the
       versions and the update state (0.1.37 on).
+- [ ] **Battery run** (dev board, `soak battery`, c80c496 cable build = 0.1.56 plus the run):
+  started 2026-11-30 23:27 CET at 100 % (4051 mV), USB unplugged after session 1. A session
+  like a coffee every 7-11 h (swipes, a simulated shot saved to staging, sometimes Machine or
+  Info, 30 s idle, sleep; ~80 s awake), no ShotStopper connection, no Micra visits. Each wake
+  sends the battery table to staging (hub logs, reason `battery`). Runs until the battery is
+  empty; expected ~4-5 days. No hub/dev release meanwhile (the board would install it).
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

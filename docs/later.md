@@ -24,8 +24,10 @@ Nothing here is planned or designed yet. pull-web keeps its own list
   wrist-down can't follow FF1A at 10 Hz. The hub is connected for the whole
   run, so it uploads the samples of runs it saw but didn't start (start,
   duration, samples; no shot record), and pull-web attaches them to the
-  owner's record like a held rating. Endpoint still to be proposed by
-  pull-web.
+  owner's record like a held rating. pull-web's side is live (24411a2):
+  `POST /hub/runs`, see its docs/api.md, "Curves from a hub that only
+  watched" (`ended` is `auto` or `manual` only). The hub side waits for
+  the go on the watch and iPad work.
 - **A standby screen** in place of the ready screen while the Micra is in
   standby (2026-11-30, mockups in progress).
 

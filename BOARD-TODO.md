@@ -130,6 +130,8 @@ The step-by-step plan with console commands and expected results is
     the first reading after switching on 78; the user saw 93 for a while before. 0.1.54
     (same day) logs `Micra: <mode>, coffee boiler x / y °C` on each change, to see whether
     the Micra refreshes its standby reading only now and then.
+    Settled 2026-11-30 without the log: the number moves (93, 84, 81, 80 over the evening), just
+    with a lag; the user is fine with that, so it stays. The log line stays too (cheap).
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):
@@ -248,10 +250,9 @@ The step-by-step plan with console commands and expected results is
   - then the commands, one at a time (ask first: they switch the machine): power, coffee
     target, steam on/off, steam level, smart standby;
   - heating on the ready screen's bottom line, Ready, standby; no hold to start then;
-  - the standby screen (2026-11-30, trial `standby`): does `boilers` still report the coffee
-    boiler in standby, and does it fall as it cools (else hide the number); hold to wake
-    switches it on (ask first) and the beans come back with "Heating"; frame rate of the
-    drop drawing in;
+  - [x] the standby screen (2026-11-30, trial `standby`; on the kitchen hub since 0.1.53):
+    the boiler reading in standby falls as it cools, with a lag of a few degrees; hold to
+    wake switches it on and the beans come back with "Heating";
   - Machine page frame rate and touch areas.
 - [x] **No-reed fallback removed** (2026-11-29): the reed switch works on the kitchen hub
       (paddle shots time from it). Gone: `core/src/no_reed.rs`, the routing in

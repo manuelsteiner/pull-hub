@@ -761,4 +761,24 @@ fn main() {
             (7110, ready.clone()),
         ]);
     }
+    if run("shot-done") {
+        // For sharing: a shot's clock from 20.0 s (latched; the paddle hint is
+        // gone by 25 s, cut the frames there), then the done screen with the
+        // pull curve, then back to ready.
+        let mut c = pull_core::curve::Curve::new();
+        pull_core::curve::sample_shot(286).into_iter().for_each(|(q, t, w)| c.push(q, t, w));
+        let curve = c.view(286);
+        let mut s = vec![
+            (0, UiCommand::ShotStart { mode: ShotMode::Warm, target_g: 36 }),
+            (0, UiCommand::ShotPhase(ShotPhase::Latched)),
+        ];
+        for i in 200..=286u32 {
+            s.push(((i - 200) * 100, UiCommand::ShotClock { tenths: i }));
+        }
+        let done = 8800;
+        s.push((done, UiCommand::Done { tenths: 286, yield_dg: Some(362), bean_name: "Gatomboya".into(), saved: SaveState::Server, prev_tenths: Some(277), curve }));
+        s.push((done + 7110, ready.clone()));
+        s.sort_by_key(|(t, _)| *t);
+        play(&fb, &mut ui, "shot-done", done + 8400, s);
+    }
 }

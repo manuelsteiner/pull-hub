@@ -142,6 +142,12 @@ fn run(mut token: Option<String>, rx: Receiver<MicraMsg>, inputs: Sender<Input>)
             next = Instant::now() + VISIT;
             continue;
         };
+        // A battery run on the bench: the Micra belongs to the kitchen hub.
+        if crate::soak::battery() {
+            pending.clear();
+            next = Instant::now() + VISIT;
+            continue;
+        }
         if SHOT_RUNNING.load(Ordering::Relaxed) && pending.is_empty() {
             next = Instant::now() + VISIT;
             continue;

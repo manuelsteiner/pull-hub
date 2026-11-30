@@ -47,6 +47,8 @@ use settings::Settings;
 
 const TICK_MS: u64 = 50;
 const PMU_POLL_MS: u64 = 1_000;
+/// A battery run sends its table this long after a wake (Wi-Fi is up by then).
+const BATTERY_LOG_AFTER_MS: u64 = 20_000;
 /// Before sleep, the longest wait for queued shots to reach the server.
 const FLUSH_WAIT_MS: u64 = 3_000;
 /// Set when the expander's INT pin is wired to GPIO18 (wake on motion).
@@ -419,11 +421,19 @@ impl App {
     fn sleep(&mut self) {
         // Bench soak test: this sleep ends a session; the next wakes on a timer.
         if soak::session_due() {
+            if soak::battery() {
+                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                let (mv, percent) = match self.board.pmu.as_ref().map(|p| p.status()) {
+                    Some(Ok(s)) => (s.battery_mv, s.percent),
+                    _ => (0, None),
+                };
+                soak::note_battery(unix, mv, percent, (now_ms() / 1000) as u32);
+            }
             soak::end_session();
             self.soak_finish();
             if soak::session_due() {
                 power::arm_auto_off(false);
-                return self.sleep_for(Some(soak::GAP_S));
+                return self.sleep_for(Some(soak::gap_s()));
             }
         }
         let m = auto_off_minutes(&self.settings);
@@ -655,6 +665,8 @@ impl App {
             info!("soak: session with {} steps", soak_steps.len());
         }
         self.soak_finish(); // a run that ended in a sleep: report it now
+        // A battery run: the table so far to the server, once Wi-Fi is up.
+        let mut battery_log_at = soak::battery().then(|| now_ms() + BATTERY_LOG_AFTER_MS);
         let mut awake_step_until = None;
         loop {
             if !powertest_checked && now_ms() > powertest::AWAKE_MS.min(powertest::AWAKE_SETTLE_MS) {
@@ -673,6 +685,13 @@ impl App {
             }
             if awake_step_until.is_some_and(|t| now_ms() > t) {
                 self.sleep_for(Some(3));
+            }
+            if battery_log_at.is_some_and(|t| now_ms() >= t) {
+                battery_log_at = None;
+                for line in soak::report().lines() {
+                    info!("{line}");
+                }
+                let _ = self.net.send(NetCmd::SendLogs("battery".into()));
             }
             while soak_steps.first().is_some_and(|(at, _)| now_ms() >= soak_start + at) {
                 let (_, step) = soak_steps.remove(0);
@@ -914,6 +933,14 @@ impl App {
                 diag::report()
             ),
             ["soak"] | ["soak", "report"] => println!("{}", soak::report()),
+            ["soak", "battery"] => {
+                // SAFETY: plain ESP-IDF call.
+                let seed = unsafe { sys::esp_random() };
+                let theme = self.settings.get_u32(settings::THEME).unwrap_or(0);
+                soak::start_battery(seed, theme);
+                println!("soak: battery run, 2-3 sessions a day until the battery is empty; no ShotStopper, no Micra; unplug USB now");
+                self.sleep_for(Some(2));
+            }
             ["soak", "stop"] => {
                 soak::stop();
                 println!("{}", soak::report());

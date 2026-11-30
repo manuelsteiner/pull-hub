@@ -112,6 +112,11 @@ async fn scan(device: &BLEDevice) -> Option<BLEAdvertisedDevice> {
         .interval(100)
         .window(99)
         .start(device, SCAN_MS, |dev, data| {
+            // A battery run on the bench scans like a hub out of range but
+            // never connects: it would set the real ShotStopper's target.
+            if crate::soak::battery() {
+                return None;
+            }
             let named = data.name().is_some_and(|n| n == stopper::NAME.as_bytes());
             let service = data.service_uuids().any(|u| short(&u) == Some(stopper::SERVICE));
             (named || service).then_some(*dev)

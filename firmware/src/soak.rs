@@ -18,6 +18,17 @@
 //!
 //! The simulated shots are saved like real ones (the dev board is on
 //! staging). The theme it switches is put back at the end.
+//!
+//! Battery run (console `soak battery`, 2026-11-30): the same machinery as a
+//! long test of the battery. Two to three sessions a day (a timer wake every
+//! 7-11 h), each like a coffee: a few swipes, a simulated shot, sometimes the
+//! Machine or Info page, then nothing, so the user's idle sleep ends it. No
+//! theme switches, no hotspot. It never connects to a ShotStopper (it would
+//! set the real one's target) and never visits the Micra (the kitchen hub
+//! uses both); the ShotStopper scan still runs, as for a hub out of range.
+//! Each wake sends a log (reason `battery`) with the table of every session
+//! so far (battery voltage and percent before sleep, time awake), so the run
+//! is read on the server without USB; it goes on until the battery is empty.
 
 use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering::Relaxed};
 
@@ -39,10 +50,25 @@ const MIN_INTERNAL_KB: u32 = 24;
 const MIN_HOTSPOT_KB: u32 = 14;
 
 const MAGIC: u32 = 0x534f_414b;
+/// `MODE` of a battery run.
+const BATTERY: u32 = 0x4241_5454;
+/// A battery run's sessions (it ends when the battery does).
+const BATTERY_SESSIONS: u32 = 10_000;
+/// Asleep between a battery run's sessions: 7-11 h, 2-3 sessions a day.
+const BATTERY_GAP_S: (u32, u32) = (7 * 3600, 11 * 3600);
+/// Sessions kept in the battery table (more than a full battery's worth).
+const BATTERY_ROWS: usize = 64;
 const TREND_LEN: usize = 256;
 
 #[link_section = ".rtc_noinit"]
 static ARMED: AtomicU32 = AtomicU32::new(0);
+/// [`BATTERY`] for a battery run, anything else for the soak test.
+#[link_section = ".rtc_noinit"]
+static MODE: AtomicU32 = AtomicU32::new(0);
+/// The battery table, one row per session (a ring): Unix seconds at its
+/// end; battery mV << 16 | percent << 8 (255: unknown); seconds awake.
+#[link_section = ".rtc_noinit"]
+static BATTERY_TABLE: [[AtomicU32; 3]; BATTERY_ROWS] = [const { [const { AtomicU32::new(0) }; 3] }; BATTERY_ROWS];
 #[link_section = ".rtc_noinit"]
 static LEFT: AtomicU32 = AtomicU32::new(0);
 #[link_section = ".rtc_noinit"]
@@ -185,7 +211,62 @@ pub fn start(days: u32, seed: u32, theme_before: u32) {
     REPORTED.store(0, Relaxed);
     SEED.store(seed | 1, Relaxed);
     THEME_BEFORE.store(theme_before, Relaxed);
+    MODE.store(0, Relaxed);
     ARMED.store(MAGIC, Relaxed);
+}
+
+/// Console `soak battery`: a battery run from the next session on.
+pub fn start_battery(seed: u32, theme_before: u32) {
+    start(1, seed, theme_before);
+    LEFT.store(BATTERY_SESSIONS, Relaxed);
+    MODE.store(BATTERY, Relaxed);
+}
+
+/// A battery run is going (no ShotStopper, no Micra, the battery table).
+pub fn battery() -> bool {
+    session_due() && MODE.load(Relaxed) == BATTERY
+}
+
+/// Asleep until the next session.
+pub fn gap_s() -> u32 {
+    if !battery() {
+        return GAP_S;
+    }
+    let n = DONE.load(Relaxed);
+    let mut r = Rng((SEED.load(Relaxed) ^ n.wrapping_mul(0x85eb_ca6b)) | 1);
+    r.next();
+    r.range(BATTERY_GAP_S.0, BATTERY_GAP_S.1)
+}
+
+/// A battery run's session ends: its row in the table (before
+/// [`end_session`], which counts it).
+pub fn note_battery(unix: i64, mv: u16, percent: Option<u8>, awake_s: u32) {
+    if !battery() {
+        return;
+    }
+    let row = &BATTERY_TABLE[DONE.load(Relaxed) as usize % BATTERY_ROWS];
+    row[0].store(unix.max(0) as u32, Relaxed);
+    row[1].store(u32::from(mv) << 16 | u32::from(percent.unwrap_or(255)) << 8, Relaxed);
+    row[2].store(awake_s, Relaxed);
+    log::info!("battery: session {}, {mv} mV, {} %, awake {awake_s} s", DONE.load(Relaxed) + 1, percent.map_or("?".into(), |p| p.to_string()));
+}
+
+/// The battery table as text: hours since the first session's end, then
+/// each session's battery and time awake.
+fn battery_table() -> String {
+    let n = DONE.load(Relaxed) as usize;
+    let first = n.saturating_sub(BATTERY_ROWS);
+    let t0 = BATTERY_TABLE[first % BATTERY_ROWS][0].load(Relaxed);
+    let mut out = format!("battery run: {n} sessions, {} shots; first row at Unix {t0}\n  session    hours     mV    %   awake\n", SHOTS.load(Relaxed));
+    for i in first..n {
+        let row = &BATTERY_TABLE[i % BATTERY_ROWS];
+        let (t, v, a) = (row[0].load(Relaxed), row[1].load(Relaxed), row[2].load(Relaxed));
+        let pct = (v >> 8) & 0xff;
+        let pct = if pct == 255 { "?".to_string() } else { pct.to_string() };
+        let h = f64::from(t.saturating_sub(t0)) / 3600.0;
+        out.push_str(&format!("  {:>7} {:>8.1} {:>6} {:>4} {:>5} s\n", i + 1, h, v >> 16, pct, a));
+    }
+    out
 }
 
 pub fn stop() {
@@ -295,6 +376,30 @@ pub fn session() -> Vec<(u64, Step)> {
     };
     let pull_down = Step::Drag { x1: 184, y1: 4, x2: 184, y2: 300, steps: 20 };
     let push_up = Step::Drag { x1: 184, y1: 300, x2: 184, y2: 4, steps: 20 };
+    if MODE.load(Relaxed) == BATTERY {
+        // A coffee: swipes, the shot, sometimes a look at Machine or Info,
+        // then nothing (the idle sleep ends the session).
+        for _ in 0..r.range(1, 3) {
+            let (a, b) = if r.chance(60) { (300, 60) } else { (60, 300) };
+            add(&mut s, &mut t, Step::Drag { x1: a, y1: 224, x2: b, y2: 224, steps: 12 }, 1_500);
+        }
+        let secs = u64::from(r.range(25, 34));
+        SHOTS.fetch_add(1, Relaxed);
+        add(&mut s, &mut t, Step::Shot(secs), secs * 1000 + 16_000);
+        let part = r.range(0, 99);
+        let kind = match part {
+            0..=19 => KIND_MACHINE,
+            20..=34 => KIND_INFO,
+            _ => KIND_NONE,
+        };
+        KIND[n as usize % TREND_LEN].store(kind, Relaxed);
+        if kind != KIND_NONE {
+            add(&mut s, &mut t, pull_down, 1_500);
+            add(&mut s, &mut t, if kind == KIND_MACHINE { tap(75, 145) } else { tap(295, 145) }, 2_000);
+            add(&mut s, &mut t, push_up, 2_000);
+        }
+        return s; // no End: the idle sleep
+    }
     // Bean swipes, both ways (bag images decode).
     for _ in 0..r.range(1, 4) {
         let (a, b) = if r.chance(60) { (300, 60) } else { (60, 300) };
@@ -422,8 +527,16 @@ fn trend() -> Option<(u32, u32)> {
     Some((FIRST_SUM.load(Relaxed) / TREND_EDGE as u32, last / TREND_EDGE as u32))
 }
 
-/// The report: counts, minimums, the trend and whether it passed.
+/// The report: counts, minimums, the trend and whether it passed; a
+/// battery run's table first.
 pub fn report() -> String {
+    if armed() && MODE.load(Relaxed) == BATTERY {
+        return format!("{}{}", battery_table(), soak_report());
+    }
+    soak_report()
+}
+
+fn soak_report() -> String {
     if !armed() {
         return "soak: not started".into();
     }

@@ -241,7 +241,15 @@ fn forward(inputs: Vec<Input>, tx: &Sender<Input>) {
         // The ShotStopper's own update (sent on change only): in the hub's
         // log, so pull-web's log page shows it without USB.
         if let Input::StopperUpdate(Some(u)) = &i {
-            info!("ShotStopper update: {}, state {:?}", u.text(), u.state);
+            let v = |b: Option<u32>| b.map_or_else(|| "none".into(), pull_core::update::version_of);
+            info!(
+                "ShotStopper update: {}, state {:?}; running {}, staged {}, blocked {}",
+                u.text(),
+                u.state,
+                pull_core::update::version_of(u.running),
+                v(u.staged),
+                v(u.blocked)
+            );
         }
         let _ = tx.send(i);
     }

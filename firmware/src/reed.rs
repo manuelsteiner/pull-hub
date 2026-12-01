@@ -12,10 +12,11 @@ use pull_core::reed::{ReedConfig, ReedDetector, ValveEvent};
 use crate::power::REED_GPIO;
 
 /// From a deep-sleep wake to the app clock's zero, measured with timer wakes
-/// (console `boot`, "wake-to-app"): 696 ms since 0.1.31 (no PSRAM test; was
-/// 983). Most of it is the bootloader checking the image, which stays on
-/// (skipping it on deep-sleep wakes made the chip hang in the ROM).
-pub const WAKE_TO_APP_MS: u64 = 696;
+/// ("boot latency" in the hub logs): 731 ms, the median of 8 wakes of
+/// 0.1.53-0.1.56 (727-750; 696 at 0.1.31, the image has grown since). Most of
+/// it is the bootloader checking the image, which stays on (skipping it on
+/// deep-sleep wakes made the chip hang in the ROM).
+pub const WAKE_TO_APP_MS: u64 = 731;
 
 /// Milliseconds since the chip woke or started (the same clock as the hub's
 /// `now`), so a paddle wake's shot begins at 0.

@@ -134,6 +134,26 @@ The step-by-step plan with console commands and expected results is
     with a lag; the user is fine with that, so it stays. The log line stays too (cheap).
   - 0.1.56 (same day, staging and production): "Get logs" counts as answered only once the
     server took the log (913d2f3); the kitchen hub's open request should arrive by itself.
+  - 0.1.57 (2026-12-01, **production only**; staging's hub/dev still serves 0.1.56 because of
+    the battery run): wake-to-app offset 696 -> 731 ms (median of 8 measured wakes, 727-750);
+    esp32-nimble lines only from errors and NimBLE's tag from warnings (the 64 KB log covered
+    only 5 minutes); the ShotStopper update line names running, staged and blocked versions.
+  - [ ] **After the battery run: release 0.1.57 (or newer) to staging's hub/dev** (the dev
+    board), and check there that a log now covers far more than 5 minutes.
+  - [ ] Hub crash 2026-12-01 10:48 (0.1.56, nimble_host, LoadProhibited): the Micra switch cut
+    the ShotStopper while the hub connected; the session failed, `ble.rs` dropped its
+    `BLEClient`, and NimBLE's late disconnect event ran `BLEClient::handle_gap_event` on the
+    freed client (decoded with a rebuilt 0.1.56 ELF, `backup/elf/`). Fix: one client per
+    thread, reused (ble.rs and micra.rs), bench-tested on the dev board with the ShotStopper
+    switched off mid-connect. After the battery run, not before (no bench board until then).
+  - [ ] Log requests on 2026-12-01 ~12:04 and 12:09 waited for the 5-minute poll although the
+    server showed the hub online: the SSE link looks alive to the server but stalled. Check
+    the SSE read timeout/reconnect in net.rs.
+  - Afternoon 2026-12-01, standby experiment on the kitchen hub with ShotStopper 3.3.8: scale
+    off in standby, Micra woken, scale on again: the ShotStopper reconnected by itself and a
+    hub shot through an empty basket stopped at weight (35.6 g, ~5 s). The morning's two ~2 s
+    pulls were ShotStopper 3.3.4 holding a scale link that sent nothing (fixed in 3.3.5+). A
+    loose reed contact also showed up (hub start stopped at 4 s, "No water"); reseated.
   - Afterwards: delete the simulated shots on staging (hub "dev"), run 1 from 22:55 to
     23:30 CET and run 2 from 23:38 to its end (via the pull-web thread).
 - [x] Frame rate of the shot release phase and the system center (UI decision gate):

@@ -17,6 +17,12 @@ static LOGGER: HubLogger = HubLogger;
 
 impl Log for HubLogger {
     fn enabled(&self, m: &Metadata) -> bool {
+        // esp32-nimble's own lines (an "unhandled event" and an MTU line on
+        // every Micra visit) filled the 64 KB in 5 minutes: errors only.
+        // Our ble/micra modules say what matters.
+        if m.target().starts_with("esp32_nimble") {
+            return m.level() <= Level::Error;
+        }
         m.level() <= Level::Info
     }
 
@@ -51,6 +57,9 @@ pub fn init() {
     let rc = unsafe { sys::board::pull_log_init() };
     let _ = log::set_logger(&LOGGER);
     log::set_max_level(LevelFilter::Info);
+    // NimBLE's host logs every GATT procedure at info: warnings only.
+    // SAFETY: plain ESP-IDF call with a NUL-terminated tag.
+    unsafe { sys::esp_log_level_set(c"NimBLE".as_ptr(), sys::esp_log_level_t_ESP_LOG_WARN) };
     if rc != sys::ESP_OK {
         log::warn!("log buffer: {rc}; logs for the server stay empty");
     }

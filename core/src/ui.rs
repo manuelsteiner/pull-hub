@@ -349,13 +349,15 @@ pub enum UiCommand {
     HoldToStart(bool),
     /// A hub start did not happen; the ready screen says why.
     Notice(Notice),
-    /// A cleaning run started: its screen with cycle 1, water on.
-    CleanRun { program: CleanProgram },
+    /// A cleaning run started: its screen with cycle 1, water on. `observed`:
+    /// started elsewhere (another device), shown without "Hold to stop".
+    CleanRun { program: CleanProgram, observed: bool },
     /// The cleaning run's phase: cycle (from 1), water on or pause, and the
     /// time left in it (the view counts down).
     CleanPhase { cycle: u8, on: bool, ms_left: u32 },
-    /// The run ended (`stopped`: held to stop before the end).
-    CleanDone { program: CleanProgram, stopped: bool },
+    /// The run ended (`stopped`: ended before the last cycle). `observed`: started
+    /// elsewhere, so no "Hold to backflush with water" (that device offers it).
+    CleanDone { program: CleanProgram, stopped: bool, observed: bool },
     /// Open the system center on the Clean page (after a flush).
     ShowClean,
     /// The Micra's state for the Machine page (on every change).

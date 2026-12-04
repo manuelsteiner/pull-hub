@@ -361,7 +361,7 @@ enum State {
     Done { id: ShotId },
     Clean(CleanRun),
     /// The backflush done screen (back to ready when its countdown runs out).
-    CleanDone { program: CleanProgram, stopped: bool },
+    CleanDone { program: CleanProgram, stopped: bool, observed: bool },
     /// Going to sleep with an update: the sleep animation holds on its full
     /// drop while the update downloads; `wake`: "Install now" (come up after).
     Downloading { wake: bool, since: Ms },
@@ -881,7 +881,7 @@ impl Hub {
         let on_ms = Ms::from(p.on_s()) * 1000;
         let observed = accepted; // only a run found in FF18 starts out accepted
         self.state = State::Clean(CleanRun { program: p, sent_at: now, accepted, seen: false, cycle: 1, on: true, phase_end: now + on_ms, stopping: false, observed });
-        out.push(Action::Ui(UiCommand::CleanRun { program: p }));
+        out.push(Action::Ui(UiCommand::CleanRun { program: p, observed }));
         out.push(Action::Ui(UiCommand::CleanPhase { cycle: 1, on: true, ms_left: on_ms as u32 }));
     }
 
@@ -922,15 +922,18 @@ impl Hub {
             }
             self.set_care(care, out);
         }
+        let observed = matches!(self.state, State::Clean(CleanRun { observed: true, .. }));
         if program == CleanProgram::Flush {
-            // No done screen: back to the Clean page.
+            // No done screen: back to the Clean page (to ready after one from elsewhere).
             self.enter_ready(now, out);
-            self.system_center_open = true;
-            out.push(Action::Ui(UiCommand::ShowClean));
+            if !observed {
+                self.system_center_open = true;
+                out.push(Action::Ui(UiCommand::ShowClean));
+            }
             return;
         }
-        self.state = State::CleanDone { program, stopped };
-        out.push(Action::Ui(UiCommand::CleanDone { program, stopped }));
+        self.state = State::CleanDone { program, stopped, observed };
+        out.push(Action::Ui(UiCommand::CleanDone { program, stopped, observed }));
     }
 
     /// Timeouts and the local phase clock while the ShotStopper is out of reach.
@@ -1526,7 +1529,8 @@ impl Hub {
                 }
                 out.push(Action::Remote(RemoteCmd::Stop));
             }
-            (State::Clean(_), UiEvent::HoldStop) => {
+            // Only a run the hub started stops from here; one from elsewhere stops there.
+            (State::Clean(CleanRun { observed: false, .. }), UiEvent::HoldStop) => {
                 if let State::Clean(c) = &mut self.state {
                     c.stopping = true;
                 }
@@ -1534,7 +1538,7 @@ impl Hub {
             }
             (State::Ready, UiEvent::CleanStart(p)) if self.remote_available && !self.observing_remote_shot => self.start_clean(now, p, out),
             // "Hold to backflush with water" after the detergent backflush.
-            (State::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false }, UiEvent::CleanStart(CleanProgram::Backflush)) if self.remote_available => {
+            (State::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false, observed: false }, UiEvent::CleanStart(CleanProgram::Backflush)) if self.remote_available => {
                 self.start_clean(now, CleanProgram::Backflush, out)
             }
             (State::Ready, UiEvent::SwipeLeft) => {

@@ -295,7 +295,7 @@ fn a_water_backflush_runs_shows_its_phases_and_is_never_logged() {
     s.clear();
     s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
     assert_eq!(s.writes, vec![(1_000, vec![5, 10, 10, 5])]);
-    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Backflush }));
+    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Backflush, observed: false }));
     play_backflush(&mut s, 5, 5, None);
     let ui = s.uis();
     let phases: Vec<(u8, bool)> = ui.iter().filter_map(|c| if let UiCommand::CleanPhase { cycle, on, .. } = c { Some((*cycle, *on)) } else { None }).collect();
@@ -310,7 +310,7 @@ fn a_water_backflush_runs_shows_its_phases_and_is_never_logged() {
         }
     }
     assert_eq!(phases, want);
-    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false, observed: false }));
     // Ten-second valve openings: no shot screen, no flush screen, nothing saved.
     assert!(!ui.iter().any(|c| matches!(c, UiCommand::ShotStart { .. } | UiCommand::Flush | UiCommand::Done { .. })));
     assert!(s.saved().is_empty());
@@ -324,7 +324,7 @@ fn after_the_detergent_backflush_the_water_one_starts_from_the_done_screen() {
     s.ui(UiEvent::CleanStart(CleanProgram::DetergentBackflush));
     assert_eq!(s.writes[0].1, vec![4, 10, 10, 8]);
     play_backflush(&mut s, 4, 8, None);
-    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false, observed: false }));
     s.clear();
     s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
     assert_eq!(s.writes.len(), 1);
@@ -374,10 +374,51 @@ fn a_backflush_started_elsewhere_is_shown_but_not_logged_here() {
     s.clear();
     // FF18: a hub-sourced water backflush the hub never sent, to the end.
     play_backflush(&mut s, 5, 5, None);
-    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Backflush }));
-    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false }));
+    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Backflush, observed: true }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false, observed: true }));
     assert!(!s.log.iter().any(|(_, a)| matches!(a, Action::SaveCare(_))));
     assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::Care(_))));
+}
+
+#[test]
+fn a_detergent_backflush_started_elsewhere_has_no_stop_and_no_rinse_here() {
+    let mut s = Sim::new(true);
+    s.clear();
+    s.run_state([2, 4, 1, 1, 8, 0], true);
+    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::DetergentBackflush, observed: true }));
+    s.ui(UiEvent::HoldStop);
+    assert!(s.writes.is_empty(), "holding does not stop another device's run");
+    for c in 1..=8u8 {
+        if c > 1 {
+            s.run_state([2, 4, 1, c, 8, 0], false);
+        }
+        let t = s.t;
+        s.run(t + 10_000, true);
+        if c < 8 {
+            s.run_state([2, 4, 2, c, 8, 0], false);
+            let t = s.t;
+            s.run(t + 10_000, false);
+        }
+    }
+    s.run_state([0, 0, 0, 0, 0, 0], false);
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false, observed: true }));
+    s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
+    assert!(s.writes.is_empty(), "the rinse is offered on the device that started it");
+    assert!(!s.log.iter().any(|(_, a)| matches!(a, Action::SaveCare(_))));
+}
+
+#[test]
+fn a_flush_started_elsewhere_goes_back_to_ready() {
+    let mut s = Sim::new(true);
+    s.clear();
+    s.run_state([2, 3, 1, 1, 1, 0], true);
+    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Flush, observed: true }));
+    let t = s.t;
+    s.run(t + 2_000, true);
+    s.run_state([0, 0, 0, 0, 0, 0], false);
+    assert_eq!(s.hub.state_name(), "ready");
+    assert!(!s.has_ui(&UiCommand::ShowClean));
+    assert!(!s.log.iter().any(|(_, a)| matches!(a, Action::SaveCare(_))));
 }
 
 #[test]
@@ -386,7 +427,7 @@ fn holding_stop_ends_a_backflush_early() {
     s.ui(UiEvent::CleanStart(CleanProgram::DetergentBackflush));
     play_backflush(&mut s, 4, 8, Some(2));
     assert_eq!(s.writes.last().unwrap().1, vec![2, 0, 0, 0]);
-    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::DetergentBackflush, stopped: true }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::DetergentBackflush, stopped: true, observed: false }));
     // No water backflush offered after a stopped one.
     s.clear();
     s.ui(UiEvent::CleanStart(CleanProgram::Backflush));
@@ -427,7 +468,7 @@ fn a_backflush_out_of_reach_follows_the_hub_clock() {
     s.run(90_990, false);
     assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::CleanDone { .. })));
     s.run(91_010, false);
-    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false, observed: false }));
     let phases = s.uis().iter().filter(|c| matches!(c, UiCommand::CleanPhase { .. })).count();
     assert_eq!(phases, 8); // 1 off, then 2 on, 2 off, ... 5 on
 }

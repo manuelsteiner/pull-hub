@@ -98,6 +98,8 @@ pub struct CleanScreen {
     hint: BottomLine,
     pub stop: HoldFill,
     program: CleanProgram,
+    /// Started on another device: no "Hold to stop".
+    observed: bool,
     cycle: u8,
     on: bool,
     phase_end: u32,
@@ -128,6 +130,7 @@ impl CleanScreen {
             hint,
             stop,
             program: CleanProgram::Flush,
+            observed: false,
             cycle: 1,
             on: true,
             phase_end: 0,
@@ -135,8 +138,9 @@ impl CleanScreen {
         }
     }
 
-    pub fn start(&mut self, now: u32, p: CleanProgram) {
+    pub fn start(&mut self, now: u32, p: CleanProgram, observed: bool) {
         self.program = p;
+        self.observed = observed;
         self.since = now;
         set_caps(&mut self.title, title(p), 40);
         let n = if p == CleanProgram::Flush { 0 } else { p.cycles() as usize };
@@ -158,6 +162,7 @@ impl CleanScreen {
             i.node().set_hidden(!flush);
         }
         self.stop.reset();
+        self.hint.set(&mut self.root, None, if observed { "Started on another device" } else { "Hold to stop" });
         self.hint.text.node().set_hidden(flush);
         self.phase.node().set_hidden(flush);
         self.set_phase(now, 1, true, u32::from(p.on_s()) * 1000);
@@ -177,9 +182,10 @@ impl CleanScreen {
         self.phase.node().set_pos(x, 272);
     }
 
-    /// Whether holding stops the run (a flush stops with the paddle).
+    /// Whether holding stops the run (a flush stops with the paddle; a run from
+    /// another device stops there).
     pub fn stoppable(&self) -> bool {
-        self.program != CleanProgram::Flush
+        self.program != CleanProgram::Flush && !self.observed
     }
 
     /// Returns true once when holding covered the screen.
@@ -274,9 +280,9 @@ impl CleanDoneScreen {
         }
     }
 
-    pub fn show(&mut self, now: u32, p: CleanProgram, stopped: bool) {
+    pub fn show(&mut self, now: u32, p: CleanProgram, stopped: bool, observed: bool) {
         self.program = p;
-        self.offer = p == CleanProgram::DetergentBackflush && !stopped;
+        self.offer = p == CleanProgram::DetergentBackflush && !stopped && !observed;
         let (t, s) = match (p, stopped) {
             (_, true) => (format!("{} stopped", name(p)), "Stopped before the last cycle."),
             (CleanProgram::DetergentBackflush, false) => ("Detergent backflush done".into(), "Rinse the blind basket, then backflush with water to wash the detergent out."),

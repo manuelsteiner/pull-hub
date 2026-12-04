@@ -346,14 +346,14 @@ impl Ui {
             UiCommand::Manual(on) => self.ready.set_manual(now, on),
             UiCommand::HoldToStart(on) => self.ready.set_hold(now, on),
             UiCommand::Notice(n) => self.ready.notice(now, n),
-            UiCommand::CleanRun { program } => {
+            UiCommand::CleanRun { program, observed } => {
                 self.close_system_center(now);
-                self.clean.start(now, program);
+                self.clean.start(now, program, observed);
                 self.switch(now, Screen::Clean, false);
             }
             UiCommand::CleanPhase { cycle, on, ms_left } => self.clean.set_phase(now, cycle, on, ms_left),
-            UiCommand::CleanDone { program, stopped } => {
-                self.clean_done.show(now, program, stopped);
+            UiCommand::CleanDone { program, stopped, observed } => {
+                self.clean_done.show(now, program, stopped, observed);
                 self.switch(now, Screen::CleanDone, false);
             }
             UiCommand::ShowClean => self.system.open_on(now, Page::Clean),

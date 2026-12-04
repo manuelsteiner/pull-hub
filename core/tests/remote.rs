@@ -369,6 +369,18 @@ fn a_completed_backflush_goes_into_the_care_log_and_is_no_longer_due() {
 }
 
 #[test]
+fn a_backflush_started_elsewhere_is_shown_but_not_logged_here() {
+    let mut s = Sim::new(true);
+    s.clear();
+    // FF18: a hub-sourced water backflush the hub never sent, to the end.
+    play_backflush(&mut s, 5, 5, None);
+    assert!(s.has_ui(&UiCommand::CleanRun { program: CleanProgram::Backflush }));
+    assert!(s.has_ui(&UiCommand::CleanDone { program: CleanProgram::Backflush, stopped: false }));
+    assert!(!s.log.iter().any(|(_, a)| matches!(a, Action::SaveCare(_))));
+    assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::Care(_))));
+}
+
+#[test]
 fn holding_stop_ends_a_backflush_early() {
     let mut s = Sim::new(true);
     s.ui(UiEvent::CleanStart(CleanProgram::DetergentBackflush));

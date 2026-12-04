@@ -346,6 +346,8 @@ struct CleanRun {
     phase_end: Ms,
     /// "Hold to stop" was held.
     stopping: bool,
+    /// Started elsewhere (another device, or before a hub restart): shown, not logged here.
+    observed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -861,7 +863,7 @@ impl Hub {
                     self.clean_finished(now, program, stopped, out);
                 }
             }
-            // The hub restarted during a cleaning run it started: show it again.
+            // A cleaning run started elsewhere (another device, or before a hub restart): show it.
             State::Ready if hub_clean => {
                 if let Some(p) = Self::program_of(&r) {
                     self.start_clean_screen(now, p, true, out);
@@ -877,7 +879,8 @@ impl Hub {
         self.system_center_open = false;
         self.stop_hotspot(out);
         let on_ms = Ms::from(p.on_s()) * 1000;
-        self.state = State::Clean(CleanRun { program: p, sent_at: now, accepted, seen: false, cycle: 1, on: true, phase_end: now + on_ms, stopping: false });
+        let observed = accepted; // only a run found in FF18 starts out accepted
+        self.state = State::Clean(CleanRun { program: p, sent_at: now, accepted, seen: false, cycle: 1, on: true, phase_end: now + on_ms, stopping: false, observed });
         out.push(Action::Ui(UiCommand::CleanRun { program: p }));
         out.push(Action::Ui(UiCommand::CleanPhase { cycle: 1, on: true, ms_left: on_ms as u32 }));
     }
@@ -893,8 +896,9 @@ impl Hub {
 
     fn clean_finished(&mut self, now: Ms, program: CleanProgram, stopped: bool, out: &mut Vec<Action>) {
         self.last_activity = now;
-        // A run that went to the end goes into the care log; one stopped early does not.
-        if let (State::Clean(c), false) = (&self.state, stopped) {
+        // A run that went to the end goes into the care log; one stopped early does not,
+        // nor one started elsewhere (whoever started it logs it).
+        if let (State::Clean(c @ CleanRun { observed: false, .. }), false) = (&self.state, stopped) {
             let kind = match program {
                 CleanProgram::Flush => CareKind::Flush,
                 CleanProgram::Backflush => CareKind::Backflush,

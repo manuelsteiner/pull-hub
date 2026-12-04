@@ -312,13 +312,13 @@ The step-by-step plan with console commands and expected results is
   sends the battery table to staging (hub logs, reason `battery`). Runs until the battery is
   empty; expected ~4-5 days. No hub/dev release meanwhile (the board would install it).
   Result: 10 sessions over 59.3 h; last wake 2026-12-03 11:53 at 3312 mV, 9 %, then nothing,
-  so about 2.5 days on 150 mAh at ~3 coffees a day, half the expected 4-5 days. Readings
+  so it ran out between 59 h and the next due session (~66-70 h): close to 3 days on 150 mAh. Readings
   (h, mV, %): 0 4048 100; 7.0 3795 79; 17.1 3702 66; 24.5 3629 54; 31.9 3530 23;
   40.4 3457 18; 48.8 3482 16; 57.2 3360 13; 59.2 3303 11; 59.3 3312 9. Sessions 9 and 10 came
-  only minutes apart (not explained yet). Over ~60 h, ~150 mAh means ~2.5 mA average, but
+  minutes apart: Manuel woke it by hand once, so one of them is that wake. Over ~60 h, ~150 mAh means ~2.5 mA average, but
   the bench measured less asleep: compare with the PPK2 figures above before trusting it.
-- [ ] Why the battery run was short (sleep current on the battery, the two close wakes at
-  the end).
+- [ ] Real-use battery life: the hub on the Micra will show it (no separate power-off run,
+  agreed with the app thread). Sleep current on the battery is still worth a PPK2 check.
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

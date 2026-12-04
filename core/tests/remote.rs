@@ -153,6 +153,37 @@ fn hold_to_start_needs_ff18_auto_stop_and_no_manual_arm() {
 }
 
 #[test]
+fn another_devices_shot_is_observed_in_either_event_order_and_never_saved() {
+    for ff18_first in [true, false] {
+        let mut s = Sim::new(true);
+        s.clear();
+        if ff18_first {
+            s.run_state([2, 1, 1, 0, 0, 0], true);
+            s.ui(UiEvent::HoldStart);
+        }
+        s.run(3_000, true);
+        if !ff18_first {
+            s.run_state([2, 1, 1, 0, 0, 0], true);
+        }
+        assert!(s.has_ui(&UiCommand::ShotStart { mode: ShotMode::Observed, target_g: 36 }));
+        s.ui(UiEvent::HoldStop);
+        assert!(s.writes.is_empty());
+        s.send(Input::StopperSample { seq: 0, t: 0, w: 0 });
+        s.run(27_000, true);
+        s.run_state([0, 0, 0, 0, 0, 0], false);
+        s.run(28_000, false);
+        s.send(Input::StopperYield(Some(363)));
+        assert!(s.saved().is_empty());
+        assert!(!s.log.iter().any(|(_, a)| matches!(a, Action::SetShotCurve { .. } | Action::SetShotYield { .. })));
+        assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::Done { .. })));
+        assert!(s.has_ui(&UiCommand::HoldToStart(true)));
+        s.run(52_000, true);
+        s.run(53_000, false);
+        assert_eq!(s.saved().len(), 1, "the next paddle shot still belongs to the hub");
+    }
+}
+
+#[test]
 fn a_remote_shot_runs_to_the_weight_and_is_saved() {
     let mut s = Sim::new(true);
     s.clear();

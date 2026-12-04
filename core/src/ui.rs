@@ -68,6 +68,8 @@ pub enum ShotMode {
     /// machine from second 0, so no paddle guard; "Stopping at 36 g" at once,
     /// and holding the clock stops the shot.
     Remote,
+    /// Started from another device. Show the clock without a stop control.
+    Observed,
 }
 
 /// A cleaning program on the Clean page (spec "Clean"). Defaults from La

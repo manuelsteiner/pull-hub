@@ -78,6 +78,7 @@ impl Paddle {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Label {
+    Observed,
     Keep,
     Back,
     Stopping,
@@ -222,6 +223,7 @@ impl ShotScreen {
             Label::Back => (None, "Move the paddle back"),
             Label::Stopping => (Some(IconKind::Drop), stopping.as_str()),
             Label::Timing => (Some(IconKind::Drop), "Timing"),
+            Label::Observed => (Some(IconKind::Drop), "Started on another device"),
             Label::MiniKeep => (Some(IconKind::MiniPaddle), "Keep the paddle left"),
             Label::MiniBack => (Some(IconKind::MiniPaddle), "Move the paddle back"),
         };
@@ -259,13 +261,14 @@ impl ShotScreen {
         let k = crate::theme::SCALE;
         match self.mode {
             ShotMode::Warm => self.update_warm(now, k),
-            ShotMode::Remote => {
+            ShotMode::Remote | ShotMode::Observed => {
                 // The ShotStopper holds the machine from second 0: no paddle,
                 // the clock full size, the target at once.
                 self.paddle.node().set_hidden(true);
                 self.clock.transform(0.0, 1.0);
                 self.clock.node().set_opa(1.0);
-                self.show_label(now, Label::Stopping);
+                let label = if self.mode == ShotMode::Remote { Label::Stopping } else { Label::Observed };
+                self.show_label(now, label);
             }
             ShotMode::Cold | ShotMode::TimingOnly => {
                 // Plain clock, full size; after a wake-up it appears after ~0.4 s.

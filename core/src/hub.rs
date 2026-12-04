@@ -431,6 +431,8 @@ pub struct Hub {
     manual_armed: bool,
     /// The ShotStopper takes remote commands.
     remote_available: bool,
+    /// FF18 reported an externally started shot before the valve event.
+    observing_remote_shot: bool,
     stopper_update: Option<UpdateStatus>,
     /// What the ready screen was last told about "hold to start".
     hold_shown: Option<bool>,
@@ -496,6 +498,7 @@ impl Hub {
             manual_available: false,
             manual_armed: false,
             remote_available: false,
+            observing_remote_shot: false,
             stopper_update: None,
             hold_shown: None,
             hotspot: None,
@@ -597,6 +600,9 @@ impl Hub {
             }
             Input::StopperRemote { available } => {
                 self.remote_available = available;
+                if !available {
+                    self.observing_remote_shot = false;
+                }
                 self.push_system_info(&mut out);
                 self.show_hold(&mut out);
             }
@@ -743,7 +749,7 @@ impl Hub {
         // Not on a Micra that is heating, in standby or out of water: no shot then.
         let cold = matches!(self.machine_line(), Some(MachineLine::Heating { .. } | MachineLine::Standby { .. }));
         let dry = self.problems_at(self.now).no_water;
-        self.remote_available && self.links.problems().auto_stop() && !self.manual_armed && !cold && !dry
+        self.remote_available && !self.observing_remote_shot && self.links.problems().auto_stop() && !self.manual_armed && !cold && !dry
     }
 
     /// Tell the ready screen whether it offers "hold to start", when that changed.
@@ -818,7 +824,21 @@ impl Hub {
     }
 
     fn stopper_run(&mut self, now: Ms, r: RunState, out: &mut Vec<Action>) {
-        use crate::stopper::RunPhase;
+        use crate::stopper::{RunKind, RunPhase};
+        let local = matches!(self.state, State::Shot(Shot { remote: Some(_), .. }));
+        self.observing_remote_shot = !local && r.source == RunSource::Hub
+            && r.kind == RunKind::Shot && r.phase == RunPhase::WaterOn;
+        self.show_hold(out);
+        if self.observing_remote_shot {
+            if let State::Shot(shot) = &mut self.state {
+                if shot.mode != ShotMode::Observed {
+                    shot.mode = ShotMode::Observed;
+                    shot.tenths = u32::MAX;
+                    out.push(Action::Ui(UiCommand::ShotStart { mode: shot.mode, target_g: shot.target_g }));
+                    self.tick(now, out);
+                }
+            }
+        }
         let hub_clean = r.source == RunSource::Hub && Self::program_of(&r).is_some();
         match &mut self.state {
             State::Clean(c) => {
@@ -1239,6 +1259,7 @@ impl Hub {
         let auto = self.links.problems().auto_stop() && !manual;
         let mode = match (remote, auto, cold) {
             (true, _, _) => ShotMode::Remote,
+            (false, _, _) if self.observing_remote_shot => ShotMode::Observed,
             (false, false, _) => ShotMode::TimingOnly,
             (false, true, true) => ShotMode::Cold,
             (false, true, false) => ShotMode::Warm,
@@ -1273,6 +1294,13 @@ impl Hub {
         let State::Shot(shot) = &self.state else { return };
         let shot = shot.clone();
         self.last_activity = now;
+        if shot.mode == ShotMode::Observed {
+            self.curve.take();
+            self.curve_ready = false;
+            self.last_shot = None;
+            self.enter_ready(now, out);
+            return;
+        }
         if shot.manual {
             // One shot only (the ShotStopper resets FF16 too; this covers a missed shot).
             self.set_manual(false, true, out);
@@ -1397,6 +1425,9 @@ impl Hub {
 
     fn stopper(&mut self, now: Ms, s: StopperStatus, out: &mut Vec<Action>) {
         let State::Shot(shot) = &mut self.state else { return };
+        if shot.mode == ShotMode::Observed {
+            return;
+        }
         match s {
             StopperStatus::Brewing => out.push(Action::Ui(UiCommand::ShotPhase(ShotPhase::Brewing))),
             StopperStatus::Latched if shot.latched_at.is_none() => {
@@ -1497,7 +1528,7 @@ impl Hub {
                 }
                 out.push(Action::Remote(RemoteCmd::Stop));
             }
-            (State::Ready, UiEvent::CleanStart(p)) if self.remote_available => self.start_clean(now, p, out),
+            (State::Ready, UiEvent::CleanStart(p)) if self.remote_available && !self.observing_remote_shot => self.start_clean(now, p, out),
             // "Hold to backflush with water" after the detergent backflush.
             (State::CleanDone { program: CleanProgram::DetergentBackflush, stopped: false }, UiEvent::CleanStart(CleanProgram::Backflush)) if self.remote_available => {
                 self.start_clean(now, CleanProgram::Backflush, out)

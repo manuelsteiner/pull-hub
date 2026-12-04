@@ -138,8 +138,14 @@ The step-by-step plan with console commands and expected results is
     the battery run): wake-to-app offset 696 -> 731 ms (median of 8 measured wakes, 727-750);
     esp32-nimble lines only from errors and NimBLE's tag from warnings (the 64 KB log covered
     only 5 minutes); the ShotStopper update line names running, staged and blocked versions.
-  - [ ] **After the battery run: release 0.1.57 (or newer) to staging's hub/dev** (the dev
-    board), and check there that a log now covers far more than 5 minutes.
+  - 0.1.58-0.1.60 (2026-12-04, staging hub/dev and production serve 0.1.60): a shot or cleaning
+    run another device started on the ShotStopper (FF18 hub-sourced, not sent by this hub) is
+    shown only: no stop, no rinse offer, never saved or put in the care log (whoever started
+    it saves it). Known limits: two devices starting at the same instant; a hub restart
+    mid-run; a shot from elsewhere that ends before the woken hub reconnects is saved as a
+    paddle shot.
+  - [ ] Check on the dev board (charge it, power on with PWR; it installs 0.1.60 from hub/dev)
+    that a log now covers far more than 5 minutes.
   - [ ] Hub crash 2026-12-01 10:48 (0.1.56, nimble_host, LoadProhibited): the Micra switch cut
     the ShotStopper while the hub connected; the session failed, `ble.rs` dropped its
     `BLEClient`, and NimBLE's late disconnect event ran `BLEClient::handle_gap_event` on the
@@ -299,12 +305,20 @@ The step-by-step plan with console commands and expected results is
       with the certificate bundle and the HTTP fallback (board-test-plan 8).
 - [x] The ShotStopper's FF19 update status on the Info page: the Stopper row shows the
       versions and the update state (0.1.37 on).
-- [ ] **Battery run** (dev board, `soak battery`, c80c496 cable build = 0.1.56 plus the run):
+- [x] **Battery run** (dev board, `soak battery`, c80c496 cable build = 0.1.56 plus the run):
   started 2026-11-30 23:27 CET at 100 % (4051 mV), USB unplugged after session 1. A session
   like a coffee every 7-11 h (swipes, a simulated shot saved to staging, sometimes Machine or
   Info, 30 s idle, sleep; ~80 s awake), no ShotStopper connection, no Micra visits. Each wake
   sends the battery table to staging (hub logs, reason `battery`). Runs until the battery is
   empty; expected ~4-5 days. No hub/dev release meanwhile (the board would install it).
+  Result: 10 sessions over 59.3 h; last wake 2026-12-03 11:53 at 3312 mV, 9 %, then nothing,
+  so about 2.5 days on 150 mAh at ~3 coffees a day, half the expected 4-5 days. Readings
+  (h, mV, %): 0 4048 100; 7.0 3795 79; 17.1 3702 66; 24.5 3629 54; 31.9 3530 23;
+  40.4 3457 18; 48.8 3482 16; 57.2 3360 13; 59.2 3303 11; 59.3 3312 9. Sessions 9 and 10 came
+  only minutes apart (not explained yet). Over ~60 h, ~150 mAh means ~2.5 mA average, but
+  the bench measured less asleep: compare with the PPK2 figures above before trusting it.
+- [ ] Why the battery run was short (sleep current on the battery, the two close wakes at
+  the end).
 - [ ] RTC keeps time through power-off (PCF85063 runs from the battery rail?).
 - [ ] Brightness range: is 10 % readable, is 100 % needed?
 - [ ] Which edge the USB-C port is on (decides the screen orientation).

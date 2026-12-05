@@ -161,7 +161,7 @@ server can't use never fails the request: the answer is 200 with
 `"samples_ignored": true`. Stored in `shot_curves`; the test backend shows them on
 `GET /pull/shots` (no login, LAN only).
 
-## POST /hub/care
+## POST /api/v1/machines/{id}/care/runs
 
 A cleaning run the hub completed (queued and retried like shots, `Op::Care`):
 
@@ -169,10 +169,15 @@ A cleaning run the hub completed (queued and retried like shots, `Op::Care`):
 {"id": "<15 chars [a-z0-9]>", "kind": "flush" | "backflush" | "detergent", "at": 1795990000, "cycles": 5, "duration_s": 50}
 ```
 
-`at` (unix seconds) may be `null` without a wall clock: the server uses the time it arrives.
-Idempotent per id: 201 new, 200 again; 409 for another device's id or a hub without a machine;
-400 for a malformed body. Only local: nothing goes to La Marzocco's cloud. A run stopped early
-is not sent.
+`{id}` in the path is the machine ID from a live `GET /hub/state`. The hub
+keeps runs queued when no machine is assigned or can be resolved. The original
+run ID and payload survive retries and upgrades. A 201 or 200 clears the
+operation. On 403, 404 or 409 the hub keeps it queued with backoff and refreshes
+state. The legacy `POST /hub/care` remains for older firmware and queued records
+outside the new route's bounds (1–10 cycles and 1–3600 seconds).
+
+`at` (Unix seconds) may be `null` without a wall clock. The server then uses the
+time the run arrives. Only the device that started a completed run logs it.
 
 ## POST /hub/logs
 

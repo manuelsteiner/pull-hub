@@ -263,6 +263,8 @@ struct Net {
     refresh: Arc<AtomicBool>,
     sse_started: bool,
     next_state: u64,
+    /// The care target from live state for the current server and token.
+    care_machine: Option<String>,
     /// Version of the state saved for the next boot.
     saved_version: Option<String>,
     next_firmware: u64,
@@ -335,6 +337,7 @@ fn run(modem: Modem<'static>, sysloop: EspSystemEventLoop, nvs: EspDefaultNvsPar
         refresh: Arc::new(AtomicBool::new(true)),
         sse_started: false,
         next_state: 0,
+        care_machine: None,
         saved_version: None,
         next_firmware: 0,
         synced_run: 0,
@@ -485,10 +488,12 @@ impl Net {
     }
 
     fn fetch_state(&mut self) {
+        self.care_machine = None;
         match call(&self.creds, Method::Get, "/hub/state", None) {
             Ok((200, body)) => match HubState::parse(&body) {
                 Ok(st) => {
                     self.unauthorized = false;
+                    self.care_machine = st.machine_id().map(str::to_owned);
                     self.server_status(None);
                     // The rule first: main works the offset out from it.
                     self.send(NetEvent::TimeZone(st.tz.clone()));
@@ -587,13 +592,26 @@ impl Net {
         let save = |f: &dyn Fn(&mut pull_core::queue::Queue)| if care { store::with_care(&queue, |q| f(q)) } else { store::with(&queue, |q| f(q)) };
         loop {
             let Some(op) = queue.lock().unwrap_or_else(|e| e.into_inner()).next(now).cloned() else { break };
-            let req = api::request(&op);
+            let req = if care {
+                let Some(machine_id) = self.care_machine.as_deref() else { return false };
+                api::care_request(&op, machine_id)
+            } else {
+                api::request(&op)
+            };
             let method = match req.method {
                 api::Method::Post => Method::Post,
                 api::Method::Patch => Method::Patch,
             };
             let res = call(&self.creds, method, &req.path, Some(&req.body));
-            let outcome = api::outcome(res.as_ref().ok().map(|(s, _)| *s));
+            let status = res.as_ref().ok().map(|(s, _)| *s);
+            if care && api::care_needs_state(status) {
+                warn!("care upload paused: {res:?}");
+                save(&|q| q.failed(now));
+                self.care_machine = None;
+                self.next_state = 0;
+                return false;
+            }
+            let outcome = api::outcome(status);
             match outcome {
                 Outcome::Ack => {
                     let was_create = matches!(op, pull_core::queue::Op::Create(_));
@@ -833,6 +851,8 @@ impl Net {
         }
         self.creds = Creds::load(&self.settings);
         self.unauthorized = false;
+        self.care_machine = None;
+        self.next_state = 0;
         self.next_firmware = 0; // check the (maybe new) update host
         self.sse_started = false; // restart with the new settings
         info!("setup saved: Wi-Fi '{}', server '{}'", self.creds.ssid, self.creds.server);

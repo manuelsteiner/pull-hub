@@ -59,6 +59,9 @@ pub struct HubState {
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct StateMachine {
+    /// Assigned (or sole) machine, resolved by the server.
+    #[serde(default)]
+    pub id: Option<String>,
     /// The Micra's Bluetooth token (`docs/micra.md`); never logged.
     #[serde(default)]
     pub ble_token: Option<String>,
@@ -103,6 +106,12 @@ impl std::fmt::Debug for StateMachine {
 }
 
 impl HubState {
+    pub fn machine_id(&self) -> Option<&str> {
+        self.machine.as_ref()?.id.as_deref().filter(|id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    }
+
     pub fn parse(json: &[u8]) -> Result<HubState, serde_json::Error> {
         serde_json::from_slice(json)
     }
@@ -226,6 +235,25 @@ pub fn request(op: &Op) -> Request {
             body: serde_json::json!({ "id": c.id.as_str(), "kind": c.kind.name(), "at": c.at, "cycles": c.cycles, "duration_s": c.duration_s }).to_string(),
         },
     }
+}
+
+/// Send a care operation to the machine resolved by a live /hub/state response.
+/// Older queues can contain values accepted only by the legacy route, such as a
+/// zero-second run. Keep their original payload and retry ID too.
+pub fn care_request(op: &Op, machine_id: &str) -> Request {
+    let mut req = request(op);
+    if let Op::Care(c) = op {
+        if (1..=10).contains(&c.cycles) && (1..=3600).contains(&c.duration_s) {
+            req.path = format!("/api/v1/machines/{machine_id}/care/runs");
+        }
+    }
+    req
+}
+
+/// A care target can change between state fetch and upload. Keep the operation
+/// on routing failures so the next live state can resolve the current machine.
+pub fn care_needs_state(status: Option<u16>) -> bool {
+    matches!(status, Some(403 | 404 | 409))
 }
 
 /// What the queue does with a response (docs/hub-api.md).
@@ -382,6 +410,48 @@ mod tests {
         assert_eq!(outcome(Some(401)), Outcome::Unauthorized);
         assert_eq!(outcome(Some(503)), Outcome::Retry);
         assert_eq!(outcome(None), Outcome::Retry);
+    }
+
+    #[test]
+    fn care_routes_an_existing_queue_record_with_its_original_payload() {
+        let mut queue = crate::queue::Queue::new();
+        let mut record = crate::queue::CareRecord {
+            id: ShotId::parse("abcdefghij12345").unwrap(),
+            kind: crate::queue::CareKind::Flush,
+            at: None,
+            cycles: 1,
+            duration_s: 2,
+        };
+        queue.push_care(record.clone());
+        let mut queue = crate::queue::Queue::decode(&queue.encode()).unwrap();
+        let req = care_request(queue.next(0).unwrap(), "machine1");
+        assert_eq!(req.path, "/api/v1/machines/machine1/care/runs");
+        assert_eq!(req.method, Method::Post);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&req.body).unwrap(),
+            serde_json::json!({"id": "abcdefghij12345", "kind": "flush", "at": null, "cycles": 1, "duration_s": 2}));
+        for status in [403, 404, 409] {
+            assert!(care_needs_state(Some(status)));
+        }
+        queue.failed(0);
+        assert!(queue.next(4_999).is_none());
+        assert_eq!(care_request(queue.next(5_000).unwrap(), "machine1"), req);
+
+        record.duration_s = 0;
+        let op = Op::Care(record);
+        assert_eq!(care_request(&op, "machine1"), request(&op));
+    }
+
+    #[test]
+    fn machine_id_is_optional_and_safe_to_use_as_a_path_segment() {
+        for (machine, id) in [
+            ("null", None),
+            (r#"{"ble_token":null}"#, None),
+            (r#"{"id":"../other"}"#, None),
+            (r#"{"id":"machine1"}"#, Some("machine1")),
+        ] {
+            let body = format!(r#"{{"version":"1","server_time":1,"beans":[],"machine":{machine}}}"#);
+            assert_eq!(HubState::parse(body.as_bytes()).unwrap().machine_id(), id);
+        }
     }
 
     #[test]

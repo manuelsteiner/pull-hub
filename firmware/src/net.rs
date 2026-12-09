@@ -15,7 +15,7 @@
 //!   captive DNS and the form; saving stores the new settings in NVS.
 
 use std::net::UdpSocket;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -58,6 +58,14 @@ const KEY_LOGS_AT: &str = "logs_at";
 const LOGS_TRIES: u8 = 3;
 
 const HOTSPOT_SSID: &str = "PULL-setup";
+/// The latest PMU reading (`api::pack_battery`), set by main's PMU poll and sent
+/// with every request as `X-Battery` / `X-Power`: no I2C read per request.
+static BATTERY: AtomicU16 = AtomicU16::new(api::UNKNOWN_BATTERY);
+
+/// Main's PMU poll: the reading the next requests report.
+pub fn set_battery(percent: Option<u8>, power: Option<pull_core::ui::Power>) {
+    BATTERY.store(api::pack_battery(percent, power), Ordering::Relaxed);
+}
 const STATE_EVERY_MS: u64 = 5 * 60_000;
 const FIRMWARE_EVERY_MS: u64 = 6 * 3_600_000;
 const RECONNECT_MS: u64 = 10_000;
@@ -203,6 +211,13 @@ fn call_limit(creds: &Creds, method: Method, path: &str, body: Option<&str>, max
     let auth = format!("Bearer {}", creds.token);
     let len = body.map(|b| b.len().to_string());
     let mut headers = vec![("Authorization", auth.as_str()), ("X-Firmware-Version", ota::version())];
+    let (battery, power) = api::battery_headers(BATTERY.load(Ordering::Relaxed));
+    if let Some(b) = &battery {
+        headers.push(("X-Battery", b.as_str()));
+    }
+    if let Some(p) = power {
+        headers.push(("X-Power", p));
+    }
     if let Some(l) = &len {
         headers.push(("Content-Type", "application/json"));
         headers.push(("Content-Length", l.as_str()));

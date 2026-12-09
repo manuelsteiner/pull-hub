@@ -612,6 +612,7 @@ impl App {
                     self.power = Some(power);
                     self.input(Input::Power(power));
                 }
+                net::set_battery(s.percent, Some(power));
             }
             Err(e) => warn!("PMU status: {e}"),
         }

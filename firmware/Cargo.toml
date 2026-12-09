@@ -1,6 +1,6 @@
 [package]
 name = "pull-firmware"
-version = "0.1.61"
+version = "0.1.62"
 edition = "2021"
 resolver = "2"
 rust-version = "1.82"

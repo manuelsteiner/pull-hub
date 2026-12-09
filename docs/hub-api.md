@@ -10,6 +10,9 @@ Times are Unix seconds, durations tenths of a second, weights tenths of a gram.
 ## GET /hub/state
 
 Optional header `X-Firmware-Version: 0.1.0` (stored on the hub record).
+Optional headers with the latest battery reading: `X-Battery: 87` (percent, 0-100, no
+unit) and `X-Power: battery | charging | charged`; each is left out without a reading.
+Servers that do not know them ignore them.
 
 ```json
 {

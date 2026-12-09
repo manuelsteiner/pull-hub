@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beans::{Bean, PhonePick, Unix};
 use crate::queue::{Op, StoppedBy};
+use crate::ui::Power;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct StateBean {
@@ -312,6 +313,39 @@ impl Sse {
     }
 }
 
+/// The battery reading the hub sends with its requests (`X-Battery`, `X-Power`,
+/// docs/hub-api.md), packed in a `u16` so the PMU poll and the network thread
+/// share one atomic: percent in the low byte (255: none), power in the high byte
+/// (0: none). `UNKNOWN_BATTERY` is the value before the first reading.
+pub const UNKNOWN_BATTERY: u16 = 0x00ff;
+
+pub fn pack_battery(percent: Option<u8>, power: Option<Power>) -> u16 {
+    let p = percent.map_or(0xff, |p| p.min(100));
+    let w = match power {
+        None => 0,
+        Some(Power::Battery) => 1,
+        Some(Power::Charging) => 2,
+        Some(Power::Charged) => 3,
+    };
+    (w << 8) | u16::from(p)
+}
+
+/// The header values of a packed reading: `X-Battery` (0-100, no unit) and
+/// `X-Power` (`battery`, `charging`, `charged`); `None` leaves a header out.
+pub fn battery_headers(packed: u16) -> (Option<String>, Option<&'static str>) {
+    let percent = match (packed & 0xff) as u8 {
+        p @ 0..=100 => Some(p.to_string()),
+        _ => None,
+    };
+    let power = match packed >> 8 {
+        1 => Some("battery"),
+        2 => Some("charging"),
+        3 => Some("charged"),
+        _ => None,
+    };
+    (percent, power)
+}
+
 /// Host part of a server URL ("http://pull.local:8090" -> "pull.local").
 pub fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
@@ -320,6 +354,21 @@ pub fn host_of(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn battery_headers_carry_percent_and_power() {
+        use super::{battery_headers, pack_battery, UNKNOWN_BATTERY};
+        use crate::ui::Power;
+        assert_eq!(battery_headers(UNKNOWN_BATTERY), (None, None));
+        assert_eq!(battery_headers(pack_battery(Some(87), Some(Power::Battery))), (Some("87".into()), Some("battery")));
+        assert_eq!(battery_headers(pack_battery(Some(0), Some(Power::Charging))), (Some("0".into()), Some("charging")));
+        assert_eq!(battery_headers(pack_battery(Some(100), Some(Power::Charged))), (Some("100".into()), Some("charged")));
+        // No reading: the header is left out; the power state alone still goes.
+        assert_eq!(battery_headers(pack_battery(None, Some(Power::Charging))), (None, Some("charging")));
+        assert_eq!(battery_headers(pack_battery(Some(42), None)), (Some("42".into()), None));
+        // Never more than 100.
+        assert_eq!(battery_headers(pack_battery(Some(130), None)).0.as_deref(), Some("100"));
+    }
 
     #[test]
     fn logs_wanted_is_read_and_optional() {

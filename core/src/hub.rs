@@ -1638,12 +1638,6 @@ impl Hub {
         self.push_system_info(out);
     }
 
-    /// New beans from the server: keep the selection when it still exists.
-    fn rebuild(&mut self, now: Ms, out: &mut Vec<Action>) {
-        let before = self.card();
-        self.rebuild_since(before, now, out);
-    }
-
     /// Rebuild the carousel and show the card again if it differs from `before`.
     fn rebuild_since(&mut self, before: (BeanCard, CarouselPos), now: Ms, out: &mut Vec<Action>) {
         self.rebuild_with(before, false, now, out);

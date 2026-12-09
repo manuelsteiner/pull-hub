@@ -110,13 +110,57 @@ fn wake_shows_ready_with_the_phone_pick_and_sets_the_goal() {
     match ui.last().unwrap() {
         UiCommand::Ready { bean, pos, problems } => {
             assert_eq!(bean.name, "Gatomboya");
-            assert_eq!(bean.tag, "FROM YOUR PHONE");
+            assert_eq!(bean.tag, "PICKED");
             assert_eq!((pos.index, pos.count, pos.anchor), (2, 5, 2));
             assert!(problems.auto_stop());
         }
         other => panic!("{other:?}"),
     }
     assert!(s.actions().contains(&Action::SetStopperGoal(36)));
+}
+
+fn ready_name(s: &Sim) -> String {
+    match s.screen_ui().last() {
+        Some(UiCommand::Ready { bean, .. } | UiCommand::ShowBean { bean, .. }) => bean.name.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_new_pick_moves_the_ready_screen_to_it() {
+    // Picked on the web while the hub is awake: no reboot needed.
+    let mut s = Sim::ready();
+    s.clear();
+    s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "hartume".into(), at: NOW_UNIX - 60 }) });
+    assert_eq!(ready_name(&s), "Hartume");
+    match s.screen_ui().last() {
+        Some(UiCommand::Ready { bean, pos, .. }) => {
+            assert_eq!(bean.tag, "PICKED");
+            assert_eq!(pos.index, pos.anchor);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(s.actions().contains(&Action::SetStopperGoal(40)));
+}
+
+#[test]
+fn the_same_pick_again_keeps_the_swiped_card() {
+    let mut s = Sim::ready();
+    s.send(Input::Ui(UiEvent::SwipeLeft));
+    let swiped = ready_name(&s);
+    assert_ne!(swiped, "Gatomboya");
+    s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "gatomboya".into(), at: NOW_UNIX - 600 }) });
+    assert_eq!(ready_name(&s), swiped);
+}
+
+#[test]
+fn a_pick_older_than_the_last_shot_does_not_move_the_screen() {
+    // Santa Bárbara was pulled a day ago; a pick from before that lost.
+    let mut s = Sim::ready();
+    s.send(Input::Ui(UiEvent::SwipeLeft));
+    let swiped = ready_name(&s);
+    s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "hartume".into(), at: NOW_UNIX - 2 * DAY }) });
+    assert_eq!(ready_name(&s), swiped);
 }
 
 #[test]

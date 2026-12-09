@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "pull-firmware"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "embassy-time",
  "embedded-svc",

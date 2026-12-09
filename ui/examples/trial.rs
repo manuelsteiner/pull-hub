@@ -378,7 +378,7 @@ fn beans() -> Vec<BeanCard> {
     vec![
         bean("NEW BAG", "Finca El Paraíso", "Colombia, thermal shock", 38),
         bean("NEW BAG", "Hartume", "Ethiopia, natural", 40),
-        bean("FROM YOUR PHONE", "Gatomboya", "Kenya, washed", 36),
+        bean("PICKED", "Gatomboya", "Kenya, washed", 36),
         bean("PULLED YESTERDAY", "Santa Bárbara", "Colombia, washed", 34),
         bean("PULLED 3 DAYS AGO", "Kigeyo", "Rwanda, washed", 38),
     ]

@@ -94,7 +94,7 @@ impl Carousel {
     pub fn card(&self, index: usize, today: Option<i64>, tz_offset_s: i64) -> BeanCard {
         let b = &self.beans[index];
         let tag = if index == self.anchor && self.anchor_from_phone {
-            "FROM YOUR PHONE".to_owned()
+            "PICKED".to_owned()
         } else {
             match b.last_pulled_at {
                 None => "NEW BAG".to_owned(),
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(ids(&c), ["paraiso", "hartume", "gatomboya", "santa", "kigeyo"]);
         assert_eq!(c.anchor, 2);
         let today = Some(local_day(NOW, 0));
-        assert_eq!(c.card(2, today, 0).tag, "FROM YOUR PHONE");
+        assert_eq!(c.card(2, today, 0).tag, "PICKED");
         assert_eq!(c.card(1, today, 0).tag, "NEW BAG");
         assert_eq!(c.card(3, today, 0).tag, "PULLED YESTERDAY");
         assert_eq!(c.card(4, today, 0).tag, "PULLED 3 DAYS AGO");

@@ -11,7 +11,7 @@
 /// A bean as the view shows it. Ordering and selection live in the logic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BeanCard {
-    /// Small caps tag, e.g. "FROM YOUR PHONE", "NEW BAG", "PULLED YESTERDAY".
+    /// Small caps tag, e.g. "PICKED", "NEW BAG", "PULLED YESTERDAY".
     pub tag: String,
     pub name: String,
     /// Origin line, e.g. "Kenya, washed".

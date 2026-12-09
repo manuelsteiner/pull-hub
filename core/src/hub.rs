@@ -575,9 +575,13 @@ impl Hub {
                 self.set_links(now, l, &mut out);
             }
             Input::Beans { beans, pick } => {
+                // A new pick (web or phone) moves the ready screen to it; the
+                // same pick again keeps whatever card was swiped to.
+                let new_pick = pick.is_some() && pick != self.pick;
                 self.beans = beans;
                 self.pick = pick;
-                self.rebuild(now, &mut out);
+                let before = self.card();
+                self.rebuild_with(before, new_pick, now, &mut out);
             }
             Input::BagImage { bean_id, image } => {
                 let before = self.card();
@@ -1642,12 +1646,19 @@ impl Hub {
 
     /// Rebuild the carousel and show the card again if it differs from `before`.
     fn rebuild_since(&mut self, before: (BeanCard, CarouselPos), now: Ms, out: &mut Vec<Action>) {
+        self.rebuild_with(before, false, now, out);
+    }
+
+    /// As `rebuild_since`; `follow_pick` moves to the pick when it won the
+    /// centre (a shot pulled after it keeps the selection).
+    fn rebuild_with(&mut self, before: (BeanCard, CarouselPos), follow_pick: bool, now: Ms, out: &mut Vec<Action>) {
         if self.state != State::Ready {
             return;
         }
         let selected = self.selected().map(|b| b.id.clone());
         self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
         self.index = match (&self.carousel, selected) {
+            (Some(c), _) if follow_pick && c.anchor_from_phone => c.anchor,
             (Some(c), Some(id)) => c.index_of(&id).unwrap_or(c.anchor),
             (Some(c), None) => c.anchor,
             (None, _) => 0,
@@ -1655,6 +1666,10 @@ impl Hub {
         let after = self.card();
         if after != before {
             self.last_activity = now;
+            // Another bag (a new pick) or a new target: the stopper follows.
+            if let Some(g) = self.selected().map(|b| b.target_g) {
+                out.push(Action::SetStopperGoal(g.min(255) as u8));
+            }
             out.push(Action::Ui(UiCommand::Ready { bean: after.0, pos: after.1, problems: self.shown }));
             if self.manual_armed {
                 out.push(Action::Ui(UiCommand::Manual(true)));

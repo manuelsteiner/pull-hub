@@ -144,6 +144,10 @@ The step-by-step plan with console commands and expected results is
     it saves it). Known limits: two devices starting at the same instant; a hub restart
     mid-run; a shot from elsewhere that ends before the woken hub reconnects is saved as a
     paddle shot.
+  - 0.1.61-0.1.62 (2026-12-09, staging hub/dev and production serve 0.1.62, the same release
+    image on both): care runs go to `/api/v1/machines/{id}/care/runs`; every request carries
+    `X-Battery` and `X-Power` from the last PMU poll, for pull-web's hub battery display.
+  - [ ] Check that both hubs installed 0.1.62 and that the servers show their battery.
   - [ ] Check on the dev board (charge it, power on with PWR; it installs 0.1.60 from hub/dev)
     that a log now covers far more than 5 minutes.
   - [ ] Hub crash 2026-12-01 10:48 (0.1.56, nimble_host, LoadProhibited): the Micra switch cut

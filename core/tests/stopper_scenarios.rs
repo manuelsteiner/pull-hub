@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use pull_core::hub::{Action, Hub, HubConfig, Input, StopperStatus, WakeCause};
-use pull_core::queue::StoppedBy;
+use pull_core::queue::{ShotSource, StoppedBy};
 use pull_core::reed::{Ms, ReedConfig, ReedDetector};
 use pull_core::stopper::{uuid128, BleOp, Char, StopperClient};
 use pull_core::ui::{ShotMode, ShotPhase, UiCommand, UiEvent};
@@ -153,6 +153,7 @@ fn normal_shot_latches_saves_and_gets_the_late_yield() {
     let (saved_at, rec) = run.find(|a| if let Action::SaveShot(r) = a { Some(r.clone()) } else { None }).unwrap();
     assert_eq!(rec.yield_dg, None);
     assert_eq!(rec.stopped_by, StoppedBy::Stopper);
+    assert_eq!((rec.source, rec.stopped_by.ended()), (Some(ShotSource::Paddle), "auto"));
     assert_eq!(rec.duration_ds, 286);
     // The yield arrives 3 s later and is attached to the same shot.
     let (yield_at, (id, y)) = run.find(|a| if let Action::SetShotYield { id, yield_dg } = a { Some((id.clone(), *yield_dg)) } else { None }).unwrap();
@@ -175,6 +176,7 @@ fn manual_shot_arms_ff16_runs_without_latch_and_ends_disarmed() {
     assert!(!ui.iter().any(|(_, c)| *c == UiCommand::ShotPhase(ShotPhase::Latched)));
     let (_, rec) = run.find(|a| if let Action::SaveShot(r) = a { Some(r.clone()) } else { None }).unwrap();
     assert_eq!((rec.duration_ds, rec.stopped_by, rec.target_g), (310, StoppedBy::Paddle, Some(36)));
+    assert_eq!((rec.source, rec.stopped_by.ended()), (Some(ShotSource::Paddle), "manual"), "manual although the ShotStopper stopped");
     let (_, (_, y)) = run.find(|a| if let Action::SetShotYield { id, yield_dg } = a { Some((id.clone(), *yield_dg)) } else { None }).unwrap();
     assert_eq!(y, 388);
 }

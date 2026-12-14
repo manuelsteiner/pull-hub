@@ -104,13 +104,23 @@ WebP as uploaded; 404 when the bean has none. The hub decodes it with
 
 ```json
 {"id": "abcdefghij12345", "started_at": 1790000000, "duration_ds": 286,
- "yield_dg": null, "target_g": 36, "bean_id": "…", "stopped_by": "stopper"}
+ "yield_dg": null, "target_g": 36, "bean_id": "…",
+ "source": "hub", "ended": "auto", "stopped_by": "stopper"}
 ```
 
 `id` is the client id from `core::queue::ShotId` (15 chars `[a-z0-9]`).
-`started_at`, `yield_dg`, `target_g`, `bean_id` may be `null`. `stopped_by`
-is `stopper` (at the weight or max time), `paddle` (the paddle went back) or
-`hub` ("Hold to stop" on a shot started from the hub).
+`started_at`, `yield_dg`, `target_g`, `bean_id` may be `null`.
+
+`source` (firmware 0.1.64 on) is who started the shot: `hub` ("Start" on the hub) or
+`paddle`. `ended` is how it ended: `auto` (the ShotStopper at the weight or max time) or
+`manual` (the paddle went back, a manual next shot, or "Hold to stop"). Both are left out
+for shots queued by older firmware and sent after the update.
+
+`stopped_by` (accepted for older firmware; 0.1.64 still sends it next to `source` and
+`ended`, and pull-web takes the new fields when both arrive) is `stopper` (at the weight or
+max time), `paddle` (the paddle went back) or `hub` ("Hold to stop" on a shot started from
+the hub). With `stopped_by` alone the server stores `ended` and, for `paddle` and `hub`, the
+source; `stopper` leaves the source unknown.
 
 `pre_brew` (added 2026-11-28, left out when pre-brewing is off or not known):
 `{"in": 1.5, "out": 3.0}`, the machine's pre-brewing seconds (pump on, then the

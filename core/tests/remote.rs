@@ -4,7 +4,7 @@
 //! bytes, the valve as 100 Hz reed pulses, ticks every 10 ms.
 
 use pull_core::hub::{Action, Hub, HubConfig, Input, Links, WakeCause};
-use pull_core::queue::StoppedBy;
+use pull_core::queue::{ShotSource, StoppedBy};
 use pull_core::reed::{Ms, ReedConfig, ReedDetector};
 use pull_core::stopper::{uuid128, BleOp, Char, StopperClient};
 use pull_core::ui::{CleanProgram, Notice, ShotMode, UiCommand, UiEvent};
@@ -203,6 +203,7 @@ fn a_remote_shot_runs_to_the_weight_and_is_saved() {
     let saved = s.saved();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].stopped_by, StoppedBy::Stopper);
+    assert_eq!((saved[0].source, saved[0].stopped_by.ended()), (Some(ShotSource::Hub), "auto"));
     assert!((269..=271).contains(&saved[0].duration_ds), "{}", saved[0].duration_ds);
     assert!(!s.uis().iter().any(|c| matches!(c, UiCommand::Notice(_))));
     // No latch phase for a remote shot.
@@ -224,6 +225,7 @@ fn hold_to_stop_ends_a_remote_shot_and_logs_it_as_stopped_on_the_hub() {
     let saved = s.saved();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].stopped_by, StoppedBy::Hub);
+    assert_eq!((saved[0].source, saved[0].stopped_by.ended()), (Some(ShotSource::Hub), "manual"));
 }
 
 #[test]

@@ -170,7 +170,14 @@ struct ShotBody<'a> {
     yield_dg: Option<u16>,
     target_g: Option<u16>,
     bean_id: Option<&'a str>,
+    /// Accepted for older servers; `source` + `ended` win where both arrive.
     stopped_by: &'static str,
+    /// "hub" | "paddle"; left out for records queued before 0.1.64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'static str>,
+    /// "auto" | "manual"; left out with `source`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ended: Option<&'static str>,
     /// Seconds: `{"in": 1.5, "out": 3.0}`; left out when off or not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pre_brew: Option<serde_json::Value>,
@@ -208,6 +215,8 @@ pub fn request(op: &Op) -> Request {
                     StoppedBy::Paddle => "paddle",
                     StoppedBy::Hub => "hub",
                 },
+                source: r.source.map(|s| s.name()),
+                ended: r.source.map(|_| r.stopped_by.ended()),
                 pre_brew: r.pre_brew.map(|p| serde_json::json!({ "in": f64::from(p.in_ds) / 10.0, "out": f64::from(p.out_ds) / 10.0 })),
                 boiler: r.boiler.map(|b| serde_json::json!({ "current": f64::from(b.current_dc) / 10.0, "target": f64::from(b.target_dc) / 10.0 })),
             };
@@ -418,6 +427,7 @@ mod tests {
             target_g: Some(36),
             bean_id: Some("b1".into()),
             stopped_by: StoppedBy::Stopper,
+            source: None,
             pre_brew: None,
             boiler: None,
         }));
@@ -429,6 +439,7 @@ mod tests {
         assert_eq!(v["stopped_by"], "stopper");
         assert!(v.get("pre_brew").is_none());
         assert!(v.get("boiler").is_none());
+        assert!(v.get("source").is_none() && v.get("ended").is_none(), "an old queue record");
         let pb = request(&Op::Create(ShotRecord {
             id: id.clone(),
             started_at: None,
@@ -437,12 +448,32 @@ mod tests {
             target_g: Some(36),
             bean_id: None,
             stopped_by: StoppedBy::Stopper,
+            source: Some(crate::queue::ShotSource::Paddle),
             pre_brew: Some(crate::queue::PreBrew { in_ds: 15, out_ds: 30 }),
             boiler: Some(crate::queue::BoilerTemp { current_dc: 925, target_dc: 930 }),
         }));
         let v: serde_json::Value = serde_json::from_str(&pb.body).unwrap();
         assert_eq!(v["pre_brew"], serde_json::json!({"in": 1.5, "out": 3.0}));
         assert_eq!(v["boiler"], serde_json::json!({"current": 92.5, "target": 93.0}));
+        assert_eq!((&v["source"], &v["ended"], &v["stopped_by"]), (&"paddle".into(), &"auto".into(), &"stopper".into()));
+        let hub = |stopped_by| {
+            let r = request(&Op::Create(ShotRecord {
+                id: id.clone(),
+                started_at: None,
+                duration_ds: 300,
+                yield_dg: None,
+                target_g: None,
+                bean_id: None,
+                stopped_by,
+                source: Some(crate::queue::ShotSource::Hub),
+                pre_brew: None,
+                boiler: None,
+            }));
+            let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            (v["source"].as_str().unwrap().to_owned(), v["ended"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(hub(StoppedBy::Hub), ("hub".into(), "manual".into()));
+        assert_eq!(hub(StoppedBy::Stopper), ("hub".into(), "auto".into()));
         let p = request(&Op::SetYield { id: id.clone(), yield_dg: 362 });
         assert_eq!((p.method, p.path.as_str(), p.body.as_str()), (Method::Patch, "/hub/shots/abcdefghij12345", r#"{"yield_dg":362}"#));
         let p = request(&Op::SetCurve { id: id.clone(), curve: crate::curve::CurveData { samples: vec![(1, 0), (2, -3)], total: 3 } });

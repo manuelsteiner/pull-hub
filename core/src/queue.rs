@@ -61,6 +61,35 @@ pub enum StoppedBy {
     Hub,
 }
 
+/// Who started the shot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShotSource {
+    /// "Start" on the hub (a remote shot).
+    Hub,
+    /// The paddle on the machine.
+    Paddle,
+}
+
+impl ShotSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            ShotSource::Hub => "hub",
+            ShotSource::Paddle => "paddle",
+        }
+    }
+}
+
+impl StoppedBy {
+    /// How the shot ended: "auto" at the target weight, "manual" by the
+    /// paddle or "Hold to stop".
+    pub fn ended(self) -> &'static str {
+        match self {
+            StoppedBy::Stopper => "auto",
+            StoppedBy::Paddle | StoppedBy::Hub => "manual",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShotRecord {
     pub id: ShotId,
@@ -73,6 +102,9 @@ pub struct ShotRecord {
     pub target_g: Option<u16>,
     pub bean_id: Option<String>,
     pub stopped_by: StoppedBy,
+    /// Who started the shot; `None` in records from firmware before 0.1.64
+    /// (those go out with `stopped_by` only).
+    pub source: Option<ShotSource>,
     /// Pre-brewing as the machine had it (`None`: off or not known). The
     /// duration still runs from the paddle: the server works out first drops
     /// after the pause and shades the phases in the charts.
@@ -306,12 +338,14 @@ impl Queue {
             match op {
                 Op::Create(r) => {
                     // Tag 5 only with pre-brewing, 6 (with a flags byte) only with
-                    // the boiler, so a queue without them stays readable by
-                    // older firmware (a rollback).
-                    w.u8(match (r.pre_brew, r.boiler) {
-                        (_, Some(_)) => 6,
-                        (Some(_), None) => 5,
-                        (None, None) => 1,
+                    // the boiler or the source, so a queue without them stays
+                    // readable by older firmware (a rollback). The source is
+                    // two flag bits with no bytes after them: firmware that
+                    // knows tag 6 (0.1.5x on) ignores bits it does not know.
+                    w.u8(match (r.pre_brew, r.boiler, r.source) {
+                        (_, Some(_), _) | (_, _, Some(_)) => 6,
+                        (Some(_), None, None) => 5,
+                        (None, None, None) => 1,
                     });
                     w.str(r.id.as_str());
                     w.opt_i64(r.started_at);
@@ -324,8 +358,14 @@ impl Queue {
                         StoppedBy::Paddle => 1,
                         StoppedBy::Hub => 2,
                     });
-                    if r.boiler.is_some() {
-                        w.u8(u8::from(r.pre_brew.is_some()) | 2);
+                    if r.boiler.is_some() || r.source.is_some() {
+                        w.u8(u8::from(r.pre_brew.is_some())
+                            | if r.boiler.is_some() { FLAG_BOILER } else { 0 }
+                            | match r.source {
+                                Some(ShotSource::Hub) => FLAG_SOURCE | FLAG_SOURCE_HUB,
+                                Some(ShotSource::Paddle) => FLAG_SOURCE,
+                                None => 0,
+                            });
                     }
                     if let Some(p) = r.pre_brew {
                         w.u16(p.in_ds);
@@ -399,6 +439,7 @@ impl Queue {
                         2 => StoppedBy::Hub,
                         _ => return Err(DecodeError::Invalid),
                     },
+                    source: None,
                     pre_brew: None,
                     boiler: None,
                     };
@@ -410,7 +451,10 @@ impl Queue {
                     if flags & 1 != 0 {
                         rec.pre_brew = Some(PreBrew { in_ds: r.u16()?, out_ds: r.u16()? });
                     }
-                    if flags & 2 != 0 {
+                    if flags & FLAG_SOURCE != 0 {
+                        rec.source = Some(if flags & FLAG_SOURCE_HUB != 0 { ShotSource::Hub } else { ShotSource::Paddle });
+                    }
+                    if flags & FLAG_BOILER != 0 {
                         rec.boiler = Some(BoilerTemp { current_dc: r.u16()?, target_dc: r.u16()? });
                     }
                     Op::Create(rec)
@@ -461,6 +505,13 @@ impl Queue {
         store.save(&self.encode())
     }
 }
+
+// Tag 6's flags byte: bit 0 pre-brewing (4 bytes follow), bit 1 the boiler
+// (4 bytes follow), bit 2 the source is known, bit 3 it was the hub. Bits 2
+// and 3 add no bytes, so 0.1.63 and older read the record (without a source).
+const FLAG_BOILER: u8 = 2;
+const FLAG_SOURCE: u8 = 4;
+const FLAG_SOURCE_HUB: u8 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -630,7 +681,54 @@ mod tests {
             target_g: Some(36),
             bean_id: bean.map(Into::into),
             stopped_by: StoppedBy::Stopper,
+            source: None,
         }
+    }
+
+    #[test]
+    fn the_source_survives_a_restart() {
+        let b = Some(BoilerTemp { current_dc: 925, target_dc: 930 });
+        let mut q = Queue::new();
+        q.push_shot(ShotRecord { source: Some(ShotSource::Hub), ..shot(1, None) });
+        q.push_shot(ShotRecord { source: Some(ShotSource::Paddle), stopped_by: StoppedBy::Paddle, ..shot(2, None) });
+        q.push_shot(ShotRecord { source: Some(ShotSource::Paddle), boiler: b, pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(3, None) });
+        q.push_shot(ShotRecord { source: Some(ShotSource::Hub), boiler: b, ..shot(4, None) });
+        let bytes = q.encode();
+        assert_eq!(bytes[8], 6, "a source makes it tag 6");
+        assert_eq!(Queue::decode(&bytes).unwrap(), q);
+    }
+
+    #[test]
+    fn a_record_with_a_source_reads_as_before_without_its_bits() {
+        // Firmware 0.1.63 and older look only at bits 0 and 1 of tag 6's flags:
+        // with bits 2 and 3 cleared, the same bytes decode to the record without
+        // a source, nothing left over. That is what a rollback sees.
+        let b = Some(BoilerTemp { current_dc: 925, target_dc: 930 });
+        let rec = ShotRecord { source: Some(ShotSource::Hub), boiler: b, pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(1, Some("b1")) };
+        let mut q = Queue::new();
+        q.push_shot(rec.clone());
+        let mut bytes = q.encode();
+        // magic 4, count 4, tag 1, id (2 + 15), started_at 9, duration 4,
+        // yield 3, target 3, bean (1 + 2 + 2), stopped_by 1: then the flags.
+        let flags = 8 + 1 + 17 + 9 + 4 + 3 + 3 + 5 + 1;
+        assert_eq!(bytes[flags], 1 | FLAG_BOILER | FLAG_SOURCE | FLAG_SOURCE_HUB);
+        bytes[flags] &= 3;
+        let old = Queue::decode(&bytes).unwrap();
+        assert_eq!(old.ops, vec![Op::Create(ShotRecord { source: None, ..rec })]);
+    }
+
+    #[test]
+    fn old_records_decode_without_a_source() {
+        let mut q = Queue::new();
+        q.push_shot(shot(1, None));
+        q.push_shot(ShotRecord { boiler: Some(BoilerTemp { current_dc: 925, target_dc: 930 }), ..shot(2, None) });
+        q.push_shot(ShotRecord { pre_brew: Some(PreBrew { in_ds: 15, out_ds: 30 }), ..shot(3, None) });
+        let bytes = q.encode();
+        // Tags 1, 6 (flags 2) and 5, as 0.1.63 writes them.
+        assert_eq!(bytes[8], 1);
+        let back = Queue::decode(&bytes).unwrap();
+        assert!(back.ops.iter().all(|o| matches!(o, Op::Create(r) if r.source.is_none())));
+        assert_eq!(back, q);
     }
 
     #[test]

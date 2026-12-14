@@ -154,6 +154,13 @@ The step-by-step plan with console commands and expected results is
     pick's tag says PICKED instead of FROM YOUR PHONE.
   - [ ] Check that both hubs installed 0.1.63 (the kitchen hub skips 0.1.62) and that the
     kitchen hub's battery shows on production.
+  - 0.1.64 (2026-12-14, staging hub/dev and production, the same image; 0.1.63 cleared from
+    both): POST /hub/shots carries `source` (hub, paddle) and `ended` (auto, manual) next to
+    `stopped_by`, so pull-web knows who started a shot that stopped at the weight. Queued in
+    two spare bits of tag 6's flags byte: 0.1.63 still reads the queue after a rollback (the
+    shots go out without a source).
+  - [ ] Check that both hubs installed 0.1.64 and that a hub shot stopped at the weight
+    shows "Source: Hub" on production (and a paddle shot "Paddle").
   - [ ] Check on the dev board (charge it, power on with PWR; it installs 0.1.60 from hub/dev)
     that a log now covers far more than 5 minutes.
   - [ ] Hub crash 2026-12-01 10:48 (0.1.56, nimble_host, LoadProhibited): the Micra switch cut

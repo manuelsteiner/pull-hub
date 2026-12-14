@@ -3,7 +3,7 @@
 
 use pull_core::beans::{Bean, PhonePick};
 use pull_core::hub::{Action, Hub, HubConfig, Input, Links, StopperStatus, WakeCause};
-use pull_core::queue::StoppedBy;
+use pull_core::queue::{ShotSource, StoppedBy};
 use pull_core::reed::{Ms, ReedConfig, ReedDetector};
 use pull_core::ui::{BottomLine, Direction, SaveState, ShotMode, ShotPhase, UiCommand, UiEvent};
 
@@ -289,6 +289,7 @@ fn warm_shot_latches_saves_and_sleeps_after_the_countdown() {
     assert_eq!(saved.duration_ds, 279);
     assert_eq!(saved.bean_id.as_deref(), Some("gatomboya"));
     assert_eq!(saved.stopped_by, StoppedBy::Stopper);
+    assert_eq!((saved.source, saved.stopped_by.ended()), (Some(ShotSource::Paddle), "auto"));
     assert_eq!(saved.yield_dg, Some(362));
     assert_eq!(saved.started_at, Some(NOW_UNIX + 2));
     assert_eq!(saved.id.as_str().len(), 15);
@@ -331,6 +332,7 @@ fn no_scale_means_timing_only_and_a_paddle_stop() {
     assert_eq!(s.ui()[0], UiCommand::ShotStart { mode: ShotMode::TimingOnly, target_g: 36 });
     let saved = s.actions().into_iter().find_map(|a| if let Action::SaveShot(r) = a { Some(r) } else { None }).unwrap();
     assert_eq!(saved.stopped_by, StoppedBy::Paddle);
+    assert_eq!((saved.source, saved.stopped_by.ended()), (Some(ShotSource::Paddle), "manual"));
 }
 
 #[test]

@@ -27,7 +27,7 @@ use std::sync::Arc;
 use crate::bag::BagImage;
 use crate::beans::{local_day, Bean, Carousel, PhonePick, Unix};
 use crate::curve::{Curve, CurveData};
-use crate::queue::{CareKind, CareRecord, ShotId, ShotRecord, StoppedBy};
+use crate::queue::{CareKind, CareRecord, ShotId, ShotRecord, ShotSource, StoppedBy};
 use crate::reed::{Ms, ShotKind, ValveEvent};
 use crate::stopper::{Refusal, RemoteCmd, RemoteReply, RunSource, RunState, UpdateStatus};
 use crate::micra::{LinkState, MicraCmd, MicraStatus};
@@ -1337,6 +1337,7 @@ impl Hub {
                 None if !shot.manual && (shot.latched_at.is_some() || shot.stopper_stopped) => StoppedBy::Stopper,
                 None => StoppedBy::Paddle,
             },
+            source: Some(if shot.remote.is_some() { ShotSource::Hub } else { ShotSource::Paddle }),
             pre_brew: self.pre_brew_now(),
             boiler: self.boiler_at(shot.start),
         };

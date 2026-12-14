@@ -545,8 +545,12 @@ impl Hub {
         match input {
             Input::Boot { cause, battery_percent, updated_to } => self.boot(now, cause, battery_percent, updated_to, &mut out),
             Input::WallClock { unix, tz_offset_s } => {
+                let before = self.card();
                 self.wall = Some((now, unix, tz_offset_s));
                 self.update_theme(now, &mut out);
+                // Ready days need today: a clock that arrives while awake
+                // reorders the carousel, keeping the selected bag.
+                self.rebuild_since(before, now, &mut out);
             }
             Input::Valve(ValveEvent::Opened { at }) => self.valve_opened(now, at, &mut out),
             Input::Valve(ValveEvent::Closed { opened_at, at, kind }) => self.valve_closed(now, at - opened_at, kind, &mut out),
@@ -1625,7 +1629,7 @@ impl Hub {
         self.state = State::Ready;
         self.last_activity = now;
         self.hold_shown = None;
-        self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
+        self.carousel = Carousel::build(&self.beans, self.pick.as_ref(), self.today().0);
         self.index = self.carousel.as_ref().map_or(0, |c| c.anchor);
         let (bean, pos) = self.card();
         if let Some(g) = self.selected().map(|b| b.target_g) {
@@ -1651,7 +1655,7 @@ impl Hub {
             return;
         }
         let selected = self.selected().map(|b| b.id.clone());
-        self.carousel = Carousel::build(&self.beans, self.pick.as_ref());
+        self.carousel = Carousel::build(&self.beans, self.pick.as_ref(), self.today().0);
         self.index = match (&self.carousel, selected) {
             (Some(c), _) if follow_pick && c.anchor_from_phone => c.anchor,
             (Some(c), Some(id)) => c.index_of(&id).unwrap_or(c.anchor),

@@ -89,15 +89,25 @@ fn bean(id: &str, name: &str, g: u16, added_days: i64, pulled_days: Option<i64>)
         added_at: NOW_UNIX - added_days * DAY,
         last_pulled_at: pulled_days.map(|d| NOW_UNIX - d * DAY),
         last_shot_ds: None,
+        roast_date: None,
+        rest_days: None,
     }
 }
 
+/// `b` roasted on `date` with a rest window of `rest` days.
+fn roasted(b: Bean, date: &str, rest: [i64; 2]) -> Bean {
+    Bean { roast_date: Some(date.into()), rest_days: Some(rest), ..b }
+}
+
+/// The prototype's bags on day 20000 (2024-10-04), left to right: two new
+/// bags (Hartume ready, Paraíso in 2 days), then the opened ones by how long
+/// they have been ready (Kigeyo has no roast date).
 fn beans() -> Vec<Bean> {
     vec![
-        bean("paraiso", "Finca El Paraíso", 38, 2, None),
-        bean("hartume", "Hartume", 40, 1, None),
-        bean("gatomboya", "Gatomboya", 36, 20, Some(5)),
-        bean("santa", "Santa Bárbara", 34, 25, Some(1)),
+        roasted(bean("paraiso", "Finca El Paraíso", 38, 2, None), "2024-09-22", [14, 28]),
+        roasted(bean("hartume", "Hartume", 40, 1, None), "2024-09-20", [7, 21]),
+        roasted(bean("gatomboya", "Gatomboya", 36, 20, Some(5)), "2024-09-04", [10, 30]),
+        roasted(bean("santa", "Santa Bárbara", 34, 25, Some(1)), "2024-09-14", [10, 30]),
         bean("kigeyo", "Kigeyo", 38, 30, Some(3)),
     ]
 }
@@ -151,6 +161,27 @@ fn the_same_pick_again_keeps_the_swiped_card() {
     assert_ne!(swiped, "Gatomboya");
     s.send(Input::Beans { beans: beans(), pick: Some(PhonePick { bean_id: "gatomboya".into(), at: NOW_UNIX - 600 }) });
     assert_eq!(ready_name(&s), swiped);
+}
+
+#[test]
+fn the_wall_clock_reorders_by_ready_day_and_keeps_the_bag() {
+    // Awake before the clock is known: only the ties order (roast date).
+    let mut s = Sim::new();
+    s.send(Input::Links(Links { stopper: true, scale: true, server: true }));
+    let mut b = beans();
+    b[0].rest_days = Some([1, 28]); // Paraíso ready 11 days ago, so readier than Hartume
+    s.send(Input::Beans { beans: b, pick: Some(PhonePick { bean_id: "paraiso".into(), at: NOW_UNIX - 600 }) });
+    s.send(Input::Boot { cause: WakeCause::Touch, battery_percent: Some(64), updated_to: None });
+    s.run(2_800, false);
+    s.send(Input::Ui(UiEvent::WakeFinished));
+    let pos = |s: &Sim| match s.screen_ui().last() {
+        Some(UiCommand::Ready { bean, pos, .. }) => (bean.name.clone(), pos.index, pos.anchor),
+        other => panic!("{other:?}"),
+    };
+    // Hartume (roasted 09-20) is older than Paraíso (09-22): nearer the middle.
+    assert_eq!(pos(&s), ("Finca El Paraíso".into(), 0, 0));
+    s.send(Input::WallClock { unix: NOW_UNIX, tz_offset_s: 0 });
+    assert_eq!(pos(&s), ("Finca El Paraíso".into(), 1, 1));
 }
 
 #[test]

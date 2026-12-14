@@ -23,6 +23,7 @@ Servers that do not know them ignore them.
   "beans": [
     {"id": "…", "name": "Gatomboya", "origin": "Kenya, washed", "target_g": 36,
      "added_at": 1795100000, "last_pulled_at": 1795150000,
+     "roast_date": "2026-11-20", "rest_days": [10, 21],
      "image": "/hub/beans/…/image?v=gatomboya_cut_x1.png"}
   ],
   "pick": {"bean_id": "…", "at": 1795158000},
@@ -88,6 +89,10 @@ neither. A new shot or a logged run changes `version`. Parsed by `HubState::care
 
 `last_pulled_at` and `last_shot_ds` (the bag's most recent shot time, tenths of a second,
 2026-11-29) per bean; the done screen compares the next shot of the bag with `last_shot_ds`.
+
+`roast_date` ("YYYY-MM-DD" or null) and `rest_days` ([from, to] days after roasting, or null;
+already moved on by the bag's freezer days) order the bean carousel by ready day
+(`core/src/beans.rs`). Frozen bags are left out of `beans`.
 
 `image` is the path of the bean's bag cutout (`hub_image`) or `null`. Its
 `v` parameter is the file name, which changes with every upload, so the hub

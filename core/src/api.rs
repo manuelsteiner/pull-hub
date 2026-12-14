@@ -26,6 +26,13 @@ pub struct StateBean {
     /// upload, `None` without one.
     #[serde(default)]
     pub image: Option<String>,
+    /// Roast date, "YYYY-MM-DD".
+    #[serde(default)]
+    pub roast_date: Option<String>,
+    /// Rest window [from, to] in days after roasting, already moved on by
+    /// the bag's freezer days.
+    #[serde(default)]
+    pub rest_days: Option<[i64; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -148,6 +155,8 @@ impl HubState {
                 added_at: b.added_at.unwrap_or(0),
                 last_pulled_at: b.last_pulled_at,
                 last_shot_ds: b.last_shot_ds,
+                roast_date: b.roast_date.clone(),
+                rest_days: b.rest_days,
             })
             .collect()
     }
@@ -396,7 +405,7 @@ mod tests {
     fn parses_the_documented_state() {
         let json = br#"{"version":"9f11","server_time":1795192232,"tz_offset_s":3600,"tz":"CET-1CEST,M3.5.0,M10.5.0/3",
             "beans":[{"id":"b1","name":"Gatomboya","origin":"Kenya, washed","target_g":36,"added_at":1795100000,"last_pulled_at":null,
-                      "image":"/hub/beans/b1/image?v=gatomboya_cut_x1.png"},
+                      "image":"/hub/beans/b1/image?v=gatomboya_cut_x1.png","roast_date":"2026-11-20","rest_days":[10,21]},
                      {"id":"b2","name":"Kigeyo","origin":"","target_g":38,"added_at":1795100000,"last_pulled_at":null,"image":null}],
             "pick":{"bean_id":"b1","at":1795158000},"firmware":"0.2.0"}"#;
         let s = HubState::parse(json).unwrap();
@@ -404,6 +413,8 @@ mod tests {
         assert_eq!(s.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
         let b = s.beans();
         assert_eq!((b[0].name.as_str(), b[0].target_g, b[0].last_pulled_at), ("Gatomboya", 36, None));
+        assert_eq!((b[0].roast_date.as_deref(), b[0].rest_days), (Some("2026-11-20"), Some([10, 21])));
+        assert_eq!((b[1].roast_date.as_deref(), b[1].rest_days), (None, None));
         assert_eq!(s.pick(), Some(PhonePick { bean_id: "b1".into(), at: 1795158000 }));
         assert_eq!(s.micra_token(), None);
         // "firmware" (an older backend's update hint) is ignored.

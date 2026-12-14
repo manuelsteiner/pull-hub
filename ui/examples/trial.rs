@@ -271,6 +271,12 @@ fn play_hub(fb: &Rc<RefCell<Vec<u16>>>, ui: &mut Ui, name: &str, end: u32, scrip
     println!("{name}: {frame} frames -> {}", out.display());
 }
 
+/// `b` roasted on `date` with a rest window of `rest` days (the carousel
+/// orders by ready day, `pull_core::beans`).
+fn roasted(b: Bean, date: &str, rest: [i64; 2]) -> Bean {
+    Bean { roast_date: Some(date.into()), rest_days: Some(rest), ..b }
+}
+
 /// The hub's view of the prototype beans (Gatomboya picked on the phone).
 fn hub_beans() -> Input {
     let now = 1_795_150_000i64;
@@ -282,13 +288,16 @@ fn hub_beans() -> Input {
         added_at: now - added * 86_400,
         last_pulled_at: pulled.map(|d| now - d * 86_400),
         last_shot_ds: Some(277),
+        roast_date: None,
+        rest_days: None,
     };
     Input::Beans {
         beans: vec![
-            b("paraiso", "Finca El Paraíso", "Colombia, thermal shock", 38, 2, None),
-            b("hartume", "Hartume", "Ethiopia, natural", 40, 1, None),
-            b("gatomboya", "Gatomboya", "Kenya, washed", 36, 20, Some(5)),
-            b("santa", "Santa Bárbara", "Colombia, washed", 34, 25, Some(1)),
+            // Ready in 2 days, ready 7 days ago; opened ready 20 and 10 days ago, undated.
+            roasted(b("paraiso", "Finca El Paraíso", "Colombia, thermal shock", 38, 2, None), "2026-11-08", [14, 28]),
+            roasted(b("hartume", "Hartume", "Ethiopia, natural", 40, 1, None), "2026-11-06", [7, 21]),
+            roasted(b("gatomboya", "Gatomboya", "Kenya, washed", 36, 20, Some(5)), "2026-10-21", [10, 30]),
+            roasted(b("santa", "Santa Bárbara", "Colombia, washed", 34, 25, Some(1)), "2026-10-31", [10, 30]),
             b("kigeyo", "Kigeyo", "Rwanda, washed", 38, 30, Some(3)),
         ],
         pick: Some(PhonePick { bean_id: "gatomboya".into(), at: now - 600 }),
@@ -329,6 +338,8 @@ fn bag_beans() -> Vec<(u32, Step)> {
         added_at: now - added * 86_400,
         last_pulled_at: pulled.map(|d| now - d * 86_400),
         last_shot_ds: Some(277),
+        roast_date: None,
+        rest_days: None,
     };
     let mut s: Vec<(u32, Step)> = [("forever", [206, 161, 198]), ("zarza", [222, 96, 60]), ("choco", [214, 70, 120])]
         .into_iter()
@@ -337,8 +348,8 @@ fn bag_beans() -> Vec<(u32, Step)> {
     s.push((0, Step::Hub(Input::Beans {
         beans: vec![
             b("zarza", "Zarza Bloom", "Colombia, Pacamara", 1, None),
-            b("forever", "Forever", "Peru & Guatemala, blend", 6, Some(1)),
-            b("choco", "Choco Berry Cake", "Colombia, fermented", 6, Some(2)),
+            roasted(b("forever", "Forever", "Peru & Guatemala, blend", 6, Some(1)), "2026-11-10", [7, 21]),
+            roasted(b("choco", "Choco Berry Cake", "Colombia, fermented", 6, Some(2)), "2026-11-12", [7, 21]),
         ],
         pick: Some(PhonePick { bean_id: "forever".into(), at: now - 600 }),
     })));

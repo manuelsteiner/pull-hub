@@ -161,6 +161,12 @@ The step-by-step plan with console commands and expected results is
     shots go out without a source).
   - [ ] Check that both hubs installed 0.1.64 and that a hub shot stopped at the weight
     shows "Source: Hub" on production (and a paddle shot "Paddle").
+  - 0.1.65 (2026-12-14, staging hub/dev and production, the same image; 0.1.64 cleared from
+    both): the bean carousel uses the Pull app's order. New bags left of the middle, opened
+    bags right, the readiest of each next to the middle (roast_date + rest_days from
+    /hub/state), undated bags at the ends; the centre is only the starting index.
+  - [ ] Check that both hubs installed 0.1.65 and that the kitchen hub's carousel matches the
+    app's order, with the last pulled bag (or the pick) in the centre.
   - [ ] Check on the dev board (charge it, power on with PWR; it installs 0.1.60 from hub/dev)
     that a log now covers far more than 5 minutes.
   - [ ] Hub crash 2026-12-01 10:48 (0.1.56, nimble_host, LoadProhibited): the Micra switch cut
